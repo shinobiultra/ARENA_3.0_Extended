@@ -19,7 +19,7 @@ from sklearn.linear_model import LinearRegression, RidgeCV
 from sklearn.tree import DecisionTreeRegressor
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -201,8 +201,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
-    model.requires_grad_(False)
+    model = TransformerBridge.boot_transformers("gpt2", device=device, revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
+    model.enable_compatibility_mode()
+    model.eval().requires_grad_(False)
     
     IOI_TEXT = "Yesterday, when Mary and John went to the busy store, John happily gave a cold drink"
     words, ioi_tokens, ioi_token_to_word = utils.tokenize_words(model, IOI_TEXT, " to")
@@ -217,7 +218,7 @@ if MAIN:
 
 @t.inference_mode()
 def masked_final_logits(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "1 seq"],
     token_to_word: Int[Tensor, " seq"],
     masks: Int[Tensor, "batch n"],
@@ -237,7 +238,7 @@ if MAIN:
 # %%
 
 def make_value_function(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "1 seq"],
     token_to_word: Int[Tensor, " seq"],
     readout: Callable[[Tensor], Tensor],

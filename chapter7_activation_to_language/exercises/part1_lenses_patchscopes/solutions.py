@@ -13,8 +13,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import ActivationCache, HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import ActivationCache, TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -36,10 +35,9 @@ MAIN = __name__ == "__main__"
 
 if MAIN:
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    model.requires_grad_(False)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    model.eval().requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}, vocab size={model.cfg.d_vocab}")
 
@@ -63,7 +61,7 @@ CANDIDATE_CAPITALS = [
 ]
 
 
-def is_single_token(model: HookedTransformer, s: str) -> bool:
+def is_single_token(model: TransformerBridge, s: str) -> bool:
     return model.to_tokens(s, prepend_bos=False).shape[-1] == 1
 
 
@@ -102,7 +100,7 @@ if MAIN:
 # %%
 
 def logit_lens(
-    model: HookedTransformer, cache: ActivationCache, pos: int = -1
+    model: TransformerBridge, cache: ActivationCache, pos: int = -1
 ) -> Float[Tensor, "layer batch d_vocab"]:
     """
     Returns the logit lens decoding of the residual stream at sequence position `pos`, for the
@@ -128,7 +126,7 @@ if MAIN:
 # %%
 
 def top_tokens_table(
-    model: HookedTransformer, logits: Float[Tensor, "layer d_vocab"], k: int = 5, row_labels: list[str] | None = None
+    model: TransformerBridge, logits: Float[Tensor, "layer d_vocab"], k: int = 5, row_labels: list[str] | None = None
 ) -> pd.DataFrame:
     """
     Returns a DataFrame with one row per layer, where column j contains the j-th most likely token
@@ -250,7 +248,7 @@ if MAIN:
 # %%
 
 def attention_lens(
-    model: HookedTransformer, cache: ActivationCache, answer_tokens: Int[Tensor, " batch"]
+    model: TransformerBridge, cache: ActivationCache, answer_tokens: Int[Tensor, " batch"]
 ) -> Float[Tensor, "layer head batch"]:
     """
     Returns each attention head's direct contribution to the logit of answer_tokens[b] at the final position,
@@ -290,7 +288,7 @@ class TunedLens(nn.Module):
     def forward(self, resid: Float[Tensor, "... d_model"], layer: int) -> Float[Tensor, "... d_model"]:
         return resid + resid @ self.weight[layer] + self.bias[layer]
 
-    def logits(self, model: HookedTransformer, resid: Float[Tensor, "... d_model"], layer: int) -> Float[Tensor, "... d_vocab"]:
+    def logits(self, model: TransformerBridge, resid: Float[Tensor, "... d_model"], layer: int) -> Float[Tensor, "... d_vocab"]:
         return model.unembed(model.ln_final(self.forward(resid, layer)))
 
 
@@ -301,7 +299,7 @@ if MAIN:
 
 def tuned_lens_loss(
     lens: TunedLens,
-    model: HookedTransformer,
+    model: TransformerBridge,
     resid_stack: Float[Tensor, "layer batch seq d_model"],
     final_logprobs: Float[Tensor, "batch seq d_vocab"],
 ) -> Float[Tensor, ""]:
@@ -333,7 +331,7 @@ if MAIN:
 
 @t.no_grad()
 def get_resid_and_logprobs(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"]
 ) -> tuple[Float[Tensor, "layer batch seq d_model"], Float[Tensor, "batch seq d_vocab"]]:
     logits, cache = model.run_with_cache(tokens.to(model.cfg.device), names_filter=lambda name: name.endswith("resid_pre"))
     resid_stack = t.stack([cache["resid_pre", layer] for layer in range(model.cfg.n_layers)])
@@ -343,7 +341,7 @@ def get_resid_and_logprobs(
 
 def train_tuned_lens(
     lens: TunedLens,
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     n_steps: int = 300,
     batch_size: int = 8,
@@ -389,7 +387,7 @@ if MAIN:
 
 @t.inference_mode()
 def evaluate_lenses(
-    model: HookedTransformer, lens: TunedLens, tokens: Int[Tensor, "n_seq seq"], batch_size: int = 20
+    model: TransformerBridge, lens: TunedLens, tokens: Int[Tensor, "n_seq seq"], batch_size: int = 20
 ) -> dict[str, list[float]]:
     if batch_size <= 0 or len(tokens) == 0 or tokens.shape[1] < 2:
         raise ValueError("Need a positive batch size and nonempty sequences with non-BOS positions")
@@ -433,7 +431,7 @@ if MAIN:
 
 @t.inference_mode()
 def shifted_translator_agreement(
-    model: HookedTransformer, lens: TunedLens, tokens: Int[Tensor, "n_seq seq"], shift: int, batch_size: int = 20
+    model: TransformerBridge, lens: TunedLens, tokens: Int[Tensor, "n_seq seq"], shift: int, batch_size: int = 20
 ) -> dict[int, float]:
     if batch_size <= 0 or len(tokens) == 0 or tokens.shape[1] < 2:
         raise ValueError("Need a positive batch size and nonempty sequences with non-BOS positions")
@@ -552,7 +550,7 @@ if MAIN:
 
 @t.no_grad()
 def collect_states(
-    model: HookedTransformer, tokens: Int[Tensor, "n_seq seq"], batch_size: int = 100
+    model: TransformerBridge, tokens: Int[Tensor, "n_seq seq"], batch_size: int = 100
 ) -> tuple[Float[Tensor, "layer n_seq pos d_model"], Int[Tensor, "n_seq pos"]]:
     """
     The residual stream before every block at positions 1 onwards (position 0 is BOS), and the model's final top-1
@@ -650,7 +648,7 @@ if MAIN:
 
 @t.inference_mode()
 def get_source_vectors(
-    model: HookedTransformer, prompts: list[str], pos: int, layer: int
+    model: TransformerBridge, prompts: list[str], pos: int, layer: int
 ) -> Float[Tensor, "batch d_model"]:
     _, cache = model.run_with_cache(model.to_tokens(prompts), names_filter=f"blocks.{layer}.hook_resid_pre")
     return cache["resid_pre", layer][:, pos].clone()
@@ -663,7 +661,7 @@ if MAIN:
 
 @t.inference_mode()
 def get_all_layer_source_vectors(
-    model: HookedTransformer, prompts: list[str], pos: int
+    model: TransformerBridge, prompts: list[str], pos: int
 ) -> Float[Tensor, "layer batch d_model"]:
     _, cache = model.run_with_cache(model.to_tokens(prompts), names_filter=lambda name: name.endswith("resid_pre"))
     return t.stack([cache["resid_pre", layer][:, pos] for layer in range(model.cfg.n_layers)]).clone()
@@ -672,7 +670,7 @@ def get_all_layer_source_vectors(
 
 @t.inference_mode()
 def run_patchscope(
-    model: HookedTransformer,
+    model: TransformerBridge,
     source_vectors: Float[Tensor, "batch d_model"],
     target_tokens: Int[Tensor, "1 seq"],
     target_pos: int,
@@ -712,7 +710,7 @@ if MAIN:
 
 @t.inference_mode()
 def patchscope_accuracy_grid(
-    model: HookedTransformer,
+    model: TransformerBridge,
     source_vectors: Float[Tensor, "source_layer batch d_model"],
     target_tokens: Int[Tensor, "1 seq"],
     target_pos: int,
@@ -744,7 +742,7 @@ if MAIN:
 
 @t.inference_mode()
 def patchscope_controls(
-    model: HookedTransformer,
+    model: TransformerBridge,
     source_prompts: list[str],
     source_layer: int,
     target_tokens: Int[Tensor, "1 seq"],
@@ -902,15 +900,14 @@ if MAIN:
     
     # Q5: the plain logit lens on Pythia-160M (a zero-initialised tuned lens is the logit lens)
     PYTHIA_REVISION = "50f5173d932e8e61f858120bcb800b97af589f46"
-    hf_pythia = AutoModelForCausalLM.from_pretrained("EleutherAI/pythia-160m", revision=PYTHIA_REVISION)
-    pythia_tokenizer = AutoTokenizer.from_pretrained("EleutherAI/pythia-160m", revision=PYTHIA_REVISION)
-    pythia = HookedTransformer.from_pretrained("pythia-160m", hf_model=hf_pythia, tokenizer=pythia_tokenizer, device=device)
-    pythia.requires_grad_(False)
+    pythia = TransformerBridge.boot_transformers("EleutherAI/pythia-160m", revision=PYTHIA_REVISION, device=device)
+    pythia.enable_compatibility_mode()
+    pythia.eval().requires_grad_(False)
     pythia_tokens = utils.load_tinystories_tokens(pythia, n_sequences=200, seq_len=64)
     pythia_logit = evaluate_lenses(pythia, TunedLens(pythia.cfg.n_layers, pythia.cfg.d_model).to(device), pythia_tokens)["logit_agree"]
     print(f"Q5: Pythia-160M logit lens agreement by layer: {[round(x, 3) for x in pythia_logit]}")
     print(f"    layer 6: Pythia {pythia_logit[6]:.3f}, GPT-2 Small {results['logit_agree'][6]:.3f}")
-    del pythia, hf_pythia
+    del pythia
     if device.type == "cuda":
         t.cuda.empty_cache()
     
@@ -934,7 +931,7 @@ if MAIN:
 
 @t.inference_mode()
 def ablate_blocks_recall(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     answer_tokens: Int[Tensor, " batch"],
     blocks: list[int],

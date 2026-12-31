@@ -18,7 +18,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
@@ -141,11 +141,14 @@ if MAIN:
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [7.1]
     
     
-    def load_gpt2() -> HookedTransformer:
+    def load_gpt2() -> TransformerBridge:
         """GPT-2 Small at the pinned revision."""
         hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
         hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-        return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+        model = TransformerBridge.boot_transformers("gpt2", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+        # Use the same folded LayerNorms and centred residual stream as the original oracle runs.
+        model.enable_compatibility_mode()
+        return model.eval()
     
     
     target = load_gpt2()
@@ -155,7 +158,7 @@ if MAIN:
 
 # %%
 
-def annotate_example(model: HookedTransformer, example: SourceExample) -> SourceExample:
+def annotate_example(model: TransformerBridge, example: SourceExample) -> SourceExample:
     """Fills in example.tokens (with BOS) and example.available (family -> first determining position)."""
     example.tokens = model.to_tokens(example.text)[0].tolist()
     position = lambda word: example.tokens.index(model.to_single_token(" " + word))
@@ -174,7 +177,7 @@ if MAIN:
 # %%
 
 def make_dataset(
-    model: HookedTransformer, n: int, templates: list[str], animals: list[str], cities: list[str], seed: int
+    model: TransformerBridge, n: int, templates: list[str], animals: list[str], cities: list[str], seed: int
 ) -> list[SourceExample]:
     rng = random.Random(seed)
     return [annotate_example(model, sample_source_example(rng, templates, animals, cities)) for _ in range(n)]
@@ -197,7 +200,7 @@ if MAIN:
 
 # %%
 
-def resid_hook_name(model: HookedTransformer, layer: int) -> str:
+def resid_hook_name(model: TransformerBridge, layer: int) -> str:
     """Name of the residual stream after `layer` blocks (layer 0 = embeddings, layer n_layers = final)."""
     if layer < model.cfg.n_layers:
         return f"blocks.{layer}.hook_resid_pre"
@@ -206,7 +209,7 @@ def resid_hook_name(model: HookedTransformer, layer: int) -> str:
 
 @t.no_grad()
 def get_resid(
-    model: HookedTransformer, examples: list[SourceExample], layer: int, batch_size: int = 256
+    model: TransformerBridge, examples: list[SourceExample], layer: int, batch_size: int = 256
 ) -> list[Float[Tensor, "seq d_model"]]:
     """Returns the residual stream after `layer` blocks, at every position of every example."""
     hook_name = resid_hook_name(model, layer)
@@ -232,7 +235,7 @@ SOURCE_LAYER = 6
 
 @t.no_grad()
 def last_token_resid_all_layers(
-    model: HookedTransformer, examples: list[SourceExample], batch_size: int = 256
+    model: TransformerBridge, examples: list[SourceExample], batch_size: int = 256
 ) -> Float[Tensor, "layer n d_model"]:
     """Residual stream at the final token, after every number of blocks 0..n_layers."""
     names = [resid_hook_name(model, layer) for layer in range(model.cfg.n_layers + 1)]
@@ -383,14 +386,14 @@ HELDOUT_QUESTIONS = {
 }
 
 
-def answer_token_ids(model: HookedTransformer, answers: list[str]) -> Int[Tensor, " batch"]:
+def answer_token_ids(model: TransformerBridge, answers: list[str]) -> Int[Tensor, " batch"]:
     """Token id of each answer, with a leading space (every answer in this section is a single token)."""
     return t.tensor([model.to_single_token(" " + answer) for answer in answers], device=model.cfg.device)
 
 # %%
 
 def tokenize_oracle_prompts(
-    model: HookedTransformer, questions: list[str]
+    model: TransformerBridge, questions: list[str]
 ) -> tuple[Int[Tensor, "batch seq"], Int[Tensor, " batch"], Int[Tensor, " batch"]]:
     """Returns (right-padded tokens with BOS, placeholder positions, positions of the last real token)."""
     rows = [model.to_tokens(oracle_prompt(q))[0] for q in questions]
@@ -437,7 +440,7 @@ if MAIN:
 # %%
 
 def oracle_logits(
-    oracle: HookedTransformer,
+    oracle: TransformerBridge,
     vectors: Float[Tensor, "batch d_model"] | None,
     questions: list[str],
     center: Float[Tensor, " d_model"] | None,
@@ -460,7 +463,7 @@ if MAIN:
 
 if MAIN:
     def show_oracle_answers(
-        oracle: HookedTransformer, examples: list[SourceExample], vectors: Tensor, center: Tensor | None
+        oracle: TransformerBridge, examples: list[SourceExample], vectors: Tensor, center: Tensor | None
     ) -> pd.DataFrame:
         """Asks the first training paraphrase of every family about each example; shows answer vs truth."""
         rows = []
@@ -530,7 +533,7 @@ if MAIN:
 # %%
 
 def train_oracle(
-    oracle: HookedTransformer,
+    oracle: TransformerBridge,
     examples: list[SourceExample],
     acts: list[Float[Tensor, "seq d_model"]],
     center: Float[Tensor, " d_model"] | None,
@@ -579,7 +582,7 @@ if MAIN:
 
 @t.inference_mode()
 def evaluate_oracle(
-    oracle: HookedTransformer,
+    oracle: TransformerBridge,
     vectors: Float[Tensor, "n d_model"] | None,
     examples: list[SourceExample],
     center: Float[Tensor, " d_model"] | None,
@@ -691,7 +694,7 @@ if MAIN:
 
 @t.inference_mode()
 def oracle_top_answers(
-    oracle: HookedTransformer, vectors: Tensor, question: str, center: Tensor | None, batch_size: int = 256
+    oracle: TransformerBridge, vectors: Tensor, question: str, center: Tensor | None, batch_size: int = 256
 ) -> list[str]:
     """The oracle's top-1 answer (as a string, leading space stripped) for each vector."""
     out = []
@@ -733,7 +736,7 @@ if MAIN:
 # %%
 
 def accuracy_by_position(
-    oracle: HookedTransformer,
+    oracle: TransformerBridge,
     examples: list[SourceExample],
     acts: list[Float[Tensor, "seq d_model"]],
     center: Float[Tensor, " d_model"] | None,
@@ -850,7 +853,7 @@ def mean_difference_direction(vectors: Float[Tensor, "n d"], mask: Tensor) -> Fl
 
 @t.inference_mode()
 def steering_sweep(
-    oracle: HookedTransformer,
+    oracle: TransformerBridge,
     vectors: Float[Tensor, "n d_model"],
     direction: Float[Tensor, " d_model"],
     alphas: list[float],
@@ -908,7 +911,7 @@ if MAIN:
 
 @t.inference_mode()
 def patched_final_vectors(
-    model: HookedTransformer,
+    model: TransformerBridge,
     clean_tokens: Int[Tensor, "batch seq"],
     corrupt_tokens: Int[Tensor, "batch seq"],
     patch_pos: int,
@@ -974,8 +977,8 @@ if MAIN:
 
 @t.inference_mode()
 def ask_oracle(
-    oracle: HookedTransformer,
-    target: HookedTransformer,
+    oracle: TransformerBridge,
+    target: TransformerBridge,
     sentence: str,
     question: str,
     center: Tensor | None,
@@ -1098,44 +1101,31 @@ import torch.nn.utils.parametrize as parametrize
 
 
 class LoRA(nn.Module):
-    """A parametrization that adds a low-rank update `scale * A @ B` to a weight, whatever its (heads, ...) layout."""
+    """Add a rank-r update to a GPT-2 projection while respecting its weight layout."""
 
-    def __init__(self, shape: tuple[int, ...], rank: int, scale: float):
+    def __init__(self, projection: nn.Module, rank: int, scale: float):
         super().__init__()
-        self.shape, self.scale = shape, scale
-        n_in, n_out = self.matrix_shape(shape)
-        self.A = nn.Parameter(t.randn(n_in, rank) / n_in**0.5)
-        self.B = nn.Parameter(t.zeros(rank, n_out))  # zero, so the adapted model starts equal to the original
+        self.transposed = isinstance(projection, nn.Linear)
+        self.scale = scale
+        weight = projection.weight
+        n_in, n_out = weight.T.shape if self.transposed else weight.shape
+        self.A = nn.Parameter((t.randn(n_in, rank) / n_in**0.5).to(weight))
+        self.B = nn.Parameter(weight.new_zeros(rank, n_out))  # start with the original model
 
-    @staticmethod
-    def matrix_shape(shape: tuple[int, ...]) -> tuple[int, int]:
-        if len(shape) == 2:
-            return shape
-        n_heads, a, b = shape  # W_Q, W_K, W_V are (heads, d_model, d_head); W_O is (heads, d_head, d_model)
-        return (a, n_heads * b) if a > b else (n_heads * a, b)
-
-    def forward(self, W: Tensor) -> Tensor:
+    def forward(self, weight: Tensor) -> Tensor:
         delta = self.scale * (self.A @ self.B)
-        if W.ndim == 2:
-            return W + delta
-        n_heads, a, b = W.shape
-        if a > b:
-            return W + delta.reshape(a, n_heads, b).permute(1, 0, 2)
-        return W + delta.reshape(n_heads, a, b)
+        return weight + (delta.T if self.transposed else delta)
 
 
-def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -> HookedTransformer:
+def lora_oracle(model: TransformerBridge, rank: int = 16, alpha: float = 32.0) -> TransformerBridge:
     """Adds a LoRA to every attention and MLP weight of `model`, freezes everything else, and returns it."""
     model.requires_grad_(False)
     for block in model.blocks:
-        for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
-            for name in names:
-                weight = getattr(module, name)
-                adapter = LoRA(weight.shape, rank, alpha / rank).to(weight.device)
-                parametrize.register_parametrization(module, name, adapter)
-    for module in model.modules():
-        if isinstance(module, LoRA):
-            module.requires_grad_(True)
+        attn, mlp = block.attn, block.mlp
+        for bridge in (attn.q, attn.k, attn.v, attn.o, mlp.get_submodule("in"), mlp.out):
+            projection = bridge.original_component
+            adapter = LoRA(projection, rank, alpha / rank)
+            parametrize.register_parametrization(projection, "weight", adapter)
     return model
 
 
@@ -1148,8 +1138,9 @@ if MAIN:
     t.manual_seed(0)
     oracle_lora = lora_oracle(load_gpt2(), rank=16)
     n_lora = sum(p.numel() for p in oracle_lora.parameters() if p.requires_grad)
-    n_all = sum(p.numel() for name, p in oracle_lora.named_parameters() if "parametrizations" not in name or "original" in name)
-    print(f"{n_lora:,} trainable parameters, {n_lora / n_all:.1%} of the {n_all:,} in the model")
+    # The bridge retains the original fused QKV alongside the three projections it actually runs.
+    n_all = sum(p.numel() for name, p in oracle_lora.named_parameters() if not p.requires_grad and ".qkv." not in name)
+    print(f"{n_lora:,} trainable parameters, {n_lora / n_all:.1%} of the {n_all:,} active base parameters")
     losses_lora = train_oracle(
         oracle_lora, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200, lr=1e-3
     )

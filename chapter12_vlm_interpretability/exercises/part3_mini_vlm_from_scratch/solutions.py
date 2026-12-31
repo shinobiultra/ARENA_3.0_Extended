@@ -17,7 +17,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -86,8 +86,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device, revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
-    gpt2.requires_grad_(False)
+    gpt2 = TransformerBridge.boot_transformers("gpt2", device=device, revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
+    gpt2.enable_compatibility_mode()
+    gpt2.eval().requires_grad_(False)
     gpt2.tokenizer.pad_token = gpt2.tokenizer.eos_token  # prompts are right-padded with the end-of-text token
     
     for kind, words in ANSWER_WORDS.items():
@@ -238,7 +239,7 @@ if MAIN:
 # %%
 
 def build_input_embeddings(
-    model: HookedTransformer,
+    model: TransformerBridge,
     image_embeds: Float[Tensor, "batch image_token d_model"] | None,
     question_tokens: Int[Tensor, "batch question"],
 ) -> Float[Tensor, "batch seq d_model"]:
@@ -259,7 +260,7 @@ if MAIN:
 # %%
 
 def vlm_answer_logits(
-    model: HookedTransformer,
+    model: TransformerBridge,
     projector: nn.Module,
     features: Float[Tensor, "batch patch d_vision"] | None,
     question_tokens: Int[Tensor, "batch question"],
@@ -297,7 +298,7 @@ if MAIN:
 
 @t.no_grad()
 def evaluate_vlm(
-    model: HookedTransformer,
+    model: TransformerBridge,
     projector: nn.Module,
     features: Float[Tensor, "scene patch d_vision"],
     questions: dict[str, tuple[list[str], list[str]]],
@@ -334,7 +335,7 @@ if MAIN:
 # %%
 
 def make_optimizer(
-    model: HookedTransformer,
+    model: TransformerBridge,
     projector: nn.Module,
     train_lm: bool,
     lr_projector: float = 1e-3,
@@ -355,7 +356,7 @@ if MAIN:
 # %%
 
 def sample_batch(
-    model: HookedTransformer,
+    model: TransformerBridge,
     features: Float[Tensor, "scene patch d_vision"],
     scenes: list[Scene],
     batch_size: int,
@@ -376,7 +377,7 @@ def sample_batch(
 # %%
 
 def train_vlm(
-    model: HookedTransformer,
+    model: TransformerBridge,
     projector: nn.Module,
     features: Float[Tensor, "scene patch d_vision"],
     scenes: list[Scene],
@@ -758,7 +759,7 @@ if MAIN:
 # %%
 
 def lens_ranks(
-    model: HookedTransformer, resid: Float[Tensor, "layer token d_model"], word_id: int
+    model: TransformerBridge, resid: Float[Tensor, "layer token d_model"], word_id: int
 ) -> Int[Tensor, "layer token"]:
     """Rank (1 = top) of `word_id` in the logit-lens decoding of every residual stream vector."""
     logits = model.unembed(model.ln_final(resid))
@@ -771,7 +772,7 @@ if MAIN:
 # %%
 
 def restricted_lens_correct(
-    model: HookedTransformer,
+    model: TransformerBridge,
     resid: Float[Tensor, "layer token d_model"],
     candidate_ids: Int[Tensor, " candidate"],
     target_index: int,
@@ -967,7 +968,7 @@ if MAIN:
 # %%
 
 def patched_answer_logits(
-    model: HookedTransformer,
+    model: TransformerBridge,
     corrupt_embeds: Float[Tensor, "batch seq d_model"],
     clean_resid: Float[Tensor, "batch seq d_model"],
     layer: int,
@@ -1022,7 +1023,7 @@ if MAIN:
 # %%
 
 def patching_sweep(
-    model: HookedTransformer,
+    model: TransformerBridge,
     corrupt_embeds: Float[Tensor, "batch seq d_model"],
     clean_resids: dict[int, Float[Tensor, "batch seq d_model"]],
     masks: dict[str, Bool[Tensor, "batch seq"]],
@@ -1120,7 +1121,7 @@ if MAIN:
 # %%
 
 def block_attention_logits(
-    model: HookedTransformer,
+    model: TransformerBridge,
     embeds: Float[Tensor, "batch seq d_model"],
     layers: list[int],
     block: Bool[Tensor, "batch seq seq"],

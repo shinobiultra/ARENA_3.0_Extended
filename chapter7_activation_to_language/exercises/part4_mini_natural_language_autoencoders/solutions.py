@@ -17,8 +17,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 pd.set_option("display.width", 200)
@@ -45,11 +44,9 @@ MAIN = __name__ == "__main__"
 
 if MAIN:
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    del hf_model
-    model.requires_grad_(False)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    model.eval().requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}")
 
@@ -126,7 +123,7 @@ if MAIN:
 
 @t.inference_mode()
 def get_final_activations(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], layers: list[int], batch_size: int = 250
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], layers: list[int], batch_size: int = 250
 ) -> Float[Tensor, "layer batch d_model"]:
     """Returns resid_pre at the final position for each layer in `layers`, as a CPU tensor."""
     names = [f"blocks.{layer}.hook_resid_pre" for layer in layers]
@@ -236,7 +233,7 @@ if MAIN:
 
 @t.inference_mode()
 def patch_final_position(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     vectors: Float[Tensor, "batch d_model"],
     layer: int,
@@ -307,7 +304,7 @@ def make_partners(labels: Int[Tensor, " n"], idx: Int[Tensor, " k"], seed: int =
 # %%
 
 def transplant_accuracy(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n seq"],
     labels: Int[Tensor, " n"],
     h_hat: Float[Tensor, "k d_model"],
@@ -588,7 +585,7 @@ if MAIN:
 
 @t.no_grad()
 def read_with_gpt2(
-    model: HookedTransformer, gpt2_tokens: Int[Tensor, "batch seq"], layer: int
+    model: TransformerBridge, gpt2_tokens: Int[Tensor, "batch seq"], layer: int
 ) -> Float[Tensor, "batch d_model"]:
     """resid_pre of block `layer` at the final position."""
     _, cache = model.run_with_cache(
@@ -598,7 +595,7 @@ def read_with_gpt2(
 
 
 def text_features(
-    model: HookedTransformer, ids: Int[Tensor, "batch slots"], layer: int = LAYER
+    model: TransformerBridge, ids: Int[Tensor, "batch slots"], layer: int = LAYER
 ) -> Float[Tensor, "batch d_model"]:
     """Reads descriptions (ids over WORDS) with GPT-2: BOS, then one token per slot (EOS slots become '.')."""
     gpt2_tokens = WORD_TOKEN_IDS.to(ids.device)[ids]
@@ -937,7 +934,7 @@ def gumbel_sample_descriptions(
 
 
 def soft_text_features(
-    model: HookedTransformer, word_onehots: Float[Tensor, "batch slots n_words"], layer: int = LAYER
+    model: TransformerBridge, word_onehots: Float[Tensor, "batch slots n_words"], layer: int = LAYER
 ) -> Float[Tensor, "batch d_model"]:
     soft_embeds = word_onehots @ model.W_E[WORD_TOKEN_IDS.to(word_onehots.device)]
     placeholder = t.full((word_onehots.shape[0], word_onehots.shape[1] + 1), model.tokenizer.bos_token_id)

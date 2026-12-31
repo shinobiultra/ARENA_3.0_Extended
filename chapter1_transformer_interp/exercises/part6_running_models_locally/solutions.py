@@ -204,14 +204,16 @@ if MAIN:
 # %%
 
 if MAIN:
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
     
     gpt2_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=utils.GPT2_REVISION)
     hf_gpt2 = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION).eval()
-    tl_default = HookedTransformer.from_pretrained("gpt2", revision=utils.GPT2_REVISION, device="cpu")
-    tl_raw = HookedTransformer.from_pretrained(
-        "gpt2", revision=utils.GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+    tl_default = TransformerBridge.boot_transformers("gpt2", revision=utils.GPT2_REVISION, device="cpu")
+    tl_default.enable_compatibility_mode()
+    tl_raw = TransformerBridge.boot_transformers(
+        "gpt2", revision=utils.GPT2_REVISION, device="cpu"
     )
+    tl_raw.enable_compatibility_mode(fold_ln=False, center_writing_weights=False, center_unembed=False)
     prompt = "The Eiffel Tower is in Paris, and the Louvre museum is also in the city of Paris."
     gpt2_tokens = gpt2_tokenizer(prompt, return_tensors="pt")["input_ids"]
     with t.no_grad():
@@ -220,8 +222,8 @@ if MAIN:
         tl_logits_raw, cache_raw = tl_raw.run_with_cache(gpt2_tokens)
     print(f"{gpt2_tokens.shape[1]} tokens")
     print(pd.DataFrame({
-        "default TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
-        "no processing": compare_logits(hf_out.logits, tl_logits_raw),
+        "centred TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
+        "no centring": compare_logits(hf_out.logits, tl_logits_raw),
     }).map("{:.3g}".format))
 
 # %%
@@ -231,9 +233,9 @@ if MAIN:
     states_default = [cache_default[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
     states_raw = [cache_raw[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
     curves = {
-        "default, as they are": layerwise_parity(hf_states, states_default, center=False),
-        "default, centred": layerwise_parity(hf_states, states_default, center=True),
-        "no processing": layerwise_parity(hf_states, states_raw, center=False),
+        "folded, as they are": layerwise_parity(hf_states, states_default, center=False),
+        "folded, centred": layerwise_parity(hf_states, states_default, center=True),
+        "no centring": layerwise_parity(hf_states, states_raw, center=False),
         "control: next layer": layerwise_parity(hf_states[:-1], states_raw[1:], center=False),
     }
     print(pd.DataFrame({name: pd.Series(values) for name, values in curves.items()}).iloc[[0, 3, 6, 9, 10]].map("{:.2e}".format))

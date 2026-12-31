@@ -19,7 +19,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -189,8 +189,9 @@ if MAIN:
     import part3_mini_vlm_from_scratch.utils as vlm_utils
     
     REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # GPT-2 Small, as in 12.3
-    gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device, revision=REVISION)
-    gpt2.requires_grad_(False)
+    gpt2 = TransformerBridge.boot_transformers("gpt2", device=device, revision=REVISION)
+    gpt2.enable_compatibility_mode()
+    gpt2.eval().requires_grad_(False)
     gpt2.tokenizer.pad_token = gpt2.tokenizer.eos_token  # prompts are right-padded with the end-of-text token
     siglip = vlm_utils.load_siglip(device)
     COLOURS = ANSWER_WORDS["colour"]
@@ -339,8 +340,8 @@ class AttnLoRA(nn.Module):
 
     def __init__(self, attn, r: int, alpha: float):
         super().__init__()
-        d = attn.cfg.d_model
-        self.r, self.alpha, self.n_heads = r, alpha, attn.cfg.n_heads
+        self.n_heads, d, _ = attn.W_Q.shape
+        self.r, self.alpha = r, alpha
         self.lora_A = nn.Parameter(t.randn(r, d, device=attn.W_Q.device) / d**0.5)
         self.lora_B = nn.Parameter(t.zeros(3 * d, r, device=attn.W_Q.device))
         self.x = None
@@ -370,9 +371,9 @@ if MAIN:
 
 # %%
 
-def add_language_lora(model: HookedTransformer, layers: list[int], r: int, alpha: float) -> nn.ModuleList:
+def add_language_lora(model: TransformerBridge, layers: list[int], r: int, alpha: float) -> nn.ModuleList:
     model.requires_grad_(False)
-    model.lora = nn.ModuleList([AttnLoRA(model.blocks[layer].attn, r, alpha) for layer in layers])
+    model.original_model.lora = nn.ModuleList([AttnLoRA(model.blocks[layer].attn, r, alpha) for layer in layers])
     return model.lora
 
 
@@ -423,7 +424,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def text_only_nll(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> float:
+def text_only_nll(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> float:
     log_probs = model(tokens).float().log_softmax(-1)
     nll = -log_probs[:, :-1].gather(-1, tokens[:, 1:, None])[..., 0]
     return nll.mean().item()
@@ -545,7 +546,14 @@ if MAIN:
         """Residual stream before block 0 and after every block: 13 entries."""
         saved = {}
         names = [f"blocks.{i}.hook_resid_pre" for i in range(lm.cfg.n_layers)] + [f"blocks.{lm.cfg.n_layers - 1}.hook_resid_post"]
-        hooks = [(name, lambda act, hook: saved.__setitem__(hook.name, act.detach().clone())) for name in names]
+        # A bridge can report a canonical hook name different from the alias we requested.
+        def saver(name):
+            def save(act, hook):
+                saved[name] = act.detach().clone()
+    
+            return save
+    
+        hooks = [(name, saver(name)) for name in names]
         forward_with_hooks(lm, proj, feats, Q, hooks)
         return t.stack([saved[name] for name in names])
     

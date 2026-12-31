@@ -5,6 +5,7 @@ import math
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -14,7 +15,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -38,7 +39,10 @@ MAIN = __name__ == "__main__"
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    model.eval()
     model.requires_grad_(False)
     
     ioi = make_ioi_task(model, 64, seed=0)
@@ -60,7 +64,7 @@ def node_hook_names(n_layers: int) -> list[str]:
 
 
 @t.no_grad()
-def cache_nodes(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> dict[str, Tensor]:
+def cache_nodes(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> dict[str, Tensor]:
     names = set(node_hook_names(model.cfg.n_layers))
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
     return {name: cache[name] for name in names}
@@ -76,7 +80,7 @@ if MAIN:
 
 @t.no_grad()
 def exact_node_effects(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     clean_cache: dict[str, Tensor],
     corrupt_cache: dict[str, Tensor],
@@ -119,7 +123,7 @@ if MAIN:
 
 # %%
 
-def node_gradients(model: HookedTransformer, task: Task, drop_layer: int | None = None) -> dict[str, Tensor]:
+def node_gradients(model: TransformerBridge, task: Task, drop_layer: int | None = None) -> dict[str, Tensor]:
     """
     Gradient of the summed per-prompt metric (on clean prompts) with respect to every node activation and attention
     pattern. If drop_layer is given, the backward pass doesn't flow through that layer's attention/MLP outputs.
@@ -127,13 +131,13 @@ def node_gradients(model: HookedTransformer, task: Task, drop_layer: int | None 
     names = set(node_hook_names(model.cfg.n_layers))
     store = {}
 
-    def keep(act: Tensor, hook) -> Tensor:
+    def keep(act: Tensor, hook, name: str) -> Tensor:
         act.requires_grad_(True)
         act.retain_grad()
-        store[hook.name] = act
+        store[name] = act
         return act
 
-    hooks = [(lambda name: name in names, keep)]
+    hooks = [(name, partial(keep, name=name)) for name in names]
     if drop_layer is not None:
         hooks += [
             (f"blocks.{drop_layer}.hook_attn_out", lambda act, hook: act.detach()),
@@ -367,7 +371,7 @@ if MAIN:
 # %%
 
 def graddrop_scores(
-    model: HookedTransformer, task: Task, clean_cache: dict[str, Tensor], corrupt_cache: dict[str, Tensor]
+    model: TransformerBridge, task: Task, clean_cache: dict[str, Tensor], corrupt_cache: dict[str, Tensor]
 ) -> Float[Tensor, "kind layer head"]:
     n_layers = model.cfg.n_layers
     total = None
@@ -517,7 +521,7 @@ if MAIN:
 
 # %%
 
-def neuron_atp(model: HookedTransformer, task: Task, per_prompt: bool = False) -> Tensor:
+def neuron_atp(model: TransformerBridge, task: Task, per_prompt: bool = False) -> Tensor:
     """
     AtP estimate for every MLP neuron: shape (n_layers, d_mlp) averaged over prompts, or (n_layers, d_mlp, batch)
     if per_prompt is True.
@@ -527,14 +531,15 @@ def neuron_atp(model: HookedTransformer, task: Task, per_prompt: bool = False) -
         _, corrupt = model.run_with_cache(task.corrupt_tokens, names_filter=lambda name: name in names)
     store = {}
 
-    def keep(act: Tensor, hook) -> Tensor:
+    def keep(act: Tensor, hook, name: str) -> Tensor:
         act.requires_grad_(True)
         act.retain_grad()
-        store[hook.name] = act
+        store[name] = act
         return act
 
     with t.enable_grad():
-        metric = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=[(lambda n: n in names, keep)]), task.answers)
+        hooks = [(name, partial(keep, name=name)) for name in names]
+        metric = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=hooks), task.answers)
         metric.sum().backward()
     estimates = t.stack([((corrupt[name] - store[name].detach()) * store[name].grad).sum(1).T for name in names])
     return estimates if per_prompt else estimates.mean(-1)
@@ -546,7 +551,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def group_effects(model: HookedTransformer, task: Task, groups: list[list[tuple[int, int]]]) -> Float[Tensor, " n_groups"]:
+def group_effects(model: TransformerBridge, task: Task, groups: list[list[tuple[int, int]]]) -> Float[Tensor, " n_groups"]:
     names = [f"blocks.{layer}.mlp.hook_post" for layer in range(model.cfg.n_layers)]
     _, corrupt = model.run_with_cache(task.corrupt_tokens, names_filter=lambda name: name in names)
     clean = task.metric(model(task.clean_tokens), task.answers)
@@ -569,7 +574,7 @@ def group_effects(model: HookedTransformer, task: Task, groups: list[list[tuple[
     return t.stack(effects)
 
 
-def exact_neuron_effects(model: HookedTransformer, task: Task, neurons: list[tuple[int, int]]) -> Float[Tensor, " n_neurons"]:
+def exact_neuron_effects(model: TransformerBridge, task: Task, neurons: list[tuple[int, int]]) -> Float[Tensor, " n_neurons"]:
     return group_effects(model, task, [[neuron] for neuron in neurons])
 
 
@@ -684,7 +689,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def per_prompt_neuron_effects(model: HookedTransformer, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
+def per_prompt_neuron_effects(model: TransformerBridge, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
     """Exact per-prompt effect of patching neuron `idx` of MLP layer `layer` with its corrupted activation."""
     name = f"blocks.{layer}.mlp.hook_post"
     corrupt_act = model.run_with_cache(task.corrupt_tokens, names_filter=name)[1][name][:, :, idx]

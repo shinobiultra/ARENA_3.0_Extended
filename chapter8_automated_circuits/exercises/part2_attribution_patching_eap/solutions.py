@@ -4,6 +4,7 @@
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -15,8 +16,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -38,10 +38,9 @@ MAIN = __name__ == "__main__"
 
 if MAIN:
     GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-    del hf_model
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    model.eval()
     model.requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, d_model={model.cfg.d_model}")
@@ -80,7 +79,7 @@ if MAIN:
 
 # %%
 
-def make_ioi_task(model: HookedTransformer, n: int, seed: int, corruption: str = "abc") -> Task:
+def make_ioi_task(model: TransformerBridge, n: int, seed: int, corruption: str = "abc") -> Task:
     clean, corrupt, io_names, s_names = utils.make_ioi_prompts(n, seed=seed, corruption=corruption)
     answers = t.stack(
         [model.to_tokens(io_names, prepend_bos=False)[:, 0], model.to_tokens(s_names, prepend_bos=False)[:, 0]], dim=1
@@ -89,7 +88,7 @@ def make_ioi_task(model: HookedTransformer, n: int, seed: int, corruption: str =
 
 
 @t.no_grad()
-def mean_metric(model: HookedTransformer, task: Task, tokens: Tensor) -> float:
+def mean_metric(model: TransformerBridge, task: Task, tokens: Tensor) -> float:
     """The task's metric on `tokens` (either task.clean_tokens or task.corrupt_tokens), averaged over prompts."""
     return task.metric(model(tokens), task.answers).mean().item()
 
@@ -113,7 +112,7 @@ if MAIN:
 # %%
 
 def get_cache_fwd_and_bwd(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], metric_fn: Callable[[Tensor], Tensor], names: list[str]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], metric_fn: Callable[[Tensor], Tensor], names: list[str]
 ) -> tuple[float, dict[str, Tensor], dict[str, Tensor]]:
     """
     Runs the model on `tokens`, backpropagates from metric_fn(logits), and returns (metric value, activations,
@@ -124,16 +123,16 @@ def get_cache_fwd_and_bwd(
     def make_differentiable(embed: Tensor, hook) -> Tensor:
         return embed.requires_grad_(True)
 
-    def forward_hook(act: Tensor, hook) -> None:
-        activations[hook.name] = act.detach().clone()
+    def forward_hook(act: Tensor, hook, name: str) -> None:
+        activations[name] = act.detach().clone()
 
-    def backward_hook(grad: Tensor, hook) -> None:
-        gradients[hook.name] = grad.detach().clone()
+    def backward_hook(grad: Tensor, hook, name: str) -> None:
+        gradients[name] = grad.detach().clone()
 
-    in_names = lambda name: name in names
-    with model.hooks(
-        fwd_hooks=[("hook_embed", make_differentiable), (in_names, forward_hook)], bwd_hooks=[(in_names, backward_hook)]
-    ):
+    fwd_hooks = [("hook_embed", make_differentiable)]
+    fwd_hooks += [(name, partial(forward_hook, name=name)) for name in names]
+    bwd_hooks = [(name, partial(backward_hook, name=name)) for name in names]
+    with model.hooks(fwd_hooks=fwd_hooks, bwd_hooks=bwd_hooks):
         value = metric_fn(model(tokens))
         value.backward()
     return value.item(), activations, gradients
@@ -145,14 +144,14 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def get_activations(model: HookedTransformer, tokens: Int[Tensor, "batch seq"], names: list[str]) -> dict[str, Tensor]:
+def get_activations(model: TransformerBridge, tokens: Int[Tensor, "batch seq"], names: list[str]) -> dict[str, Tensor]:
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
     return {name: cache[name] for name in names}
 
 # %%
 
 def get_cache_fwd_and_bwd_chunked(
-    model: HookedTransformer, task: Task, names: list[str], batch_size: int = 32
+    model: TransformerBridge, task: Task, names: list[str], batch_size: int = 32
 ) -> tuple[dict[str, Tensor], dict[str, Tensor]]:
     """Clean-run activations and gradients of the task's mean metric at `names`, computed chunk by chunk."""
     acts, grads = {name: [] for name in names}, {name: [] for name in names}
@@ -196,7 +195,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def exact_patch_heads(model: HookedTransformer, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer head"]:
+def exact_patch_heads(model: TransformerBridge, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer head"]:
     """Exact change in the mean metric from patching each head's corrupted hook_z into the clean run."""
     clean_value = task.metric(model(task.clean_tokens), task.answers).mean()
     results = t.zeros(model.cfg.n_layers, model.cfg.n_heads)
@@ -320,7 +319,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def exact_patch_resid(model: HookedTransformer, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer pos"]:
+def exact_patch_resid(model: TransformerBridge, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer pos"]:
     """Exact change in the mean metric from patching corrupted resid_pre into the clean run, per (layer, position)."""
     clean_value = task.metric(model(task.clean_tokens), task.answers).mean()
     seq_len = task.clean_tokens.shape[1]
@@ -367,7 +366,7 @@ if MAIN:
 # %%
 
 def metric_along_path(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     hook_name: str,
     index: tuple,
@@ -456,7 +455,7 @@ if MAIN:
 # %%
 
 def integrated_gradients_component(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     hook_name: str,
     index: tuple,
@@ -558,7 +557,7 @@ EDGE_MASK = build_edge_mask()
 # %%
 
 @t.no_grad()
-def sender_activations(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch pos sender d_model"]:
+def sender_activations(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch pos sender d_model"]:
     """Outputs of every sender (input embedding, each head, each MLP) in the residual stream basis."""
     names = ["blocks.0.hook_resid_pre"]
     for layer in range(model.cfg.n_layers):
@@ -579,7 +578,7 @@ if MAIN:
 # %%
 
 def receiver_gradients(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     metric_fn: Callable[[Tensor], Tensor],
     input_embed: Float[Tensor, "batch seq d_model"] | None = None,
@@ -588,26 +587,23 @@ def receiver_gradients(
     batch, seq = tokens.shape
     grads = t.zeros(batch, seq, N_RECEIVERS, model.cfg.d_model, device=tokens.device)
 
-    def store_grad(grad: Tensor, hook) -> None:
-        layer, hook_type = hook.layer(), hook.name.split(".")[-1]
-        if hook_type == "hook_resid_post":
-            grads[:, :, LOGITS_RECEIVER] = grad
-        elif hook_type == "hook_mlp_in":
-            grads[:, :, mlp_receiver(layer)] = grad
-        else:
-            qkv = hook_type[len("hook_")]  # "q", "k" or "v"
-            start = head_receiver(layer, qkv, 0)
-            grads[:, :, start : start + N_HEADS] = grad
+    def store_grad(grad: Tensor, hook, receiver: int | slice) -> None:
+        grads[:, :, receiver] = grad
 
     def embed_hook(embed: Tensor, hook) -> Tensor:
         if input_embed is not None:
             embed = input_embed.clone()
         return embed.requires_grad_(True)
 
-    names = [f"blocks.{layer}.hook_{qkv}_input" for layer in range(model.cfg.n_layers) for qkv in "qkv"]
-    names += [f"blocks.{layer}.hook_mlp_in" for layer in range(model.cfg.n_layers)]
-    names += [f"blocks.{model.cfg.n_layers - 1}.hook_resid_post"]
-    with model.hooks(fwd_hooks=[("hook_embed", embed_hook)], bwd_hooks=[(lambda name: name in names, store_grad)]):
+    bwd_hooks = []
+    for layer in range(model.cfg.n_layers):
+        for qkv in "qkv":
+            start = head_receiver(layer, qkv, 0)
+            receivers = slice(start, start + N_HEADS)
+            bwd_hooks.append((f"blocks.{layer}.hook_{qkv}_input", partial(store_grad, receiver=receivers)))
+        bwd_hooks.append((f"blocks.{layer}.hook_mlp_in", partial(store_grad, receiver=mlp_receiver(layer))))
+    bwd_hooks.append((f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", partial(store_grad, receiver=LOGITS_RECEIVER)))
+    with model.hooks(fwd_hooks=[("hook_embed", embed_hook)], bwd_hooks=bwd_hooks):
         metric_fn(model(tokens)).backward()
     return grads
 
@@ -617,7 +613,7 @@ if MAIN:
 
 # %%
 
-def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Float[Tensor, "sender receiver"]:
+def eap_scores(model: TransformerBridge, task: Task, batch_size: int = 16) -> Float[Tensor, "sender receiver"]:
     """EAP score of every edge: (corrupt - clean sender output) . (gradient at receiver input on the clean run)."""
     scores = t.zeros(N_SENDERS, N_RECEIVERS, device=model.cfg.device)
     for chunk in task.chunks(batch_size):
@@ -668,7 +664,7 @@ assert receiver_hook(head_receiver(5, "k", 5)) == ("blocks.5.hook_k_input", 5)
 
 @t.no_grad()
 def patch_single_edges(
-    model: HookedTransformer, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
+    model: TransformerBridge, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
 ) -> Float[Tensor, " n_edges"]:
     """Exact change in the mean metric from corrupting each edge (u, v) on its own, in the clean run."""
     patched_sums = t.zeros(len(edges))
@@ -753,7 +749,7 @@ if MAIN:
 
 @t.no_grad()
 def run_with_circuit(
-    model: HookedTransformer, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
+    model: TransformerBridge, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
 ) -> float:
     """Mean metric over the task when every edge outside `in_circuit` carries its corrupted value."""
     not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).to(model.cfg.device, model.cfg.dtype)
@@ -774,25 +770,24 @@ def run_with_circuit(
             u = mlp_sender(hook.layer())
             diff[:, :, u] = x - corrupt_out[:, :, u]
 
-        def patch_head_inputs(x: Tensor, hook) -> Tensor:
-            qkv = hook.name.split(".")[-1][len("hook_")]
-            start = head_receiver(hook.layer(), qkv, 0)
+        def patch_head_inputs(x: Tensor, hook, start: int) -> Tensor:
             mask = not_in_circuit[:, start : start + N_HEADS]
             return x - einops.einsum(diff, mask, "batch pos sender d, sender head -> batch pos head d")
 
-        def patch_single_input(x: Tensor, hook) -> Tensor:
-            v = LOGITS_RECEIVER if hook.name.endswith("resid_post") else mlp_receiver(hook.layer())
+        def patch_single_input(x: Tensor, hook, v: int) -> Tensor:
             return x - einops.einsum(diff, not_in_circuit[:, v], "batch pos sender d, sender -> batch pos d")
 
         hooks = [("blocks.0.hook_resid_pre", store_input)]
         for layer in range(model.cfg.n_layers):
-            hooks += [(f"blocks.{layer}.hook_{qkv}_input", patch_head_inputs) for qkv in "qkv"]
+            for qkv in "qkv":
+                start = head_receiver(layer, qkv, 0)
+                hooks.append((f"blocks.{layer}.hook_{qkv}_input", partial(patch_head_inputs, start=start)))
             hooks += [
                 (f"blocks.{layer}.attn.hook_z", store_heads),
-                (f"blocks.{layer}.hook_mlp_in", patch_single_input),
+                (f"blocks.{layer}.hook_mlp_in", partial(patch_single_input, v=mlp_receiver(layer))),
                 (f"blocks.{layer}.hook_mlp_out", store_mlp),
             ]
-        hooks += [(f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", patch_single_input)]
+        hooks += [(f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", partial(patch_single_input, v=LOGITS_RECEIVER))]
         logits = model.run_with_hooks(chunk.clean_tokens, fwd_hooks=hooks)
         total += chunk.metric(logits, chunk.answers).sum().item()
     return total / len(task)
@@ -813,7 +808,7 @@ def top_k_circuit(scores: Float[Tensor, "sender receiver"], k: int) -> Bool[Tens
 # %%
 
 def faithfulness_curve(
-    model: HookedTransformer, task: Task, scores: Float[Tensor, "sender receiver"], ks: list[int], batch_size: int = 32
+    model: TransformerBridge, task: Task, scores: Float[Tensor, "sender receiver"], ks: list[int], batch_size: int = 32
 ) -> list[float]:
     """Normalised faithfulness of the top-k circuit (by |score|), for each k in ks."""
     clean_value = mean_metric(model, task, task.clean_tokens)
@@ -833,7 +828,7 @@ if MAIN:
     KS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
     
     
-    def random_faithfulness(model: HookedTransformer, task: Task, ks: list[int], n_seeds: int = 5) -> list[list[float]]:
+    def random_faithfulness(model: TransformerBridge, task: Task, ks: list[int], n_seeds: int = 5) -> list[list[float]]:
         """Faithfulness curves of random edge sets (random scores), one curve per seed."""
         generator = t.Generator().manual_seed(0)
         return [faithfulness_curve(model, task, t.rand(N_SENDERS, N_RECEIVERS, generator=generator), ks) for _ in range(n_seeds)]
@@ -848,7 +843,7 @@ if MAIN:
 # %%
 
 def eap_ig_scores(
-    model: HookedTransformer, task: Task, n_steps: int = 5, batch_size: int = 16
+    model: TransformerBridge, task: Task, n_steps: int = 5, batch_size: int = 16
 ) -> Float[Tensor, "sender receiver"]:
     """EAP-IG score of every edge, integrating receiver gradients along the clean -> corrupt input-embedding path."""
     scores = t.zeros(N_SENDERS, N_RECEIVERS, device=model.cfg.device)
@@ -929,7 +924,7 @@ if MAIN:
 # %%
 
 def joint_vs_individual(
-    model: HookedTransformer, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
+    model: TransformerBridge, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
 ) -> tuple[Float[Tensor, " n_edges"], float]:
     """Returns (individual effects of corrupting each edge alone, effect of corrupting all of them together)."""
     individual = patch_single_edges(model, task, edges, batch_size)
@@ -971,7 +966,7 @@ if MAIN:
 
 # %%
 
-def make_greater_than_metric(model: HookedTransformer) -> Callable[[Tensor, Tensor], Tensor]:
+def make_greater_than_metric(model: TransformerBridge) -> Callable[[Tensor, Tensor], Tensor]:
     year_tokens = t.tensor([model.to_single_token(f"{year:02d}") for year in range(100)], device=model.cfg.device)
 
     def greater_than_metric(logits: Float[Tensor, "batch seq d_vocab"], start_years: Int[Tensor, " batch"]) -> Float[Tensor, " batch"]:
@@ -982,7 +977,7 @@ def make_greater_than_metric(model: HookedTransformer) -> Callable[[Tensor, Tens
     return greater_than_metric
 
 
-def make_greater_than_task(model: HookedTransformer, n: int, seed: int) -> Task:
+def make_greater_than_task(model: TransformerBridge, n: int, seed: int) -> Task:
     clean, corrupt, years = utils.make_greater_than_prompts(model, n, seed=seed)
     return Task(
         model.to_tokens(clean), model.to_tokens(corrupt), t.tensor(years, device=model.cfg.device), make_greater_than_metric(model)
