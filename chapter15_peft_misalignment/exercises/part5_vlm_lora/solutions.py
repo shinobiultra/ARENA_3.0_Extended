@@ -550,9 +550,7 @@ if MAIN:
         def saver(name):
             def save(act, hook):
                 saved[name] = act.detach().clone()
-    
             return save
-    
         hooks = [(name, saver(name)) for name in names]
         forward_with_hooks(lm, proj, feats, Q, hooks)
         return t.stack([saved[name] for name in names])
