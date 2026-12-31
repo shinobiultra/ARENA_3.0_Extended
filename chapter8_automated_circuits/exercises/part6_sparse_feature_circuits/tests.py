@@ -5,69 +5,7 @@ from types import SimpleNamespace
 import torch as t
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 1
-# ---------------------------------------------------------------------------------------------------------------------
-
-
-def _tanh_readout(receivers, scale=1.0):
-    return (t.tensor([1.0, -1.0]) * t.tanh(scale * receivers)).sum(-1)
-
-
-def test_exact_edge_patch_scores(fn):
-    # Two sources, two receivers. Edge (0, 0) matters; source 1 is identical in both runs.
-    edges = t.tensor([[2.0, 0.0], [0.5, 1.0]])
-    clean, corrupt = t.tensor([1.0, 1.0]), t.tensor([0.0, 1.0])
-    scores = fn(clean, corrupt, edges, _tanh_readout)
-    clean_value = _tanh_readout(clean @ edges)
-    patched = _tanh_readout(t.tensor([2.5 - 2.0, 1.0]))
-    assert scores.shape == (2, 2)
-    assert abs(scores[0, 0] - (clean_value - patched)) < 1e-6, "patch one edge's contribution, not the whole source"
-    assert scores[0, 1] == 0 and scores[1, 0] == 0 and scores[1, 1] == 0, "an edge with no change scores 0"
-    # Patching only edge (0, 1) when it carries no weight changes nothing, even though source 0 differs.
-    scores_scaled = fn(clean, corrupt, edges, lambda r: _tanh_readout(r, 4.0))
-    assert (
-        abs(scores_scaled[0, 0] - (_tanh_readout(t.tensor([2.5, 1.0]), 4.0) - _tanh_readout(t.tensor([0.5, 1.0]), 4.0)))
-        < 1e-6
-    )
-    # Both inputs of receiver 0 change. A single patch moves it from 2 to 1, giving a drop of 4 - 1.
-    edges = t.tensor([[1.0, 2.0], [1.0, 0.0]])
-    scores = fn(t.ones(2), t.zeros(2), edges, lambda r: r[..., 0].square() - r[..., 1])
-    assert t.allclose(scores, t.tensor([[3.0, -2.0], [3.0, 0.0]])), "patch one edge, preserving other inputs"
-    # Source 1 increases by one under the patch. Its two outgoing edges add 3 and 4 to different receivers.
-    edges = t.tensor([[-2.0, 1.0], [3.0, 4.0]])
-    scores = fn(t.tensor([1.0, 0.0]), t.tensor([0.0, 1.0]), edges, lambda r: r[..., 0] - r[..., 1])
-    assert t.allclose(scores, t.tensor([[-2.0, -1.0], [-3.0, 4.0]])), "keep the sign when a source rises under a patch"
-    print("All tests in test_exact_edge_patch_scores passed!")
-
-
-def test_edge_scores_ig(fn):
-    edges = t.tensor([[2.0, 0.0], [0.5, 1.0]])
-    clean, corrupt = t.tensor([1.0, 1.0]), t.tensor([0.0, 1.0])
-    # A linear readout: gradient is constant, so any number of steps gives the exact answer.
-    linear = lambda r: (t.tensor([1.0, -1.0]) * r).sum(-1)  # noqa: E731
-    for steps in (1, 5):
-        out = fn(clean, corrupt, edges, linear, steps)
-        assert t.allclose(out, t.tensor([[2.0, 0.0], [0.0, 0.0]]), atol=1e-6), "linear readout: score = weight * delta"
-        reverse = fn(corrupt, clean, edges, linear, steps)
-        assert t.allclose(reverse, -out, atol=1e-6), "swapping the runs reverses the signed scores for a linear metric"
-    # One step is the gradient at the clean point (EAP).
-    r_clean = (clean @ edges).requires_grad_(True)
-    _tanh_readout(r_clean).backward()
-    eap = fn(clean, corrupt, edges, _tanh_readout, 1)
-    assert abs(eap[0, 0] - 2.0 * r_clean.grad[0]) < 1e-6, "with one step, take the gradient at the clean point"
-    # Many steps converge to the exact patch on this edge, whose receiver has no other changing input.
-    exact = _tanh_readout(clean @ edges) - _tanh_readout(t.tensor([0.5, 1.0]))
-    assert abs(fn(clean, corrupt, edges, _tanh_readout, 2000)[0, 0] - exact) < 3e-3
-    # Two right endpoints along the joint path give r = 1 and 2, hence gradients 2 and 4.
-    both = fn(t.ones(2), t.zeros(2), t.ones(2, 1), lambda r: r.square().sum(-1), 2)
-    assert both.shape == (2, 1) and t.allclose(both, t.full_like(both, 3.0)), (
-        "average at k / steps along the joint path, including the clean endpoint"
-    )
-    print("All tests in test_edge_scores_ig passed!")
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Part 2
+# Toy stand-ins: a small SAE and a small "rest of the model"
 # ---------------------------------------------------------------------------------------------------------------------
 
 
@@ -83,6 +21,61 @@ def _fake_sae(d_model=4, d_sae=6, seed=0):
     )
 
 
+def _fake_model(seq=4, d_model=4, layers=3, seed=5):
+    """A `metric_from(resid, layer)` for tests: another nonlinear function of all positions for every layer."""
+    weights = t.randn(layers, seq, d_model, generator=t.Generator().manual_seed(seed))
+
+    def metric_from(resid, layer):
+        assert resid.shape[1:] == (seq, d_model), f"pass the whole residual stream (batch, seq, d_model), got {tuple(resid.shape)}"
+        return t.tanh((resid * weights[layer]).sum((1, 2)) * 0.4) + 0.2 * (resid * weights[layer]).sum((1, 2))
+
+    return metric_from
+
+
+def _share(patched, plural, singular):
+    return ((patched.mean() - singular.mean()) / (plural.mean() - singular.mean())).item()
+
+
+def _close(a, b, tol=1e-4):
+    return abs(float(a) - float(b)) < tol
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Part 1
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_rescue_map(fn):
+    metric_from = _fake_model()
+    generator = t.Generator().manual_seed(0)
+    # Layer 0 holds the two inputs. The later layers are arbitrary tensors, so a wrong layer index shows.
+    plural = {layer: t.randn(5, 4, 4, generator=generator) + 1.0 for layer in range(3)}
+    singular = {layer: t.randn(5, 4, 4, generator=generator) for layer in range(3)}
+    before = [plural[0].clone(), {layer: x.clone() for layer, x in singular.items()}]
+    out = t.as_tensor(fn(metric_from, plural, singular))
+    assert out.shape == (3, 4), f"return a (layers, seq) tensor, got {tuple(out.shape)}"
+    assert t.equal(plural[0], before[0]) and all(t.equal(singular[i], before[1][i]) for i in singular), (
+        "copy the singular residual stream before you write into it"
+    )
+    m_plural, m_singular = metric_from(plural[0], 0), metric_from(singular[0], 0)
+    for layer in range(3):
+        for position in range(4):
+            patched = t.stack(
+                [plural[layer][:, p] if p == position else singular[layer][:, p] for p in range(4)], dim=1
+            )
+            expected = _share(metric_from(patched, layer), m_plural, m_singular)
+            assert _close(out[layer, position], expected), (
+                f"layer {layer}, position {position}: expected {expected:.4f}, got {float(out[layer, position]):.4f}. "
+                "Only this position comes from the plural run, and the mean over prompts comes before the ratio"
+            )
+    print("All tests in `test_rescue_map` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Part 2
+# ---------------------------------------------------------------------------------------------------------------------
+
+
 def test_sae_nodes_with_error(fn):
     sae = _fake_sae()
     resid = t.randn(3, 5, 4, generator=t.Generator().manual_seed(1))
@@ -96,7 +89,91 @@ def test_sae_nodes_with_error(fn):
     zero_sae = SimpleNamespace(encode=lambda x: t.zeros(*x.shape[:-1], 6), decode=lambda f: t.zeros(*f.shape[:-1], 4))
     _, e0 = fn(zero_sae, resid)
     assert t.allclose(e0, resid), "an SAE that reconstructs nothing puts everything in the error node"
-    print("All tests in test_sae_nodes_with_error passed!")
+    print("All tests in `test_sae_nodes_with_error` passed!")
+
+
+def test_single_feature_rescues(fn):
+    sae, metric_from = _fake_sae(), _fake_model()
+    generator = t.Generator().manual_seed(1)
+    plural, singular = t.randn(5, 4, 4, generator=generator) + 0.5, t.randn(5, 4, 4, generator=generator)
+    before = singular.clone()
+    candidates = t.tensor([4, 0, 3])
+    out = t.as_tensor(fn(metric_from, sae, plural, singular, 1, 2, candidates))
+    assert out.shape == (3,), f"return one share per candidate, got shape {tuple(out.shape)}"
+    assert t.equal(singular, before), "leave the singular residual stream unchanged"
+    m_plural, m_singular = metric_from(plural, 1), metric_from(singular, 1)
+    delta = sae.encode(plural)[:, 2] - sae.encode(singular)[:, 2]
+    for i, feature in enumerate(candidates.tolist()):
+        patched = singular.clone()
+        for row in range(5):
+            patched[row, 2] = patched[row, 2] + delta[row, feature] * sae.W_dec[feature]
+        expected = _share(metric_from(patched, 1), m_plural, m_singular)
+        assert _close(out[i], expected), (
+            f"feature {feature}: expected {expected:.4f}, got {float(out[i]):.4f}. Use each prompt's own difference, "
+            "one feature at a time, in the order of `candidates`"
+        )
+    print("All tests in `test_single_feature_rescues` passed!")
+
+
+def test_rescue_with_controls(fn):
+    sae, metric_from = _fake_sae(), _fake_model()
+    generator = t.Generator().manual_seed(2)
+    plural, singular = t.randn(5, 4, 4, generator=generator) + 0.5, t.randn(5, 4, 4, generator=generator)
+    before = singular.clone()
+    ranked, donor, layer, position, k = t.tensor([5, 1, 3, 0, 2]), t.tensor([2, 3, 4, 0, 1]), 2, 1, 2
+    out = fn(
+        metric_from, sae, plural, singular, layer, position, ranked, k, donor, t.Generator().manual_seed(3), draws=12
+    )
+    names = {"top features", "one word later", "random features", "other singular", "other plural"}
+    assert names <= set(out), f"missing entries: {sorted(names - set(out))}"
+    assert t.equal(singular, before), "leave the singular residual stream unchanged"
+    m_plural, m_singular = metric_from(plural, layer), metric_from(singular, layer)
+    f_plural, f_singular = sae.encode(plural)[:, position], sae.encode(singular)[:, position]
+
+    def expected(values, ids, where):
+        push = sum((values[:, i] - f_singular[:, i])[:, None] * sae.W_dec[i] for i in ids)
+        patched = singular.clone()
+        patched[:, where] = patched[:, where] + push
+        return _share(metric_from(patched, layer), m_plural, m_singular)
+
+    top = ranked[:k].tolist()
+    for name, value, message in (
+        ("top features", expected(f_plural, top, position), "patch all k features at once"),
+        ("one word later", expected(f_plural, top, position + 1), "add the push from `position` at `position + 1`"),
+        (
+            "other singular",
+            expected(f_singular[donor], top, position),
+            "values from row donor[i] of the singular run, minus row i's own singular values",
+        ),
+        (
+            "other plural",
+            expected(f_plural[donor], top, position),
+            "values from row donor[i] of the plural run, minus row i's own singular values",
+        ),
+    ):
+        assert _close(out[name], value), f"{name!r}: expected {value:.4f}, got {float(out[name]):.4f}: {message}"
+    draws = [float(value) for value in out["random features"]]
+    assert len(draws) == 12, "return one share per draw, not their mean"
+    pairs = [
+        expected(f_plural, [a, b], position) for i, a in enumerate(ranked.tolist()) for b in ranked.tolist()[i + 1 :]
+    ]
+    assert all(min(abs(draw - pair) for pair in pairs) < 1e-4 for draw in draws), (
+        "each random draw gives k different features from `ranked` their plural values at `position`"
+    )
+    assert len({round(draw, 4) for draw in draws}) > 3, "draw a new set of features each time"
+    print("All tests in `test_rescue_with_controls` passed!")
+
+
+def test_noun_lists(plural_no_s, singular_with_s, is_one_token):
+    assert len(plural_no_s) >= 4 and len(singular_with_s) >= 4, "write at least four nouns in each list"
+    for word in [*plural_no_s, *singular_with_s]:
+        assert word == word.strip().lower(), f"write {word!r} in lower case, without spaces around it"
+        assert is_one_token(word), f"{word!r} is more than one GPT-2 token, please choose another noun"
+    wrong = [word for word in plural_no_s if word.endswith("s")]
+    assert not wrong, f"these end in s, so spelling explains them too: {wrong}"
+    wrong = [word for word in singular_with_s if not word.endswith("s")]
+    assert not wrong, f"these don't end in s: {wrong}"
+    print("All tests in `test_noun_lists` passed!")
 
 
 def test_layer_node_scores(fn):
@@ -119,53 +196,7 @@ def test_layer_node_scores(fn):
         expected = (contribution * grad).sum(-1).mean(0)
         assert t.allclose(feature_scores[:, i], expected, atol=1e-5), f"check decoder row {i} and the batch average"
     assert t.allclose(error_scores, ((e_c - e_k) * grad).sum(-1).mean(0), atol=1e-5), "check the signed error change"
-    print("All tests in test_layer_node_scores passed!")
-
-
-def test_skip_edge_scores(fn):
-    delta_up = t.tensor([[1.0, 2.0], [3.0, 0.0]])
-    W_dec_up = t.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
-    W_enc_down = t.tensor([[2.0, 0.0], [0.0, 1.0], [0.0, 3.0]])
-    gate = t.tensor([[1.0, 1.0], [0.0, 1.0]])
-    grad_down = t.tensor([[1.0, 2.0], [5.0, 1.0]])
-    out = fn(delta_up, W_dec_up, W_enc_down, gate, grad_down)
-    assert out.shape == (2, 2)
-    # weights = [[2, 0], [0, 4]]. Prompt 0: delta * weights * (gate*grad) = [[2, 0], [0, 4*2*2]]; prompt 1: [[6*0, 0], [0, 0]].
-    expected = t.tensor([[1.0, 0.0], [0.0, 8.0]])
-    assert t.allclose(out, expected, atol=1e-6), f"expected {expected.tolist()}, got {out.tolist()}"
-    assert fn(delta_up, W_dec_up, W_enc_down, t.zeros(2, 2), grad_down).abs().sum() == 0, "inactive targets get no edge"
-    # Two sources, three targets. Off-diagonal projections matter even when the last gate is closed.
-    out = fn(
-        t.tensor([[1.0, -1.0]]),
-        t.tensor([[1.0, 2.0], [0.0, -1.0]]),
-        t.tensor([[1.0, 2.0, -1.0], [2.0, -1.0, 1.0]]),
-        t.tensor([[1.0, 1.0, 0.0]]),
-        t.tensor([[2.0, -1.0, 3.0]]),
-    )
-    assert out.shape == (2, 3) and t.allclose(out, t.tensor([[10.0, 0.0, 0.0], [4.0, 1.0, 0.0]])), (
-        "keep the sign and return one row per source, one column per target"
-    )
-    print("All tests in test_skip_edge_scores passed!")
-
-
-def test_threshold_feature_graph(fn):
-    feature_scores = [
-        t.tensor([[0.5, -2.0, 0.0], [0.1, 0.0, 3.0]]),
-        t.tensor([[-1.0, 0.0, 1.1], [1.0, -0.9, 0.0]]),
-    ]
-    error_scores = t.tensor([[0.2, -1.5], [1.0, 0.2]])
-    masks, error_mask = fn(feature_scores, error_scores, 1.0)
-    assert len(masks) == 2, "return one feature mask for each layer"
-    assert all(mask.dtype == error_mask.dtype == t.bool for mask in masks), "both kinds of mask must be boolean"
-    assert masks[0].tolist() == [[False, True, False], [False, False, True]], "keep |score| >= tau, negatives too"
-    assert masks[1].tolist() == [[True, False, True], [True, False, False]], "apply the threshold to each layer's scores"
-    assert error_mask.tolist() == [[False, True], [True, False]], "keep every layer and position for error nodes"
-    masks, _ = fn(feature_scores, error_scores, 0.5)
-    assert masks[0][0, 0], "a score equal to tau is kept"
-    _, error_mask = fn(feature_scores, error_scores, 1.5)
-    assert error_mask[0, 1], "the lower bound is inclusive for absolute error-node scores too"
-    assert fn(feature_scores, error_scores, 100.0)[0][0].sum() == 0
-    print("All tests in test_threshold_feature_graph passed!")
+    print("All tests in `test_layer_node_scores` passed!")
 
 
 def test_restrict_to_graph(fn):
@@ -196,43 +227,25 @@ def test_restrict_to_graph(fn):
     expected = corrupt.clone()
     expected[:, 0] += e_r[:, 0] - e_k[:, 0]
     assert t.allclose(out, expected, atol=1e-5), "a kept error node carries the run's own error"
-    print("All tests in test_restrict_to_graph passed!")
+    fixed = t.randn(2, 3, 4, generator=generator)
+    out = fn(sae, resid, everything, keep_err, f_k, e_k, fixed)
+    expected = sae.decode(f_r) + e_k
+    expected[:, 0] += fixed[:, 0] - e_k[:, 0]
+    assert t.allclose(out, expected, atol=1e-5), (
+        "with `fixed_error`, a kept error node takes its value from there. The other error nodes stay singular"
+    )
+    print("All tests in `test_restrict_to_graph` passed!")
 
 
-def test_random_graph_like(fn):
-    masks = [t.zeros(2, 5, dtype=t.bool), t.zeros(2, 5, dtype=t.bool)]
-    masks[0][0, :3] = True
-    masks[1][1, 4] = True
-    pool = [t.ones(2, 5, dtype=t.bool), t.ones(2, 5, dtype=t.bool)]
-    pool[1][0] = False
-    generator = t.Generator().manual_seed(0)
-    seen = set()
-    layer_counts = set()
-    for _ in range(30):
-        random_masks = fn(masks, pool, generator)
-        assert len(random_masks) == len(pool)
-        assert all(m.shape == p.shape and m.dtype == t.bool for m, p in zip(random_masks, pool))
-        assert sum(int(m.sum()) for m in random_masks) == 4, "same number of nodes as the graph"
-        assert all(not (m & ~p).any() for m, p in zip(random_masks, pool)), "draw only from the pool"
-        seen.add(tuple(t.cat([m.flatten() for m in random_masks]).tolist()))
-        layer_counts.add(int(random_masks[1].sum()))
-    assert len(seen) > 5, "different draws should differ"
-    assert len(layer_counts) > 1, "sample globally so that the number drawn from each layer can vary"
-    first, second = [fn(masks, pool, t.Generator().manual_seed(7)) for _ in range(2)]
-    assert all(t.equal(a, b) for a, b in zip(first, second)), "replay the same draw with the supplied generator"
-    pool[0].zero_()
-    redistributed = fn(masks, pool, generator)
-    assert [int(m.sum()) for m in redistributed] == [0, 4], "sample across the whole pool, not layer by layer"
-    print("All tests in test_random_graph_like passed!")
-
-
-def test_compare_graphs(fn):
+def test_compare_graphs(fn, random_graph_like):
     selected = [t.tensor([[True, False, False, False]])]
     pool = [~selected[0]]
     all_err = t.ones(1, 1, dtype=t.bool)
+    seen_fixed = []
 
-    def faithfulness(masks, error_mask):
+    def faithfulness(masks, error_mask, fixed_errors=False):
         assert len(masks) == 1 and masks[0].sum() == 1, "match the number of selected features"
+        seen_fixed.append(fixed_errors)
         # A distinct score per feature plus an offset for keeping the error node.
         score = (masks[0] * t.arange(1, 5)).sum().item()
         return (score + 4 * int(error_mask.item())) / 8
@@ -247,16 +260,25 @@ def test_compare_graphs(fn):
         "keep errors free for every random graph and return one score per draw"
     )
     assert len(set(float(score) for score in random)) > 1, "draw a new graph each time"
+    assert not any(seen_fixed), "by default the error nodes are recomputed"
     after_draws = generator.get_state()
-    fn(runner, selected, pool, all_err, generator, 16)
+    seen_fixed.clear()
+    fn(runner, selected, pool, all_err, generator, 16, fixed_errors=True)
+    assert all(seen_fixed) and len(seen_fixed) == 18, "pass `fixed_errors` on in every call"
     assert not t.equal(generator.get_state(), after_draws), "continue the random sequence across calls without reseeding"
-    _, _, replay = fn(runner, selected, pool, all_err, t.Generator().manual_seed(7), 16)
-    assert list(replay) == list(random), "a fresh generator with the same seed should reproduce the controls"
-    print("All tests in test_compare_graphs passed!")
+    print("All tests in `test_compare_graphs` passed!")
+
+
+def test_blank_model_score(fn):
+    b_U = t.tensor([0.5, 3.0, 1.0, -7.0])
+    assert _close(fn(b_U, 1, 2, 4.0, -4.0), 0.75), "the blank model's metric is 3 - 1 = 2, three quarters of the way up"
+    assert _close(fn(b_U, 2, 1, 4.0, -4.0), 0.25), "keep the sign: this blank model prefers the other word"
+    assert _close(fn(b_U, 0, 0, 3.0, -1.0), 0.25), "equal logits give a metric of 0, which is not a score of 0"
+    print("All tests in `test_blank_model_score` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 3
+# Part 4
 # ---------------------------------------------------------------------------------------------------------------------
 
 
@@ -290,7 +312,7 @@ def test_train_probe(fn):
     residual = (x_pair @ w + b).sigmoid() - y_pair
     gradient = z.T @ residual / len(z) + 2e-3 * (w * scale)
     assert gradient.abs().max() < 2e-4, "use mean BCE plus 1e-3 times the sum of squared standardised weights"
-    print("All tests in test_train_probe passed!")
+    print("All tests in `test_train_probe` passed!")
 
 
 def test_probe_feature_attribution(fn):
@@ -308,7 +330,7 @@ def test_probe_feature_attribution(fn):
     assert t.allclose(fn(w, W_dec, features[repeated], labels[repeated]), expected, atol=1e-6), (
         "duplicating all examples of one class leaves the two class means unchanged"
     )
-    print("All tests in test_probe_feature_attribution passed!")
+    print("All tests in `test_probe_feature_attribution` passed!")
 
 
 def test_ablate_and_retrain(fn):
@@ -365,4 +387,4 @@ def test_ablate_and_retrain(fn):
     y, g = t.tensor([0, 0, 1, 1]), t.tensor([0, 1, 0, 1])
     tied = fn(zero, y, zero, t.ones(1, 1), [], zero, y, zero, g)
     assert list(tied["groups"]) == [1, 1, 0, 0], "predict class 0 for an exact tie at logit 0"
-    print("All tests in test_ablate_and_retrain passed!")
+    print("All tests in `test_ablate_and_retrain` passed!")
