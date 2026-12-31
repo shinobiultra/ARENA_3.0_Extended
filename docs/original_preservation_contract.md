@@ -1,8 +1,8 @@
 # Original ARENA Preservation Contract
 
 The extension is append-only with respect to the original ARENA course.
-Original ARENA is pinned at `6a46100c4f219b2764d3a30fe501e810ee500d86` (upstream ARENA-education/ARENA_materials main,
-first catch-up under #37; `docs/artifact_registry.lock.yml`). Each upstream catch-up moves this pin.
+Original ARENA is pinned at `a061ce7c270d97986fa2c71a7293e4e1d578de40` (upstream ARENA-education/ARENA_materials main,
+sync under #37; `docs/artifact_registry.lock.yml`). Each upstream catch-up moves this pin.
 
 `scripts/audit_original_arena_preservation.py` checks, on every CI run:
 

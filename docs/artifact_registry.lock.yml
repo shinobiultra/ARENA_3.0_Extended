@@ -19,7 +19,7 @@ artifacts:
   repo_or_source_id: ARENA-education/ARENA_materials
   license: MIT
   gated: 'false'
-  revision: 6a46100c4f219b2764d3a30fe501e810ee500d86
+  revision: a061ce7c270d97986fa2c71a7293e4e1d578de40
   local_status: REQUIRED
   max_vram_gb: '0'
   used_in_notebooks: '1.6'

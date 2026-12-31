@@ -23,7 +23,7 @@ is not added by the author, it becomes a finding at the walk.
 
 ## Preservation
 
-- Chapters 0–4 belong to upstream ARENA. The fork never edits upstream's files, only adds its own, and upstream's files match the *upstream pin* exactly (`6a46100c` since the first sync in Batch 0, merged 2026-11-07, `f9f034bd` before; publication path, #37). Upstream's config entries go in unchanged, with the extension's after them; `requirements-original.txt` is upstream's requirements file, refreshed at each sync.
+- Chapters 0–4 belong to upstream ARENA. The fork never edits upstream's files, only adds its own, and upstream's files match the *upstream pin* exactly (`a061ce7c` as of 2026-12-31; publication path, #37). Upstream's config entries go in unchanged, with the extension's after them; `requirements-original.txt` is upstream's requirements file, refreshed at each sync.
 - Extension pages (chapters 5–19, 0.6, 0.7, 1.6) are freely editable. Git history is the preservation; stale duplicates are deleted.
 - CS 312 materials, blog-post repositories and paper code are linked at pinned revisions, never copied or vendored. CS 312 states no licence.
 
