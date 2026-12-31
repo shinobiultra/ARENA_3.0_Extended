@@ -990,6 +990,7 @@ def build_cells(kind: str) -> list:
     code("""
     from statistics import mean as exact_mean
 
+
     def fresh_quiz_runs():
         # Freeze the original policies for Q1 and Q3. Only Q2 and Q5 change training.
         cheap = [train(seed, 0.10, None)[0] for seed in SEEDS]
