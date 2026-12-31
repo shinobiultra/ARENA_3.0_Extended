@@ -529,14 +529,17 @@ def check_make_twin(function: Callable) -> None:
 
 def check_swap(function: Callable) -> None:
     own = [torch.arange(30.0).view(2, 5, 3) + 100 * block for block in range(3)]
-    twin = [1000 + layer for layer in own]
+    # Opposite shifts cancel if a learner averages across stories. Each block needs its own shift.
+    shift = torch.arange(1.0, 16.0).view(5, 3)
+    changes = torch.stack((shift, -shift))
+    twin = [layer + (block + 2) * changes for block, layer in enumerate(own)]
     kept, given = ([layer.clone() for layer in layers] for layers in (own, twin))
     mixture = function(own, twin, [1, 3])
     assert len(mixture) == len(own), "Return one tensor per block. This example has three."
+    unchanged = function(own, twin, [])
     assert all(torch.equal(a, b) for a, b in zip(own, kept, strict=True)), (
         "Your swap changed `own`. Copy each tensor before you write into it."
     )
-    function(own, twin, [])
     assert all(torch.equal(a, b) for a, b in zip(twin, given, strict=True)), (
         "Your swap changed `twin`. Only the mixture should be new."
     )
@@ -544,12 +547,14 @@ def check_swap(function: Callable) -> None:
         where = f"in block {block}"
         assert new.shape == mine.shape, f"Keep every position {where}."
         assert_close(
-            new[:, [1, 3]], theirs[:, [1, 3]], msg=f"Take these positions from the twin {where}."
+            new[:, [1, 3]],
+            theirs[:, [1, 3]],
+            msg=f"Take these positions from the twin {where}. Use each story's own twin.",
         )
         assert_close(
             new[:, [0, 2, 4]], mine[:, [0, 2, 4]], msg=f"Keep the other positions {where}."
         )
-    assert all(torch.equal(a, b) for a, b in zip(function(own, twin, []), own, strict=True)), (
+    assert all(torch.equal(a, b) for a, b in zip(unchanged, kept, strict=True)), (
         "With no positions to swap, nothing should change."
     )
 

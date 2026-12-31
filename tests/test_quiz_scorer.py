@@ -96,6 +96,19 @@ def test_ranking_eps_boundary_counts_as_a_tie():
     assert Ranking.from_values({"A": 1.0, "B": 1.5}, eps=0.5).key_text == "A = B"
 
 
+def test_ranking_rejects_nontransitive_ties():
+    # A ties B and B ties C, but A < C. No answer can earn all three points.
+    with pytest.raises(ValueError, match="A and C"):
+        Ranking.from_values({"C": 1.0, "A": 0.0, "B": 0.5}, eps=0.5)
+
+
+def test_ranking_accepts_a_tied_group_spanning_exactly_eps():
+    ranking = Ranking.from_values({"D": -1.0, "C": 0.5, "A": 0.0, "B": 0.25}, eps=0.5)
+    assert ranking.key_text == "D < A = B = C"
+    assert ranking.grade(ranking.key_text) == (6, "")
+    assert ranking.grade("D < A = B < C") == (4, "")
+
+
 def test_ranking_answer_order_of_written_ties_does_not_matter():
     assert one(Ranking("D < C < A = B"), "d < c < b = a") == 6
 
@@ -123,6 +136,12 @@ def test_ranking_from_values_accepts_labels_with_spaces_and_lower_case():
     assert key.grade("layer 12 < layer 6 < layer 18") == (3, "")
     assert key.grade(key.key_text) == (3, "")
     assert key.grade("layer 6 < layer 12 < layer 18")[0] == 2
+
+
+@pytest.mark.parametrize("label", [" a ", "B=C", "B<C"])
+def test_ranking_rejects_labels_that_change_the_number_of_runs(label):
+    with pytest.raises(ValueError, match="labels"):
+        Ranking.from_values({"A": 0.0, label: 0.5, "D": 1.0}, eps=0.1)
 
 
 def test_ranking_needs_at_least_two_runs():
