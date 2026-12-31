@@ -34,17 +34,26 @@ def test_kl_divergence(kl_divergence: Callable):
 
 def _correlated(n: int = 60, d: int = 4, seed: int = 0) -> t.Tensor:
     gen = t.Generator().manual_seed(seed)
-    mixing = t.randn(d, d, generator=gen)
+    mixing = t.randn(d, d, generator=gen, dtype=t.float64)
     # A big offset: PCA must centre the data, or its first direction is just "towards the mean".
-    return t.randn(n, d, generator=gen, dtype=t.float64) @ mixing.double() + t.tensor([10.0, -5.0, 3.0, 8.0][:d])
+    offset = t.tensor([10.0, -5.0, 3.0, 8.0], dtype=t.float64).repeat(d // 4 + 1)[:d]
+    return t.randn(n, d, generator=gen, dtype=t.float64) @ mixing + offset
 
 
 def test_pca_svd(pca_svd: Callable):
+    for n, d, k, seed in ((60, 4, 3, 0), (45, 9, 2, 1), (8, 20, 5, 2)):  # the last one has more features than examples
+        _check_pca(pca_svd, _correlated(n, d, seed), k)
+    X = _correlated(60, 4, 0)
+    _, all_ratios, _ = pca_svd(X, 4)
+    assert abs(all_ratios.sum().item() - 1) < 1e-8, f"with k = d the ratios must sum to 1, got {all_ratios.sum():.6f}"
+    assert (all_ratios[:-1] >= all_ratios[1:]).all(), "components should come in decreasing order of variance"
+    print("All tests in `test_pca_svd` passed!")
+
+
+def _check_pca(pca_svd: Callable, X: t.Tensor, k: int):
     from sklearn.decomposition import PCA
 
-    X = _correlated()
     n, d = X.shape
-    k = 3
     components, ratios, projections = pca_svd(X, k)
     assert components.shape == (k, d), f"components should have shape {(k, d)}, got {tuple(components.shape)}"
     assert ratios.shape == (k,), f"explained-variance ratios should have shape {(k,)}, got {tuple(ratios.shape)}"
@@ -61,10 +70,6 @@ def test_pca_svd(pca_svd: Callable):
         t.testing.assert_close(
             projections[:, i].numpy() * sign, ref.transform(X.numpy())[:, i], atol=1e-6, rtol=1e-6
         )
-    _, all_ratios, _ = pca_svd(X, d)
-    assert abs(all_ratios.sum().item() - 1) < 1e-8, f"with k = d the ratios must sum to 1, got {all_ratios.sum():.6f}"
-    assert (all_ratios[:-1] >= all_ratios[1:]).all(), "components should come in decreasing order of variance"
-    print("All tests in `test_pca_svd` passed!")
 
 
 def test_effective_rank(effective_rank: Callable):
@@ -128,12 +133,18 @@ def test_conditional_neighbour_probs(conditional_neighbour_probs: Callable):
 
 
 def test_fuzzy_memberships(fuzzy_memberships: Callable):
+    gen = t.Generator().manual_seed(0)
+    for half, d, k in ((25, 3, 8), (15, 6, 5)):
+        # Two blobs with very different spreads, so a wrongly shared scale shows.
+        blobs = [t.randn(half, d, generator=gen, dtype=t.float64), 0.1 * t.randn(half, d, generator=gen, dtype=t.float64) + 5]
+        _check_memberships(fuzzy_memberships, t.cat(blobs), k)
+    print("All tests in `test_fuzzy_memberships` passed!")
+
+
+def _check_memberships(fuzzy_memberships: Callable, X: t.Tensor, k: int):
     from scipy.optimize import brentq
 
-    gen = t.Generator().manual_seed(0)
-    # Two blobs with very different spreads, so a wrongly shared scale shows.
-    X = t.cat([t.randn(25, 3, generator=gen, dtype=t.float64), 0.1 * t.randn(25, 3, generator=gen, dtype=t.float64) + 5])
-    n, k = len(X), 8
+    n = len(X)
     W = fuzzy_memberships(X, k)
     assert W.shape == (n, n), f"Expected shape {(n, n)}, got {tuple(W.shape)}"
     t.testing.assert_close(W, W.T)
@@ -156,9 +167,8 @@ def test_fuzzy_memberships(fuzzy_memberships: Callable):
         directed[i, order] = np.exp(-np.maximum(d - rho, 0) / sigma)
     expected = directed + directed.T - directed * directed.T
     assert np.allclose(W.numpy(), expected, atol=1e-6), (
-        f"Memberships differ from the brute-force version by up to {np.abs(W.numpy() - expected).max():.2e}"
+        f"With k = {k}, memberships differ from the brute-force version by up to {np.abs(W.numpy() - expected).max():.2e}"
     )
-    print("All tests in `test_fuzzy_memberships` passed!")
 
 
 def test_ridge_fit(ridge_fit: Callable):
@@ -167,7 +177,7 @@ def test_ridge_fit(ridge_fit: Callable):
     gen = np.random.default_rng(0)
     n, d = 60, 5
     X = t.tensor(gen.normal(size=(n, d)) * [1, 2, 0.5, 1, 3] + [5, -2, 0, 1, 10])  # features with big offsets
-    w_true = t.tensor([1.0, -2.0, 0.5, 0.0, 0.3])
+    w_true = X.new_tensor([1.0, -2.0, 0.5, 0.0, 0.3])
     y = X @ w_true + 40.0 + 0.1 * t.tensor(gen.normal(size=n))  # a big intercept, which a penalty must not touch
     for lam in (1e-8, 0.5, 20.0, 1e4):
         w, b = ridge_fit(X, y, lam)
@@ -180,9 +190,18 @@ def test_ridge_fit(ridge_fit: Callable):
         assert abs(float(b) - ref.intercept_) < 1e-5 * max(1.0, abs(ref.intercept_)), (
             f"lam = {lam:g}: intercept {float(b):.4f}, but scikit-learn's Ridge gets {ref.intercept_:.4f}"
         )
+    # More features than examples: the penalty decides between the many weights that fit.
+    X_wide = t.tensor(gen.normal(size=(20, 30)) + 2.0)
+    y_wide = X_wide[:, 0] - X_wide[:, 1] - 7.0
+    for lam in (0.5, 20.0):
+        w, b = ridge_fit(X_wide, y_wide, lam)
+        ref = Ridge(alpha=lam).fit(X_wide.numpy(), y_wide.numpy())
+        assert w.shape == (30,) and np.allclose(w.numpy(), ref.coef_, atol=1e-6) and abs(float(b) - ref.intercept_) < 1e-5, (
+            f"lam = {lam:g} with 20 examples and 30 features: weights or intercept differ from scikit-learn's Ridge"
+        )
     # As lam -> 0 the fit is ordinary least squares with an intercept.
     w, b = ridge_fit(X, y, 0.0)
-    design = t.cat([X, t.ones(n, 1)], dim=1)
+    design = t.cat([X, X.new_ones(n, 1)], dim=1)
     ols = t.linalg.lstsq(design, y[:, None]).solution[:, 0]
     assert t.allclose(w, ols[:d], atol=1e-6) and abs(float(b) - float(ols[d])) < 1e-6, (
         "with lam = 0 the weights and intercept should equal an ordinary least-squares fit"
@@ -216,6 +235,25 @@ def test_bootstrap_ci(bootstrap_ci: Callable):
     skewed = np.array([0.0] * 9 + [10.0])
     lo, hi = bootstrap_ci(skewed, lambda a: np.median(a, axis=-1), 2000, 0.05, np.random.default_rng(1))
     assert lo == hi == 0.0, "apply the supplied statistic to each resample, here the median rather than the mean"
+    # It uses what it is given: n_boot resamples, the two quantiles that alpha asks for, and the caller's generator.
+    many = np.random.default_rng(4).normal(size=30)
+    seen = []
+
+    def recording_mean(a):
+        rows = np.atleast_2d(a)
+        seen.extend(row.mean() for row in rows if not np.array_equal(row, many))  # the sample itself isn't a resample
+        return np.asarray(a).mean(-1)
+
+    lo, hi = bootstrap_ci(many, recording_mean, 700, 0.4, np.random.default_rng(3))
+    assert len(seen) == 700, f"asked for 700 resamples, but `stat` was applied to {len(seen)}"
+    want_lo, want_hi = np.quantile(seen, [0.2, 0.8])
+    assert abs(lo - want_lo) < 0.01 and abs(hi - want_hi) < 0.01, (
+        f"with alpha = 0.4 the interval runs from the 20% to the 80% quantile of the resampled statistics, ({want_lo:.3f}, {want_hi:.3f}), "
+        f"but you returned ({lo:.3f}, {hi:.3f})"
+    )
+    first, again, other = (bootstrap_ci(many, mean, 300, 0.05, np.random.default_rng(seed)) for seed in (5, 5, 6))
+    assert tuple(first) == tuple(again), "the same seed should give the same interval: draw every index from `rng`"
+    assert tuple(first) != tuple(other), "another seed should give a slightly different interval: draw the indices from the `rng` you are given"
     # Coverage: on Normal data a 95% interval should contain the true mean about 95% of the time.
     rng = np.random.default_rng(0)
     n_sims, hits = 1500, 0
@@ -241,6 +279,16 @@ def test_permutation_p_value(permutation_p_value: Callable):
     p = permutation_p_value(x, y, diff, 99, np.random.default_rng(0))
     assert p > 0, "a permutation p-value is never exactly 0: count the observed split as one of the permutations (+1)"
     assert abs(p - 1 / 100) < 1e-12, f"none of these 99 shuffles ties or beats the observed gap, so p=0.01, got {p}"
+    # Groups of different size and a statistic that isn't the mean. Listing all 56 splits gives p = 26/56 = 0.464.
+    few, fewer = np.array([0.0, 0.0, 0.0, 0.0, 100.0]), np.array([2.0, 3.0, 4.0])
+    median_gap = lambda a, b: np.median(a) - np.median(b)
+    p_median = permutation_p_value(few, fewer, median_gap, 3999, np.random.default_rng(42))
+    assert 0.40 < p_median < 0.53, (
+        f"groups of 5 and 3 values, difference in medians: p should be about 0.46, got {p_median:.3f}. "
+        "Do you use the `stat` you are given, and cut each shuffle at len(x)?"
+    )
+    p_other = permutation_p_value(few, fewer, median_gap, 3999, np.random.default_rng(43))
+    assert p_other != p_median, "another seed should give a slightly different p-value: shuffle with the `rng` you are given"
     # No effect: p-values should be uniform on the grid k / (n_perm + 1); compare the empirical CDF with the grid.
     rng = np.random.default_rng(1)
     n_perm, n_null = 19, 600

@@ -1,7 +1,7 @@
 """Plotting and data helpers for [0.7] Foundations Toolkit.
 
-Nothing in here is part of the method you're learning: it's plotting code, toy-data generators, the
-GPT-2 download and the few helpers the notebook provides for you (`sigmas_for_perplexity`, `umap_sigmas`,
+Nothing in here is part of the method you're learning: it's plotting code, toy-data generators, GPT-2 and its word
+vectors, and the few helpers the notebook provides for you (`probe_accuracy`, `sigmas_for_perplexity`, `umap_sigmas`,
 `knn_overlap`). Every method you implement lives in the notebook.
 """
 
@@ -14,7 +14,6 @@ from typing import Callable
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
-import torch.nn.functional as F
 
 COLOURS = np.array(["#147D7E", "#C73E3A", "#E0A030"])
 CLUSTER_NAMES = ["A (spread 1.0)", "B (spread 0.1)", "C (spread 1.0, far away)"]
@@ -61,49 +60,6 @@ def random_hex(n_chars: int, seed: int = 0) -> str:
     return "".join(rng.choice(list("0123456789abcdef"), size=n_chars))
 
 
-# Copies of Part 1's inputs, so that the section's figure at the end of Part 3 can be drawn by a learner who skipped Part 1.
-
-PARAGRAPH = (
-    "The keeper of the lighthouse climbed the hundred and twelve steps every evening, carrying a can of oil in one hand and a "
-    "lantern in the other. By the time he reached the top, the sun had usually slipped behind the headland, and the sea below "
-    "had turned the colour of slate. He trimmed the wick, wiped the great lens with a soft cloth, and lit the flame, which "
-    "the glass bent into a single white beam that swept across the water once every ten seconds. Ships passing in the night "
-    "relied on that beam to tell them where the rocks were, though few of the sailors ever learned the keeper's name. On clear "
-    "nights he sat by the window with a cup of tea and a book, glancing up whenever the light came round, and on foggy nights "
-    "he rang the bell by the door until the mist began to lift."
-)
-
-
-def lens_toy() -> tuple[list[str], t.Tensor, t.Tensor, t.Tensor]:
-    """Part 1's toy logit lens: the five tokens, the final layer's distribution and lenses A and B."""
-    TOKENS = [" Paris", " France", " the", " Europe", " a"]
-    p_final = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
-    lens_a = t.full((5,), 0.2)
-    lens_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
-    lens_b = lens_b / lens_b.sum()
-    return TOKENS, p_final, lens_a, lens_b
-
-
-def lens_kl_reference() -> dict[tuple[str, str], float]:
-    """Part 1's lens KLs in both directions, computed with `F.kl_div` instead of your `kl_divergence`."""
-    _, p_final, lens_a, lens_b = lens_toy()
-
-    def kl(p: t.Tensor, q: t.Tensor) -> float:
-        return F.kl_div(q.log(), p, reduction="sum").item()  # KL(p || q) in nats
-
-    return {(name, direction): kl(p_final, lens) if direction == "fwd" else kl(lens, p_final)
-            for name, lens in [("A", lens_a), ("B", lens_b)] for direction in ("fwd", "rev")}
-
-
-def part1_results(device: t.device) -> tuple[dict[tuple[str, str], float], dict[str, tuple[float, float]]]:
-    """Part 1's two results for the section's figure, `lens_kl` and `compression`, recomputed for a learner who skipped
-    Part 1. Loads GPT-2 Small (about 0.5 GB the first time)."""
-    gpt2, tokenizer = load_gpt2(device)
-    texts = {"English paragraph": PARAGRAPH, "random hex (control)": random_hex(len(PARAGRAPH))}
-    compression = {name: (gpt2_bits_per_byte(gpt2, tokenizer, text), gzip_bits_per_byte(text)) for name, text in texts.items()}
-    return lens_kl_reference(), compression
-
-
 def plot_kl_weather(p: t.Tensor, q: t.Tensor, fwd_terms: t.Tensor, rev_terms: t.Tensor) -> None:
     """Left: the true weather and the forecast. Right: each outcome's term of the two KL directions."""
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
@@ -125,30 +81,30 @@ def plot_kl_weather(p: t.Tensor, q: t.Tensor, fwd_terms: t.Tensor, rev_terms: t.
     plt.show()
 
 
-def plot_kl_lens(
-    tokens: list[str], p_final: t.Tensor, lens_a: t.Tensor, lens_b: t.Tensor, kl: dict[tuple[str, str], float]
+def plot_kl_guess(
+    tokens: list[str], p_model: t.Tensor, guess_a: t.Tensor, guess_b: t.Tensor, kl: dict[tuple[str, str], float]
 ) -> None:
-    """Left: the three distributions over a five-token vocabulary. Right: both KL directions for both lenses.
-    `kl` maps (lens, "fwd" | "rev") to a number of nats."""
+    """Left: the model and two guessers over a five-token vocabulary. Right: both KL directions for both guessers.
+    `kl` maps (guesser, "model first" | "guess first") to a number of nats."""
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), gridspec_kw={"width_ratios": [1.6, 1]})
     x = np.arange(len(tokens))
-    axes[0].bar(x - 0.27, p_final, 0.27, label="final layer", color="#64748B")
-    axes[0].bar(x, lens_a, 0.27, label="lens A (knows nothing)", color="#E0A030")
-    axes[0].bar(x + 0.27, lens_b, 0.27, label="lens B (confident)", color="#7C4DBA")
+    axes[0].bar(x - 0.27, p_model, 0.27, label="the model", color="#64748B")
+    axes[0].bar(x, guess_a, 0.27, label="guesser A (20% each)", color="#E0A030")
+    axes[0].bar(x + 0.27, guess_b, 0.27, label="guesser B (nearly sure of Paris)", color="#7C4DBA")
     axes[0].set_yscale("log")
-    axes[0].set_ylim(1e-9, 2)
+    axes[0].set_ylim(1e-9, 40)
     axes[0].set_xticks(x, tokens)
     axes[0].set_ylabel("probability (log scale)")
     axes[0].set_title('"The Eiffel Tower is in" (toy 5-token vocabulary)')
-    axes[0].legend(frameon=False, fontsize=8, loc="lower left")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper right", ncol=3)
     xx = np.arange(2)
-    axes[1].bar(xx - 0.2, [kl[("A", "fwd")], kl[("B", "fwd")]], 0.4, label="KL(final || lens)", color="#147D7E")
-    axes[1].bar(xx + 0.2, [kl[("A", "rev")], kl[("B", "rev")]], 0.4, label="KL(lens || final)", color="#C73E3A")
-    axes[1].set_xticks(xx, ["lens A", "lens B"])
-    axes[1].set_ylabel("nats")
+    axes[1].bar(xx - 0.2, [kl[(g, "model first")] for g in "AB"], 0.4, label="KL(model || guess)", color="#147D7E")
+    axes[1].bar(xx + 0.2, [kl[(g, "guess first")] for g in "AB"], 0.4, label="KL(guess || model)", color="#C73E3A")
+    axes[1].set_xticks(xx, ["guesser A", "guesser B"])
+    axes[1].set_ylabel("nats (lower is closer)")
     axes[1].set_title("The ranking flips with the direction")
     axes[1].legend(frameon=False, fontsize=8, loc="upper left")
-    axes[1].set_ylim(0, 1.9)
+    axes[1].set_ylim(0, 1.95)
     fig.tight_layout()
     plt.show()
 
@@ -158,15 +114,18 @@ def plot_compression(results: dict[str, tuple[float, float]]) -> None:
     fig, ax = plt.subplots(figsize=(6.5, 3.6))
     names = list(results)
     x = np.arange(len(names))
-    ax.bar(x - 0.2, [results[n][0] for n in names], 0.4, label="GPT-2 Small", color="#147D7E")
-    ax.bar(x + 0.2, [results[n][1] for n in names], 0.4, label="gzip", color="#E0A030")
+    ax.bar(x - 0.2, [results[n][0] for n in names], 0.4, label="GPT-2 Small, ideal code length", color="#147D7E")
+    ax.bar(x + 0.2, [results[n][1] for n in names], 0.4, label="gzip, file size", color="#E0A030")
     ax.axhline(8, color="#64748B", lw=0.8, ls=":")
+    ax.plot([0.55, 1.45], [4, 4], color="black", lw=1.4, ls="--")
+    ax.text(1.46, 4.02, "4 bits: the best\nany code can do", fontsize=7.5, va="center")
     ax.text(len(names) - 0.55, 8.1, "8 bits: no compression", ha="right", fontsize=8, color="#64748B")
     ax.set_xticks(x, names)
     ax.set_ylabel("bits per byte (lower is better)")
     ax.set_ylim(0, 9.5)
-    ax.set_title("A language model is a compressor, until the text is random")
-    ax.legend(frameon=False)
+    ax.set_title("English leaves room to compress, random digits hardly any")
+    ax.set_xlim(-0.6, 1.95)
+    ax.legend(frameon=False, loc="upper left", fontsize=8, bbox_to_anchor=(0, 0.83))
     fig.tight_layout()
     plt.show()
 
@@ -176,17 +135,148 @@ def plot_compression(results: dict[str, tuple[float, float]]) -> None:
 # ----------------------------------------------------------------------------------------------
 
 
-def hidden_label_dataset(n: int = 400, d: int = 5, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
-    """A dataset where the label lives in a direction with almost no variance.
+# Ordinary words of four kinds, all in lower case. GPT-2 cuts most of them into several tokens.
+WORDS = {
+    "animal": """cat dog horse cow pig sheep goat lion tiger bear wolf fox rabbit mouse rat squirrel deer elephant giraffe zebra monkey gorilla
+ kangaroo koala panda camel donkey hedgehog badger otter beaver seal dolphin whale shark salmon trout eagle hawk owl crow pigeon sparrow robin duck goose swan
+ chicken turkey penguin ostrich flamingo parrot frog toad lizard snake crocodile turtle spider beetle ant bee wasp butterfly moth snail worm""",
+    "food": """bread cheese butter milk cream yoghurt egg bacon ham sausage steak beef pork rice pasta noodle pizza burger sandwich soup salad
+ potato tomato onion garlic carrot cabbage lettuce spinach broccoli cauliflower cucumber pumpkin mushroom bean pea corn apple pear plum peach cherry grape
+ orange lemon lime banana mango pineapple strawberry raspberry blueberry melon coconut almond walnut peanut honey sugar chocolate biscuit cake pie pancake omelette muffin""",
+    "job": """teacher doctor nurse lawyer judge farmer baker butcher chef waiter plumber electrician carpenter builder painter engineer architect pilot
+ driver sailor soldier officer detective firefighter dentist surgeon pharmacist scientist professor librarian journalist editor author poet actor singer dancer musician drummer
+ pianist composer photographer designer tailor hairdresser barber cleaner janitor gardener shepherd fisherman miner welder mechanic programmer accountant banker cashier secretary manager referee coach astronaut""",
+    "feeling": """happy sad angry afraid anxious calm bored proud ashamed jealous lonely nervous excited curious confused surprised tired grateful guilty
+ hopeful hopeless cheerful miserable furious frightened scared worried relaxed ecstatic joyful gloomy grumpy envious bitter disgusted disappointed embarrassed
+ amused annoyed irritated frustrated shocked stunned amazed astonished puzzled bewildered shy timid brave confident insecure content satisfied restless impatient
+ homesick nostalgic melancholy depressed optimistic pessimistic sleepy exhausted hungry thirsty""",
+}
+WORDS = {kind: text.split() for kind, text in WORDS.items()}
+KINDS = list(WORDS)
+KIND_COLOURS = ["#147D7E", "#E0A030", "#7C4DBA", "#C73E3A"]
+
+
+def word_list() -> tuple[list[str], np.ndarray]:
+    """All the words, and the kind of each one: 0 animal, 1 food, 2 job, 3 feeling."""
+    return [w for kind in KINDS for w in WORDS[kind]], np.repeat(np.arange(4), [len(WORDS[kind]) for kind in KINDS])
+
+
+def count_tokens(tokenizer, words: list[str]) -> np.ndarray:
+    """Into how many tokens GPT-2 cuts each word."""
+    return np.array([len(tokenizer(w)["input_ids"]) for w in words])
+
+
+@t.no_grad()
+def word_vectors(model, tokenizer, words: list[str], front: str | list[str] = "", layer: int = 6, batch_size: int = 66) -> t.Tensor:
+    """One row per word: the 768 numbers GPT-2 Small holds for the word's last token halfway through, after 6 of its 12
+    layers. Every word is a text of its own. `front` goes in front of it: one string for all words, or one per word. The
+    word itself is always cut into the same tokens, whatever stands in front."""
+    fronts = [front] * len(words) if isinstance(front, str) else list(front)
+    assert len(fronts) == len(words), f"{len(words)} words but {len(fronts)} fronts"
+    ids = [(tokenizer(f)["input_ids"] if f else []) + tokenizer(w)["input_ids"] for f, w in zip(fronts, words)]
+    rows = []
+    for start in range(0, len(ids), batch_size):
+        batch = ids[start : start + batch_size]
+        longest = max(map(len, batch))
+        # GPT-2 only looks backwards, so filling up on the right changes nothing at the positions we read.
+        tokens = t.tensor([row + [tokenizer.eos_token_id] * (longest - len(row)) for row in batch], device=model.device)
+        hidden = model(tokens, output_hidden_states=True).hidden_states[layer]
+        rows.append(hidden[t.arange(len(batch)), t.tensor([len(row) - 1 for row in batch])].double().cpu())
+    return t.cat(rows)
+
+
+@t.no_grad()
+def lengths_along_text(model, tokenizer, text: str, layer: int = 6) -> tuple[list[str], t.Tensor]:
+    """The tokens of `text`, and the length of the vector GPT-2 holds for each of them after `layer` layers."""
+    ids = tokenizer(text)["input_ids"]
+    hidden = model(t.tensor([ids], device=model.device), output_hidden_states=True).hidden_states[layer][0]
+    return [tokenizer.decode(i) for i in ids], hidden.double().norm(dim=-1).cpu()
+
+
+@t.no_grad()
+def vector_length(model, tokenizer, word: str, front: str = "", places: list[int] | None = None, layer: int = 6) -> float:
+    """Length of the vector GPT-2 holds for the last token of `front + word` after `layer` layers. `places` are the place
+    numbers we tell GPT-2 its tokens have; left out, they are the true ones: 0, 1, 2, ..."""
+    ids = (tokenizer(front)["input_ids"] if front else []) + tokenizer(word)["input_ids"]
+    places = list(range(len(ids))) if places is None else places
+    assert len(places) == len(ids), f"{len(ids)} tokens but {len(places)} place numbers"
+    out = model(t.tensor([ids], device=model.device), position_ids=t.tensor([places], device=model.device), output_hidden_states=True)
+    return out.hidden_states[layer][0, -1].double().norm().item()
+
+
+def half_split(n: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Two random halves of the row numbers 0 to n - 1: one to fit on, one to test on."""
+    order = np.random.default_rng(seed).permutation(n)
+    return order[: n // 2], order[n // 2 :]
+
+
+def probe_accuracy(features, labels: np.ndarray, train: np.ndarray, test: np.ndarray) -> float:
+    """Share of the `test` rows whose label a linear probe gets right. The probe is scikit-learn's logistic regression,
+    fitted on the `train` rows only, with every feature scaled to standard deviation 1 on those rows."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    features = np.asarray(features)
+    probe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000)).fit(features[train], labels[train])
+    return float(probe.score(features[test], labels[test]))
+
+
+def _scatter_words(ax, coords, shares, kinds: np.ndarray) -> None:
+    for k, kind in enumerate(KINDS):
+        ax.scatter(*np.asarray(coords)[kinds == k, :2].T, s=12, color=KIND_COLOURS[k], alpha=0.75, label=kind)
+    ax.set_xlabel(f"component 1 ({100 * shares[0]:.1f}% of the variance)")
+    ax.set_ylabel(f"component 2 ({100 * shares[1]:.2g}%)")
+
+
+def plot_words(coords, shares, kinds: np.ndarray) -> None:
+    """The words along their first two principal components, coloured by kind. `shares` are the variance shares."""
+    fig, ax = plt.subplots(figsize=(6.4, 4))
+    _scatter_words(ax, coords, shares, kinds)
+    ax.set_title(f"{len(coords)} words in GPT-2 Small, first two principal components")
+    ax.legend(frameon=False, loc="center", title="kind of word")
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_word_story(before: tuple, after: tuple, kinds: np.ndarray, ks: list[int], curves: dict[str, np.ndarray]) -> None:
+    """The section's figure. Left and middle: the same words along their first two components, alone and with a newline in
+    front; `before` and `after` are (coords, shares). Right: how well a probe that sees only the first k directions tells the
+    four kinds apart. `curves` maps a name to accuracies of shape (splits, len(ks))."""
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.4))
+    for ax, (coords, shares), title in zip(axes, (before, after), ("The words alone", "The same words, one newline in front")):
+        _scatter_words(ax, coords, shares, kinds)
+        ax.set_title(title)
+    axes[0].legend(frameon=False, loc="center")
+    styles = [("#C73E3A", "-", "o"), ("#147D7E", "-", "o"), ("#64748B", "--", "s"), ("#E0A030", ":", "^")]
+    for (name, runs), (colour, line, marker) in zip(curves.items(), styles):
+        axes[2].plot(ks, runs.mean(0), color=colour, ls=line, marker=marker, ms=4, label=name)
+        axes[2].fill_between(ks, runs.min(0), runs.max(0), color=colour, alpha=0.12, lw=0)
+    axes[2].axhline(0.25, color="grey", lw=0.8, ls=":")
+    axes[2].text(ks[-1], 0.255, "chance", ha="right", va="bottom", fontsize=8, color="grey")
+    axes[2].set_xscale("log")
+    axes[2].set_xticks(ks, [str(k) for k in ks])
+    axes[2].minorticks_off()
+    axes[2].set_ylim(0.1, 1.0)
+    axes[2].set_xlabel("directions the probe may use (k)")
+    axes[2].set_ylabel("kind of a new word, share right")
+    axes[2].set_title("What the first k directions know")
+    axes[2].legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0, -0.16), ncol=2)
+    fig.tight_layout()
+    plt.show()
+
+
+def hidden_label_dataset(n: int = 400, d: int = 5, seed: int = 0, shift: float = 0.3) -> tuple[np.ndarray, np.ndarray]:
+    """A dataset whose label lives in a quiet direction.
 
     One direction is loud (standard deviation 4) but has nothing to do with the label. Three are quiet noise
-    (standard deviation 0.5). One is very quiet (standard deviation 0.1) and shifts by -0.3 or +0.3 with the label.
+    (standard deviation 0.5). One is very quiet (standard deviation 0.1) and moves by -`shift` or +`shift` with the label.
     The five directions are rotated by a random orthogonal matrix, so no single coordinate gives anything away."""
     rng = np.random.default_rng(seed)
     y = rng.integers(0, 2, size=n)
     stds = np.array([4.0] + [0.5] * (d - 2) + [0.1])
     Z = rng.normal(size=(n, d)) * stds
-    Z[:, -1] += 0.3 * (2 * y - 1)
+    Z[:, -1] += shift * (2 * y - 1)
     Q, _ = np.linalg.qr(rng.normal(size=(d, d)))
     return Z @ Q.T, y
 
@@ -195,20 +285,6 @@ def correlated_features(n: int = 1000, d: int = 64, latent: int = 5, seed: int =
     """Features that move together: `latent` hidden factors, mixed into `d` features, plus a little noise."""
     rng = np.random.default_rng(seed)
     return rng.normal(size=(n, latent)) @ rng.normal(size=(latent, d)) + 0.3 * rng.normal(size=(n, d))
-
-
-def plot_pca_trap(X: np.ndarray, y: np.ndarray, projections: np.ndarray, ratios: np.ndarray) -> None:
-    """Class histograms along the first and the last principal component of the hidden-label dataset."""
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
-    for ax, col, name in ((axes[0], 0, "first"), (axes[1], -1, "last")):
-        for k, colour in enumerate(("#147D7E", "#C73E3A")):
-            ax.hist(projections[y == k, col], bins=30, alpha=0.65, color=colour, label=f"class {k}")
-        ax.set_xlabel(f"projection on the {name} principal component")
-        ax.set_ylabel("count")
-        ax.set_title(f"The {name} component keeps {100 * ratios[col]:.1f}% of the variance")
-        ax.legend(frameon=False)
-    fig.tight_layout()
-    plt.show()
 
 
 def plot_scree(spectra: dict[str, np.ndarray], title: str) -> None:
@@ -294,6 +370,60 @@ def plot_three_clusters(X: np.ndarray, Z: np.ndarray, y: np.ndarray, perp: float
     plt.show()
 
 
+def joint_probs(P_cond: t.Tensor) -> t.Tensor:
+    """One probability per pair of points: average p(j | i) and p(i | j), then divide by n so that the whole matrix adds up to 1."""
+    return (P_cond + P_cond.T) / (2 * len(P_cond))
+
+
+def pca_start(X: t.Tensor) -> t.Tensor:
+    """The first two principal components of X, scaled to standard deviation 1: where the map's points start."""
+    centred = X - X.mean(0)
+    Y = centred @ t.linalg.svd(centred, full_matrices=False).Vh[:2].T
+    return Y / Y.std()
+
+
+def fit_map(P: t.Tensor, X: t.Tensor, loss_fn: Callable, steps: int = 500, lr: float = 0.5) -> np.ndarray:
+    """Draw a map: start from the first two principal components of X and move the points with Adam until `loss_fn(P, Y)`
+    is small. `P` holds one probability per pair, as `joint_probs` returns them."""
+    Y = pca_start(X).clone().requires_grad_(True)
+    optimizer = t.optim.Adam([Y], lr=lr)
+    for step in range(steps):
+        optimizer.zero_grad()
+        loss = loss_fn(P, Y)
+        assert t.isfinite(loss), f"the loss is {loss.item()} at step {step}"
+        loss.backward()
+        optimizer.step()
+    return Y.detach().numpy()
+
+
+def plot_size_test(own_map: np.ndarray, shared_map: np.ndarray, y: np.ndarray, true: list[float], own: list[float], shared: list[float]) -> None:
+    """Left and middle: the three clusters mapped with one width per point and with one width for all. Right: how much wider
+    than B cluster A is drawn, against how much wider it is in the data."""
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.3))
+    for ax, Z, title in ((axes[0], own_map, "Each point has its own width"), (axes[1], shared_map, "One width for all points")):
+        for k in range(3):
+            ax.scatter(*Z[y == k].T, s=6, c=COLOURS[k], label=CLUSTER_NAMES[k])
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(f"{title}\nA is drawn {cluster_stats(Z, y)[0]:.2f}x as wide as B", fontsize=10)
+    axes[0].legend(frameon=False, fontsize=8, markerscale=2, loc="upper center", bbox_to_anchor=(1.05, -0.02), ncol=3)
+    axes[2].plot(true, true, color="grey", ls=":", label="a faithful map")
+    axes[2].plot(true, shared, color="#C73E3A", marker="o", label="one width for all points")
+    axes[2].plot(true, own, color="#147D7E", marker="o", label="each point its own width")
+    axes[2].set_xscale("log")
+    axes[2].set_yscale("log")
+    axes[2].set_xticks(true, [f"{v:.0f}" for v in true])
+    axes[2].set_yticks([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"])
+    axes[2].minorticks_off()
+    axes[2].set_xlabel("in the data, A is this many times wider than B")
+    axes[2].set_ylabel("in the map")
+    axes[2].set_title("Does the map notice how small B is?")
+    axes[2].legend(frameon=False, fontsize=8, loc="upper left")
+    fig.tight_layout()
+    plt.show()
+
+
 def plot_tsne_maps(maps: dict[str, np.ndarray], title: str) -> None:
     """One scatter per named 2D layout, side by side."""
     fig, axes = plt.subplots(1, len(maps), figsize=(4 * len(maps), 4))
@@ -333,46 +463,6 @@ def knn_overlap(A: np.ndarray, B: np.ndarray, k: int) -> float:
     return float(np.mean([len(set(a) & set(b)) / k for a, b in zip(na, nb)]))
 
 
-def plot_signature(
-    lens_kl: dict[tuple[str, str], float],
-    compression: dict[str, tuple[float, float]],
-    size_ratios: dict[str, tuple[float, float]],
-) -> None:
-    """The section's one figure, three panels, each with a control that should fail: the two lenses in both KL
-    directions, GPT-2 against gzip on English and on random text, and the size ratio of cluster A to cluster B in the
-    data and in a t-SNE map, for clusters of different spread and for a control where the spreads are equal.
-    `size_ratios` maps a label to (ratio in the data, ratio in the map)."""
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.9), gridspec_kw={"width_ratios": [1, 1, 1]})
-    xx = np.arange(2)
-    axes[0].bar(xx - 0.2, [lens_kl[("A", "fwd")], lens_kl[("B", "fwd")]], 0.4, label="KL(final || lens)", color="#147D7E")
-    axes[0].bar(xx + 0.2, [lens_kl[("A", "rev")], lens_kl[("B", "rev")]], 0.4, label="KL(lens || final)", color="#C73E3A")
-    axes[0].set_xticks(xx, ["lens A (knows nothing)", "lens B (confident)"], fontsize=8)
-    axes[0].set_ylabel("nats")
-    axes[0].set_title("Which lens wins depends on\nthe order of the arguments")
-    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
-    axes[0].set_ylim(0, 1.9)
-    names = list(compression)
-    x = np.arange(len(names))
-    axes[1].bar(x - 0.2, [compression[n][0] for n in names], 0.4, label="GPT-2 Small", color="#147D7E")
-    axes[1].bar(x + 0.2, [compression[n][1] for n in names], 0.4, label="gzip", color="#E0A030")
-    axes[1].set_xticks(x, names)
-    axes[1].set_ylabel("bits per byte")
-    axes[1].set_title("GPT-2 beats gzip on English and\nloses its edge on random text")
-    axes[1].set_ylim(0, 5.6)
-    axes[1].legend(frameon=False, fontsize=8, loc="upper left")
-    labels = list(size_ratios)
-    x = np.arange(len(labels))
-    axes[2].bar(x - 0.2, [size_ratios[k][0] for k in labels], 0.4, label="in the data", color="#64748B")
-    axes[2].bar(x + 0.2, [size_ratios[k][1] for k in labels], 0.4, label="in the t-SNE map", color="#147D7E")
-    axes[2].axhline(1, color="black", lw=0.8, ls=":")
-    axes[2].set_xticks(x, labels, fontsize=8)
-    axes[2].set_ylabel("radius of cluster A / radius of cluster B")
-    axes[2].set_title("t-SNE draws the clusters the same size,\nwhatever their true sizes")
-    axes[2].legend(frameon=False, fontsize=8)
-    fig.tight_layout()
-    plt.show()
-
-
 # ----------------------------------------------------------------------------------------------
 # Part 4: least squares, ridge and logistic probes
 # ----------------------------------------------------------------------------------------------
@@ -390,41 +480,26 @@ def shuffled_label_probe(n_train: int, d: int, seed: int, n_test: int = 200) -> 
     return probe.score(X[:n_train], y[:n_train]), probe.score(X[n_train:], y[n_train:])
 
 
-def probe_split(
-    n_train: int, d: int, shuffle: bool, seed: int = 0, n_test: int = 2000
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Train and test sets of Gaussian features with balanced labels in {-1, +1}. The real label is the sign of
-    (the sum of the first 10 features + noise), so 10 features carry it and the rest are distractors. With
-    `shuffle=True` the labels are permuted, which keeps them balanced and destroys any link to the features."""
-
-    def draw(n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-        X = rng.normal(size=(n, d))
-        score = X[:, :10].sum(1) + rng.normal(size=n)
-        y = np.where(score > np.median(score), 1.0, -1.0)
-        return X, (rng.permutation(y) if shuffle else y)
-
-    X_train, y_train = draw(n_train, np.random.default_rng(seed))
-    X_test, y_test = draw(n_test, np.random.default_rng(seed + 1))
-    return X_train, y_train, X_test, y_test
-
-
-def plot_probe_vs_examples(ns: list[int], results: dict[str, list[float]], d: int) -> None:
-    """Train and test accuracy of a ridge probe against the number of training examples, for real and shuffled labels."""
-    fig, ax = plt.subplots(figsize=(7.5, 4))
-    styles = {
-        "real labels, train": ("#147D7E", "-", "o"),
-        "real labels, test": ("#147D7E", "--", "s"),
-        "shuffled labels, train": ("#C73E3A", "-", "o"),
-        "shuffled labels, test (the control)": ("#C73E3A", "--", "s"),
-    }
-    for name, (colour, line, marker) in styles.items():
-        ax.plot(ns, results[name], color=colour, ls=line, marker=marker, ms=4, label=name)
-    ax.axhline(0.5, color="grey", lw=0.8, ls=":")
-    ax.set_xscale("log")
-    ax.set_xlabel(f"training examples ({d} features)")
-    ax.set_ylabel("accuracy")
-    ax.set_title("More examples than features is what stops the probe memorising")
-    ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+def plot_probe_vs_examples(ns: list[int], accuracy: dict[str, np.ndarray], norms: np.ndarray, d: int) -> None:
+    """Left: held-out accuracy of ridge probes against the number of training examples; `accuracy` maps a name to an array of
+    shape (repeats, len(ns)), drawn as mean and 95% interval of the mean. Right: median length of the unpenalised weights."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={"width_ratios": [1.5, 1]})
+    styles = [("#C73E3A", "-", "o"), ("#147D7E", "-", "o"), ("#64748B", "--", "s")]
+    for (name, runs), (colour, line, marker) in zip(accuracy.items(), styles):
+        mean, half = runs.mean(0), 1.96 * runs.std(0, ddof=1) / math.sqrt(len(runs))
+        axes[0].plot(ns, mean, color=colour, ls=line, marker=marker, ms=4, label=name)
+        axes[0].fill_between(ns, mean - half, mean + half, color=colour, alpha=0.2, lw=0)
+    axes[0].axhline(0.5, color="grey", lw=0.8, ls=":")
+    axes[0].set_ylabel("accuracy on words it never saw")
+    axes[0].set_title(f"A probe on {d} of GPT-2's 768 numbers")
+    axes[0].set_ylim(0.4, 1.0)
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    axes[1].plot(ns, norms, color="#C73E3A", marker="o", ms=4)
+    axes[1].set_yscale("log")
+    axes[1].set_ylabel("length of the weight vector (log scale)")
+    axes[1].set_title("The weights of the probe without a penalty")
+    for ax in axes:
+        ax.set_xlabel("training words")
     fig.tight_layout()
     plt.show()
 
@@ -434,22 +509,49 @@ def plot_probe_vs_examples(ns: list[int], results: dict[str, list[float]], d: in
 # ----------------------------------------------------------------------------------------------
 
 
-def probe_task(strength: float = 1.5, d: int = 20, n: int = 160) -> tuple[np.ndarray, np.ndarray]:
-    """One small probing dataset: `n` examples of `d` Gaussian features whose binary label leans on one direction."""
-    rng = np.random.default_rng(0)
-    direction = rng.normal(size=d)
+N_EXAMPLES, N_TRAIN = 160, 60
+
+
+def _probe_worlds(n_worlds: int, n: int, rng: np.random.Generator, d: int = 20, strength: float = 1.5) -> tuple[t.Tensor, t.Tensor]:
+    """`n_worlds` datasets of `n` examples with `d` Gaussian features. The label (-1 or +1) leans on one direction, the same
+    one in every dataset."""
+    direction = np.random.default_rng(0).normal(size=d)
     direction /= np.linalg.norm(direction)
-    X = rng.normal(size=(n, d))
-    return X, (X @ direction * strength + rng.normal(size=n) > 0).astype(int)
+    X = rng.normal(size=(n_worlds, n, d))
+    return t.tensor(X), t.tensor(np.where(X @ direction * strength + rng.normal(size=(n_worlds, n)) > 0, 1.0, -1.0))
 
 
-def probe_accuracy_for_split(X: np.ndarray, y: np.ndarray, seed: int, n_train: int = 60) -> float:
-    """Held-out accuracy of a logistic-regression probe trained on `n_train` examples chosen by `seed`; the rest are the test set."""
-    from sklearn.linear_model import LogisticRegression
+def _fit_ridge(X: t.Tensor, y: t.Tensor, lam: float = 1.0) -> tuple[t.Tensor, t.Tensor]:
+    """The ridge probe of Part 4 for a whole batch of datasets at once: X is (batch, n, d), y is (batch, n)."""
+    x_mean, y_mean = X.mean(1, keepdim=True), y.mean(1, keepdim=True)
+    X_c = X - x_mean
+    w = t.linalg.solve(X_c.mT @ X_c + lam * t.eye(X.shape[-1], dtype=X.dtype), X_c.mT @ (y - y_mean)[..., None])
+    return w, y_mean - (x_mean @ w)[..., 0]
 
-    order = np.random.default_rng(seed).permutation(len(X))
-    train, test = order[:n_train], order[n_train:]
-    return float(LogisticRegression().fit(X[train], y[train]).score(X[test], y[test]))
+
+def probe_studies(n_studies: int, n_splits: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray, float]:
+    """`n_studies` people run the same small study, each on 160 examples of their own. Each one splits those examples
+    `n_splits` times at random into 60 to train a ridge probe on and 100 to test it on. Returns
+
+    - the test accuracy of every split, shape (n_studies, n_splits);
+    - for everybody's first split, whether each of its 100 test examples was right (1.0) or wrong (0.0);
+    - the truth they are all after: the accuracy of such a probe, trained on 60 fresh examples, on endless new examples
+      (measured with every study's first ten probes on 20,000 new examples)."""
+    rng = np.random.default_rng(seed)
+    X, y = _probe_worlds(n_studies, N_EXAMPLES, rng)
+    X_new, y_new = _probe_worlds(1, 20_000, rng)
+    accuracy, truths, first = np.zeros((n_studies, n_splits)), [], None
+    for k in range(n_splits):
+        order = np.random.default_rng(k).permutation(N_EXAMPLES)
+        train, test = order[:N_TRAIN], order[N_TRAIN:]
+        w, b = _fit_ridge(X[:, train], y[:, train])
+        right = ((X[:, test] @ w)[..., 0] + b).sign() == y[:, test]
+        accuracy[:, k] = right.double().mean(1).numpy()
+        if k == 0:
+            first = right.double().numpy()
+        if k < 10:
+            truths.append(((X_new[0] @ w[..., 0].T + b.T).sign() == y_new[0][:, None]).double().mean().item())
+    return accuracy, first, float(np.mean(truths))
 
 
 def plot_bootstrap_means(sample: np.ndarray, boot_means: np.ndarray, interval: tuple[float, float]) -> None:
@@ -462,6 +564,22 @@ def plot_bootstrap_means(sample: np.ndarray, boot_means: np.ndarray, interval: t
     ax.set_ylabel("count")
     ax.set_title(f"{len(boot_means):,} resamples of one sample of {len(sample)}")
     ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_hit_rates(intervals: dict[str, np.ndarray], truth: float, hit_rates: dict[str, float], n_show: int = 40) -> None:
+    """The intervals of the first `n_show` studies for each way of making them, coloured by whether they contain the truth.
+    `intervals` maps a name to an array of shape (n_studies, 2)."""
+    fig, axes = plt.subplots(1, len(intervals), figsize=(4.4 * len(intervals), 4.2), sharex=True, sharey=True)
+    for ax, (name, ends) in zip(np.atleast_1d(axes), intervals.items()):
+        for row, (low, high) in enumerate(ends[:n_show]):
+            ax.plot([low, high], [row, row], lw=2.2, color="#147D7E" if low <= truth <= high else "#C73E3A")
+        ax.axvline(truth, color="black", lw=1)
+        ax.set_title(f"{name}\ncontains the truth in {hit_rates[name]:.0%} of {len(ends)} studies", fontsize=10)
+        ax.set_xlabel("accuracy of the probe")
+        ax.set_yticks([])
+    np.atleast_1d(axes)[0].set_ylabel(f"the first {n_show} studies")
     fig.tight_layout()
     plt.show()
 
