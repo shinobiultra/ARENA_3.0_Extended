@@ -953,11 +953,16 @@ if MAIN:
     concepts = [choose_concept(gpt2_pcd, group) for group in GROUPS]
     
     
-    def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor]:
-        """(predicted, actual) log-prob changes for the answers that untouched GPT-2 gives more than 2%."""
+    def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """
+        Log-prob changes for the answers that untouched GPT-2 gives more than 2%: the PCD's predictions, GPT-2's changes, and
+        the PCD's predictions with each one replaced by its average over all stories (same question, same answer).
+        """
         likely = concept["clean"][..., :-1].exp() > 0.02  # the last slot is the "other" bucket
-        predicted, actual = concept["pcd_after"] - concept["pcd_before"], edited - concept["clean"]
-        return predicted[..., :-1][likely], actual[..., :-1][likely]
+        predicted = (concept["pcd_after"] - concept["pcd_before"])[..., :-1]
+        actual = (edited - concept["clean"])[..., :-1]
+        average = (predicted * likely).sum(0) / likely.sum(0).clamp(min=1)
+        return predicted[likely], actual[likely], average.expand_as(predicted)[likely]
     
     
     pooled = []
@@ -968,9 +973,11 @@ if MAIN:
         print(f"remove {c['name']:<10} everywhere, {len(c['prompts'])} stories | log-odds of its pronoun: PCD predicts {pcd_change:.2f}, GPT-2 {gpt2_change:.2f}"
               f" | KL: PCD predicts {mean_kl(c['pcd_before'], c['pcd_after']):.3f}, GPT-2 {mean_kl(c['clean'], edited):.3f}")
         pooled.append(likely_changes(c, edited))
-    predicted, actual = (t.cat(x) for x in zip(*pooled))
+    predicted, actual, average = (t.cat(x) for x in zip(*pooled))
     slope = (predicted * actual).sum() / predicted.pow(2).sum()
-    print(f"\nAll likely answers: slope {slope:.2f}, correlation {t.corrcoef(t.stack([predicted, actual]))[0, 1]:.2f}")
+    correlation = lambda x, y: t.corrcoef(t.stack([x, y]))[0, 1].item()
+    print(f"\nAll likely answers: slope {slope:.2f}, correlation {correlation(predicted, actual):.2f}")
+    print(f"The same, if the PCD says its average over the stories every time: correlation {correlation(average, actual):.2f}")
 
 # %%
 
@@ -1001,7 +1008,7 @@ if MAIN:
 
 if MAIN:
     PARTS = ["everywhere", "full stop", "all but the full stop"]
-    PLACES = ["story", "full stop", "continuation", "last token"]  # together these four cover every token exactly once
+    PLACES = ["story", "full stop", "continuation", "last token"]  # with a continuation, these four cover every token exactly once
     for c in tqdm(concepts, leave=False):
         run = lambda edit, place: behaviour_under_edit(gpt2, c["prompts"], edit, place)
         c["changes"] = split_by_place(run, c["v"], [*PARTS, *(p for p in PLACES if p not in PARTS)])

@@ -2778,11 +2778,16 @@ def choose_concept(pcd: PCD, group: str, n_stories: int = 150) -> dict:
 concepts = [choose_concept(gpt2_pcd, group) for group in GROUPS]
 
 
-def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor]:
-    """(predicted, actual) log-prob changes for the answers that untouched GPT-2 gives more than 2%."""
+def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    """
+    Log-prob changes for the answers that untouched GPT-2 gives more than 2%: the PCD's predictions, GPT-2's changes, and
+    the PCD's predictions with each one replaced by its average over all stories (same question, same answer).
+    """
     likely = concept["clean"][..., :-1].exp() > 0.02  # the last slot is the "other" bucket
-    predicted, actual = concept["pcd_after"] - concept["pcd_before"], edited - concept["clean"]
-    return predicted[..., :-1][likely], actual[..., :-1][likely]
+    predicted = (concept["pcd_after"] - concept["pcd_before"])[..., :-1]
+    actual = (edited - concept["clean"])[..., :-1]
+    average = (predicted * likely).sum(0) / likely.sum(0).clamp(min=1)
+    return predicted[likely], actual[likely], average.expand_as(predicted)[likely]
 
 
 pooled = []
@@ -2793,9 +2798,11 @@ for c in concepts:
     print(f"remove {c['name']:<10} everywhere, {len(c['prompts'])} stories | log-odds of its pronoun: PCD predicts {pcd_change:.2f}, GPT-2 {gpt2_change:.2f}"
           f" | KL: PCD predicts {mean_kl(c['pcd_before'], c['pcd_after']):.3f}, GPT-2 {mean_kl(c['clean'], edited):.3f}")
     pooled.append(likely_changes(c, edited))
-predicted, actual = (t.cat(x) for x in zip(*pooled))
+predicted, actual, average = (t.cat(x) for x in zip(*pooled))
 slope = (predicted * actual).sum() / predicted.pow(2).sum()
-print(f"\nAll likely answers: slope {slope:.2f}, correlation {t.corrcoef(t.stack([predicted, actual]))[0, 1]:.2f}")
+correlation = lambda x, y: t.corrcoef(t.stack([x, y]))[0, 1].item()
+print(f"\nAll likely answers: slope {slope:.2f}, correlation {correlation(predicted, actual):.2f}")
+print(f"The same, if the PCD says its average over the stories every time: correlation {correlation(average, actual):.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2816,7 +2823,10 @@ Would you now write "our PCD is causally faithful to GPT-2" in a paper?
 
 It's tempting. The PCD never saw an edited activation, and it predicts the size of the change quite well for three different concepts. A slope near 1 means that the predicted and the actual changes have about the same size.
 
-But look at *what* we tested. The PCD reads one token. We edited all of them, around fifteen per text. Whatever happened, the PCD had no way to know about the other fourteen. So before we celebrate, we should find out which
+The last line is a first warning. We replaced each prediction by the PCD's average over all stories, and the correlation didn't drop. It went up. So the PCD knows how much each *answer* changes on average. Which *story* changes
+more than another, it hardly knows.
+
+And look at *what* we tested. The PCD reads one token. We edited all of them, around sixteen per text. Whatever happened at the others, the PCD had no way to know. So before we celebrate, we should find out which
 of our edits did the work.
 </details>
 '''
@@ -2915,7 +2925,7 @@ A longer vector pushes harder, and a vector at five tokens pushes more often tha
 # ! TAGS: [main]
 
 PARTS = ["everywhere", "full stop", "all but the full stop"]
-PLACES = ["story", "full stop", "continuation", "last token"]  # together these four cover every token exactly once
+PLACES = ["story", "full stop", "continuation", "last token"]  # with a continuation, these four cover every token exactly once
 for c in tqdm(concepts, leave=False):
     run = lambda edit, place: behaviour_under_edit(gpt2, c["prompts"], edit, place)
     c["changes"] = split_by_place(run, c["v"], [*PARTS, *(p for p in PLACES if p not in PARTS)])
@@ -3432,7 +3442,7 @@ Each claim of this part rests on one experiment. Cover the right-hand columns, a
 
 | We claim | Because | It would have been wrong if |
 |---|---|---|
-| Removing a concept *everywhere* changes GPT-2 about as much as the PCD predicts. | Slope SIG_ALL over three concepts, much more than with random vectors. | the random vectors had done as much, or the slope had been far from 1. |
+| Removing a concept *everywhere* changes GPT-2 about as much as the PCD predicts, on average. | Slope SIG_ALL over three concepts, much more than with random vectors. | the random vectors had done as much, or the slope had been far from 1. |
 | At the full stop alone, the PCD predicts far too much. | Slope SIG_STOP there. The same for two more PCDs. | the middle cloud had stayed on the diagonal. |
 | The rest of the effect comes from tokens the PCD doesn't see. | The edit at all other tokens, where the PCD predicts zero. In log-odds, the four places nearly add up. | the right panel had stayed inside the grey band. |
 | No decoder that reads only the full stop can fix this. | Same full stop, two stories, two different answers. | GPT-2 had followed the swapped full stop. |
@@ -3689,7 +3699,7 @@ when there is nothing to remove.
 Why didn't we notice? The mean KL here is only Q5K, about a fifth of the lesson's 0.324. `she` was already unlikely after a story about kings, and making an unlikely word even less likely hardly changes the distribution. KL looks at the
 probability that moved, and log-odds look at the push.
 
-If you chose a, you took the word "remove" literally. That's a natural mistake, and the literature on steering makes it easy. To remove a concept only where it is, you need an edit that depends on the activation: for example, set its projection to a fixed value.
+If you chose a, you took the word "remove" literally, as we did in section 4️⃣. To remove a concept only where it is, you need an edit that depends on the activation: for example, set its projection to a fixed value.
 </details>
 
 ## The key runs
