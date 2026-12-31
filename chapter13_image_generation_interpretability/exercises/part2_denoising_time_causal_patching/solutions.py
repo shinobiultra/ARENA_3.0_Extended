@@ -5,10 +5,10 @@ MAIN = __name__ == "__main__"
 
 # %%
 
+import itertools
 import sys
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,6 +18,7 @@ import torch.nn.functional as F
 from IPython import get_ipython
 from IPython.display import display
 from torch import Tensor, nn
+from tqdm.auto import tqdm
 
 if MAIN:
     if get_ipython() is not None:
@@ -28,13 +29,226 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching import tests, utils
 from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching.utils import (
-    N_STEPS, IMAGE_SIZE, ActivationCache, ActivationPatch, SD15Patch, SD15Trajectory, PlantedDenoiser, UnplantedDenoiser,
-    make_schedule, render_object_world, q_sample, all_labels, toy_pairs,
+    N_STEPS, IMAGE_SIZE, ActivationCache, ActivationPatch, PlantedDenoiser, UnplantedDenoiser, make_prompt,
+    make_schedule, render_object_world, all_labels, toy_pairs,
 )
 
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
 if MAIN:
     plt.style.use("seaborn-v0_8-whitegrid")
+
+# %%
+
+if MAIN:
+    pipe = utils.load_sd15(device)
+    clip_model, clip_processor = utils.load_clip(device)
+
+# %%
+
+@t.inference_mode()
+def denoise_sd(unet, scheduler, prompt_embeds: Tensor, latents: Tensor, *, first_step: int = 0, n_steps: int = 20, guidance: float = 7.5) -> list[Tensor]:
+    """Guided DDIM from step `first_step` on. Returns the given latents and the latents after every step taken."""
+    scheduler.set_timesteps(n_steps, device=latents.device)
+    states = [latents]
+    for timestep in scheduler.timesteps[first_step:]:
+        noise = unet(t.cat([latents, latents]), timestep, encoder_hidden_states=prompt_embeds, return_dict=False)[0]
+        empty, prompted = noise.chunk(2)
+        guided = empty + guidance * (prompted - empty)
+        latents = scheduler.step(guided, timestep, latents, eta=0.0, return_dict=False)[0]
+        states.append(latents)
+    return states
+if MAIN:
+    tests.test_denoise_sd(denoise_sd)
+
+# %%
+
+if MAIN:
+    runner = utils.Runner(pipe, denoise_sd)
+    red_car, blue_car = make_prompt("red", "car", "on a beach"), make_prompt("blue", "car", "on a beach")
+    start = runner.noise([0])  # the static of seed 0, [1, 4, 64, 64]
+    red_states, blue_states = runner.run([red_car], start), runner.run([blue_car], start)
+    utils.show_grid([runner.pictures(t.cat([red_states[-1], blue_states[-1]]))], column_titles=[red_car, blue_car], size=2.6)
+    LOOK = [0, 2, 4, 8, 12, 16, 20]
+    utils.show_grid([runner.pictures(red_states[LOOK, 0])], column_titles=[f"after {k} steps" for k in LOOK], title="The red car's latent on its way", size=1.6)
+
+# %%
+
+if MAIN:
+    after_two = runner.run([blue_car], red_states[2], first_step=2)[-1]
+    utils.show_grid([runner.pictures(t.cat([red_states[-1], after_two, blue_states[-1]]))], column_titles=["red for all 20 steps", "red for 2 steps, then blue for 18", "blue for all 20 steps"], size=2.6)
+
+# %%
+
+def switch_strip(run, old_prompt: str, new_prompt: str, start: Tensor, steps: list[int]) -> Tensor:
+    """Finished latents [len(steps), 4, 64, 64] of runs that hear the old prompt for k steps and the new one after that."""
+    old_states = run([old_prompt], start, first_step=0)
+    return t.cat([run([new_prompt], old_states[k], first_step=k)[-1] for k in steps])
+if MAIN:
+    tests.test_switch_strip(switch_strip)
+
+# %%
+
+if MAIN:
+    STEPS = [0, 1, 2, 3, 4, 5, 6, 8, 11, 20]
+    new_prompts = {
+        "colour: red to blue": make_prompt("blue", "car", "on a beach"),
+        "thing: car to bicycle": make_prompt("red", "bicycle", "on a beach"),
+        "place: beach to snow": make_prompt("red", "car", "in the snow"),
+        "style: photo to oil painting": make_prompt("red", "car", "on a beach", style="an oil painting of"),
+    }
+    strips = {name: runner.pictures(switch_strip(runner.run, red_car, new, start, STEPS)) for name, new in new_prompts.items()}
+    canvas = runner.pictures(red_states[STEPS, 0])
+    utils.show_grid(
+        [canvas, *strips.values()], row_titles=["the latent when\nthe word changes", *[name.replace(": ", ":\n") for name in strips]],
+        column_titles=[f"new word at step {k}" for k in STEPS[:-1]] + ["never"], title="One word changes at step k. Everything else stays the same.",
+    )
+
+# %%
+
+def wipe(latents: Tensor, seed: int) -> Tensor:
+    """Fresh Gaussian static with each picture's and channel's own mean and standard deviation."""
+    values = latents.float()
+    generator = t.Generator(device=latents.device).manual_seed(seed)
+    static = t.randn(latents.shape, generator=generator, device=latents.device)
+    return (static * values.std((2, 3), keepdim=True) + values.mean((2, 3), keepdim=True)).to(latents.dtype)
+if MAIN:
+    tests.test_wipe(wipe)
+
+# %%
+
+def three_starts(run, swaps: list, old_states: Tensor, filler_states: Tensor, k: int, seed: int) -> dict[str, Tensor]:
+    """Finished latents when the new prompt takes over at step k from the old word's latent, a filler word's latent, or static."""
+    new_prompts = [swap.new_prompt for swap in swaps]
+    starts = {"old": old_states[k], "filler": filler_states[k], "static": wipe(old_states[k], seed)}
+    return {name: run(new_prompts, latents, first_step=k)[-1] for name, latents in starts.items()}
+if MAIN:
+    tests.test_three_starts(three_starts)
+
+# %%
+
+if MAIN:
+    swaps = utils.make_swaps()
+    runs = utils.run_each_once(runner, swaps)  # every prompt of every swap once, for all 20 steps: {(prompt, seed): [21, 4, 64, 64]}
+    old_states, new_states, filler_states = (t.stack([runs[getattr(s, which), s.seed] for s in swaps], dim=1) for which in ("old_prompt", "new_prompt", "filler_prompt"))
+    
+    SWITCH_STEPS = (1, 2, 3, 4, 5, 6, 8, 11)
+    began = time.perf_counter()
+    finished = {k: three_starts(runner.run, swaps, old_states, filler_states, k, seed=1000 + k) for k in tqdm(SWITCH_STEPS, desc="switch steps")}
+    print(f"{len(swaps)} swaps x 3 starts x {len(SWITCH_STEPS)} switch steps: {runner.steps_run:,} denoising steps so far, {time.perf_counter() - began:.0f} s")
+
+# %%
+
+if MAIN:
+    AT = 4
+    shown = [i for i, s in enumerate(swaps) if s.kind == "colour"][::2]  # one direction per scene
+    rows = [old_states[-1, shown], *[finished[AT][start][shown] for start in ("old", "filler", "static")], new_states[-1, shown]]
+    utils.show_grid(
+        [runner.pictures(row) for row in rows], column_titles=[swaps[i].name for i in shown],
+        row_titles=["old colour\nall the way", "new from step 4\nstart: old", "new from step 4\nstart: filler", "new from step 4\nstart: static", "new colour\nall the way"], title="The new colour takes over at step 4 of 20",
+    )
+
+# %%
+
+@t.inference_mode()
+def read_words(clip_model, clip_processor, pictures: list, sentences: dict[str, str]) -> list[str]:
+    """For each picture, the word whose sentence CLIP finds most fitting."""
+    inputs = clip_processor(text=list(sentences.values()), images=pictures, return_tensors="pt", padding=True).to(clip_model.device)
+    best = clip_model(**inputs).logits_per_image.argmax(dim=-1)
+    words = list(sentences)
+    return [words[i] for i in best.tolist()]
+if MAIN:
+    tests.test_read_words(read_words)
+
+# %%
+
+if MAIN:
+    def read_all(latents: Tensor) -> list[str]:
+        """The reader's word for the finished latent of every swap, each with its own list of choices."""
+        return [read_words(clip_model, clip_processor, [picture], swap.sentences)[0] for swap, picture in zip(swaps, runner.pictures(latents))]
+    
+    old_read, new_read = read_all(old_states[-1]), read_all(new_states[-1])
+    trusted = [i for i, s in enumerate(swaps) if old_read[i] == s.old and new_read[i] == s.new]
+    for kind in ("colour", "thing"):
+        print(f"{kind} swaps: the reader gets both pictures right in {sum(swaps[i].kind == kind for i in trusted)} of {sum(s.kind == kind for s in swaps)}")
+    print("not used:", [f"{swaps[i].name} (read as {old_read[i]} and {new_read[i]})" for i in range(len(swaps)) if i not in trusted])
+
+# %%
+
+if MAIN:
+    reads = {k: {start: read_all(latents) for start, latents in finished[k].items()} for k in tqdm(SWITCH_STEPS, desc="reading")}
+    STARTS = ("old", "filler", "static")
+    used = {kind: [i for i in trusted if swaps[i].kind == kind] for kind in ("colour", "thing")}
+    scenes = {kind: np.array([swaps[i].scene for i in used[kind]]) for kind in used}
+    shows_new = {kind: {start: np.array([[reads[k][start][i] == swaps[i].new for k in SWITCH_STEPS] for i in used[kind]], dtype=float) for start in STARTS} for kind in used}
+    utils.plot_starts(shows_new, scenes, SWITCH_STEPS)
+    table = pd.DataFrame({f"{kind}, {start}": shows_new[kind][start].mean(0) for kind in used for start in STARTS}, index=pd.Index(SWITCH_STEPS, name="switch at step")).T
+    print("share of pictures that show the new word\n" + table.round(2).to_string())
+
+# %%
+
+if MAIN:
+    def first_failure(values: np.ndarray) -> np.ndarray:
+        """For each swap [swaps, steps], the first switch step at which the new word doesn't show (20 if it always does)."""
+        return np.array([next((k for k, v in zip(SWITCH_STEPS, row) if v == 0), 20) for row in values])
+    
+    fails_at = {kind: first_failure(shows_new[kind]["old"]) for kind in used}
+    common = np.intersect1d(scenes["colour"], scenes["thing"])
+    difference = np.array([fails_at["thing"][scenes["thing"] == s].mean() - fails_at["colour"][scenes["colour"] == s].mean() for s in common])
+    mean, low, high = utils.bootstrap_band(difference[:, None])
+    print(f"a new colour first fails at step {fails_at['colour'].mean():.1f}, a new thing at step {fails_at['thing'].mean():.1f} (means over swaps)")
+    print(f"thing minus colour, same scene: {mean[0]:.1f} steps, 95% interval {low[0]:.1f} to {high[0]:.1f} over {len(common)} scenes")
+    print("scene by scene:", {utils.SCENES[s][2] + " " + utils.SCENES[s][4]: float(d) for s, d in zip(common, difference)})
+
+# %%
+
+if MAIN:
+    LATE = 14
+    colour_swaps = [i for i, s in enumerate(swaps) if s.kind == "colour"]
+    late_static = runner.run([swaps[i].new_prompt for i in colour_swaps], wipe(old_states[LATE, colour_swaps], seed=1000 + LATE), first_step=LATE)[-1]
+    late_pictures = runner.pictures(late_static)
+    late_read = [read_words(clip_model, clip_processor, [p], swaps[i].sentences)[0] for i, p in zip(colour_swaps, late_pictures)]
+    utils.show_grid([late_pictures[:8]], column_titles=[f"{swaps[i].name}\nreader: {word}" for i, word in zip(colour_swaps[:8], late_read)], title=f"Wiped at step {LATE}, then the new colour", size=1.6)
+
+# %%
+
+@t.inference_mode()
+def two_sentence_recovery(clip_model, clip_processor, picture, old_picture, new_picture, old_sentence: str, new_sentence: str) -> float:
+    """CLIP's margin for the old sentence over the new one, scaled so that the new picture scores 0 and the old picture 1."""
+    inputs = clip_processor(text=[old_sentence, new_sentence], images=[picture, old_picture, new_picture], return_tensors="pt", padding=True).to(clip_model.device)
+    logits = clip_model(**inputs).logits_per_image.float()
+    margin, margin_old, margin_new = (logits[:, 0] - logits[:, 1]).tolist()
+    return (margin - margin_new) / (margin_old - margin_new)
+if MAIN:
+    tests.test_two_sentence_recovery(two_sentence_recovery)
+
+# %%
+
+if MAIN:
+    recovery = {}
+    for i, picture in zip(colour_swaps, late_pictures):
+        if i in trusted:
+            old_picture, new_picture = runner.pictures(t.stack([old_states[-1, i], new_states[-1, i]]))
+            recovery[i] = two_sentence_recovery(clip_model, clip_processor, picture, old_picture, new_picture, swaps[i].sentences[swaps[i].old], swaps[i].sentences[swaps[i].new])
+    print("recovery of the old colour in a picture of nothing:")
+    for i, value in recovery.items():
+        print(f"  {swaps[i].name:>16}: {value:5.2f}   (the reader says {late_read[colour_swaps.index(i)]!r})")
+    print(f"mean {np.mean(list(recovery.values())):.2f}")
+
+# %%
+
+if MAIN:
+    PLAY_OLD, PLAY_NEW, PLAY_SEED = "a photo of a yellow bus in the snow", "a photo of a red bus in the snow", 0  # change these
+    PLAY_STEP, PLAY_BOX = 3, None  # and these, for example (20, 10, 36, 44)
+    play_start = runner.noise([PLAY_SEED])
+    play_old, play_new = runner.run([PLAY_OLD], play_start), runner.run([PLAY_NEW], play_start)
+    box = t.ones(64, 64, dtype=t.bool, device=device)
+    if PLAY_BOX is not None:
+        top, left, height, width = PLAY_BOX
+        box[:] = False
+        box[top : top + height, left : left + width] = True
+    patched = t.where(box, play_old[PLAY_STEP], play_new[PLAY_STEP])
+    play_out = runner.run([PLAY_NEW], patched, first_step=PLAY_STEP)[-1]
+    utils.show_grid([runner.pictures(t.cat([play_old[-1], play_out, play_new[-1]]))], column_titles=["old prompt all the way", f"new prompt from step {PLAY_STEP}", "new prompt all the way"], size=2.6)
 
 # %%
 
@@ -188,12 +402,17 @@ if MAIN:
     denoise_trajectory(planted, clean_labels, toy_noise, schedule, cache=cache)
     clean_image, target_mask = render_object_world(clean_labels)
     corrupt_image = denoise_trajectory(planted, corrupt_labels, toy_noise, schedule)
-    generator = t.Generator().manual_seed(0)
-    channel_sets = {"the planted 4 (0-3)": t.arange(4), "4 others (4-7)": t.arange(4, 8), "4 random": t.randperm(12, generator=generator)[:4], "all 12": None}
-    for name, channels in channel_sets.items():
-        patch = ActivationPatch("concept", 1, cache.values[(1, "concept")], target_mask, channels)
+    
+    def recovery_with_channels(channels) -> float:
+        """Mean recovery when only these channels of the planted site are patched at the last call."""
+        patch = ActivationPatch("concept", 1, cache.values[(1, "concept")], target_mask, None if channels is None else t.tensor(channels))
         image = denoise_trajectory(planted, corrupt_labels, toy_noise, schedule, patch=patch)
-        print(f"{name:>20}: recovery {regional_causal_metric(clean_image, corrupt_image, image, target_mask)[0].mean():.3f}")
+        return float(regional_causal_metric(clean_image, corrupt_image, image, target_mask)[0].mean())
+    
+    others = {channels: recovery_with_channels(channels) for channels in itertools.combinations(range(4, 12), 4)}
+    print(f"all 12 channels:        recovery {recovery_with_channels(None):.3f}")
+    print(f"the planted 4 (0 to 3): recovery {recovery_with_channels((0, 1, 2, 3)):.3f}")
+    print(f"4 others, {len(others)} sets:    recovery {np.mean(list(others.values())):.3f} on average, {max(others.values()):.3f} for the best set {max(others, key=others.get)}")
 
 # %%
 
@@ -235,206 +454,49 @@ if MAIN:
 
 # %%
 
-def make_center_mask(height: int, width: int, fraction: float = 0.5, device="cpu") -> Tensor:
-    """A boolean [height, width] mask selecting a centred rectangle that is `fraction` of each side."""
-    if not 0.0 < fraction < 1.0:
-        raise ValueError("fraction must be strictly between 0 and 1.")
-    rows, cols = max(1, round(height * fraction)), max(1, round(width * fraction))
-    top, left = (height - rows) // 2, (width - cols) // 2
-    mask = t.zeros(height, width, dtype=t.bool, device=device)
-    mask[top : top + rows, left : left + cols] = True
-    return mask
+def copy_donor_hook(row: int, n: int):
+    """A forward hook that gives picture `row` the block output of picture 0, for the empty-prompt and the real-prompt half."""
+
+    def copy(_module, _inputs, output):
+        hidden = (output[0] if isinstance(output, tuple) else output).clone()
+        hidden[row], hidden[n + row] = hidden[0], hidden[n]
+        return (hidden, *output[1:]) if isinstance(output, tuple) else hidden
+
+    return copy
 if MAIN:
-    tests.test_make_center_mask(make_center_mask)
-
-# %%
-
-def apply_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, mix: float = 1.0) -> Tensor:
-    """Replace the masked cells of `recipient` by (a `mix` of) `donor`; every other cell stays bit-exact."""
-    if not 0.0 <= mix <= 1.0:
-        raise ValueError("mix must be between 0 and 1.")
-    inside = mask.to(recipient.device)[None, None].expand_as(recipient)
-    return t.where(inside, recipient.lerp(donor.to(recipient), mix), recipient)
-
-
-def apply_random_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, seed: int) -> Tensor:
-    """Replace the masked cells by Gaussian noise with the per-channel mean and standard deviation of the donor's masked cells."""
-    inside = mask.to(recipient.device)[None, None].expand_as(recipient)
-    values = donor.to(recipient)[:, :, mask.to(recipient.device)].float()  # [1, channels, masked cells]
-    generator = t.Generator(device=recipient.device).manual_seed(seed)
-    noise = t.randn(recipient.shape, generator=generator, device=recipient.device) * values.std(-1)[..., None, None] + values.mean(-1)[..., None, None]
-    return t.where(inside, noise.to(recipient.dtype), recipient)
-if MAIN:
-    tests.test_apply_latent_patch(apply_latent_patch)
-    tests.test_apply_random_latent_patch(apply_random_latent_patch)
-
-# %%
-
-def calibrated_recovery(recipient_score, donor_score, patched_score):
-    """0 at the recipient's score, 1 at the donor's."""
-    return (patched_score - recipient_score) / (donor_score - recipient_score)
-if MAIN:
-    tests.test_calibrated_recovery(calibrated_recovery)
-
-# %%
-
-def unet_block_patch_hook(donor: Tensor, mask: Tensor):
-    """A forward hook for one UNet block: replace the masked cells of its output (first item if a tuple) with `donor`."""
-
-    def replace(_module, _inputs, output):
-        hidden = output[0] if isinstance(output, tuple) else output
-        height, width = hidden.shape[-2:]
-        inside = F.interpolate(mask.to(hidden.device)[None, None].float(), size=(height, width), mode="nearest-exact")[0, 0] > 0.5
-        patched = t.where(inside[None, None].expand_as(hidden), donor.to(hidden), hidden)
-        return (patched, *output[1:]) if isinstance(output, tuple) else patched
-
-    return replace
-if MAIN:
-    tests.test_unet_block_patch_hook(unet_block_patch_hook)
-
-# %%
-
-@t.inference_mode()
-def run_sd15_latent_trajectory(unet, scheduler, prompt_embeds, initial_latents, *, num_inference_steps=20, guidance_scale=7.5, patch=None, first_step=0):
-    """The DDIM loop with classifier-free guidance, optionally patching one step. Returns the latent before every call."""
-    if num_inference_steps < 2:
-        raise ValueError("num_inference_steps must be at least 2.")
-    scheduler.set_timesteps(num_inference_steps, device=initial_latents.device)
-    latents = initial_latents.clone()
-    states = [latents.clone()]
-    for index, timestep in enumerate(scheduler.timesteps):
-        if index < first_step:
-            continue
-        block_handle = None
-        if patch is not None and index == patch.step and patch.kind == "latent":
-            latents = apply_latent_patch(latents, patch.donor, patch.mask, patch.mix)
-        elif patch is not None and index == patch.step and patch.kind == "random":
-            latents = apply_random_latent_patch(latents, patch.donor, patch.mask, patch.seed)
-        if patch is not None and patch.kind == "block" and index >= patch.step:
-            block_handle = patch.block.register_forward_hook(unet_block_patch_hook(patch.donor[index], patch.mask))
-        model_input = scheduler.scale_model_input(t.cat([latents, latents]), timestep)
-        noise = unet(model_input, timestep, encoder_hidden_states=prompt_embeds, return_dict=False)[0]
-        if block_handle is not None:
-            block_handle.remove()
-        unconditional, conditional = noise.chunk(2)
-        guided = unconditional + guidance_scale * (conditional - unconditional)
-        latents = scheduler.step(guided, timestep, latents, eta=0.0, return_dict=False)[0]
-        states.append(latents.clone())
-    return SD15Trajectory(latents=tuple(states), timesteps=tuple(int(s) for s in scheduler.timesteps))
-if MAIN:
-    tests.test_run_sd15_latent_trajectory(run_sd15_latent_trajectory)
-
-# %%
-
-@t.inference_mode()
-def clip_donor_margins(clip_model, clip_processor, images, donor_text, recipient_text, device):
-    """CLIP's logit for the donor text minus its logit for the recipient text, for each image."""
-    inputs = clip_processor(text=[donor_text, recipient_text], images=images, return_tensors="pt", padding=True).to(device)
-    logits = clip_model(**inputs).logits_per_image.float().cpu()
-    return logits[:, 0] - logits[:, 1]
-if MAIN:
-    tests.test_clip_donor_margins(clip_donor_margins)
+    tests.test_copy_donor_hook(copy_donor_hook)
 
 # %%
 
 if MAIN:
-    t0 = time.perf_counter()
-    pipe = utils.load_sd15(device)
-    clip = utils.load_clip(device)
-    learner = SimpleNamespace(**{name: globals()[name] for name in ("run_sd15_latent_trajectory", "make_center_mask", "clip_donor_margins", "calibrated_recovery")})
-    cases = utils.make_cases(seeds=(0, 1))
-    ALL_STEPS, ODD_STEPS = tuple(range(1, 20)), tuple(range(1, 20, 2))
-    plan = {"latent": ALL_STEPS, "mid": ALL_STEPS, "random": ODD_STEPS, "wrong_region": ODD_STEPS}
-    sd_results = []
-    for case in cases:
-        sd_results.append(utils.run_sd_case(learner, pipe, clip, case, plan))
-    MIN_GAP = 3.0  # keep a case only if CLIP tells its two unpatched images apart by at least this many logits
-    usable = [r for r in sd_results if r.margin_gap >= MIN_GAP]
-    print(f"{len(cases)} cases, {sum(len(v) for v in plan.values())} patched runs each, in {time.perf_counter() - t0:.0f} s")
-    print(f"CLIP margin gap between the donor's and the recipient's unpatched images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
-    print(f"{len(usable)} of {len(cases)} cases have a gap of at least {MIN_GAP:.0f} logits; left out: {[r.case.name for r in sd_results if r.margin_gap < MIN_GAP]}")
-
-# %%
-
-if MAIN:
-    fig = utils.plot_signature(planted_result, unplanted_result, usable, ALL_STEPS, ODD_STEPS)
-    colour, shape = [r for r in usable if r.case.kind == "colour"], [r for r in usable if r.case.kind == "shape"]
+    unet = pipe.unet
+    BLOCKS = {"down 2": unet.down_blocks[1], "down 3": unet.down_blocks[2], "mid": unet.mid_block, "up 1": unet.up_blocks[0], "up 2": unet.up_blocks[1], "up 3": unet.up_blocks[2], "up 4": unet.up_blocks[3]}
+    wide = utils.Runner(pipe, denoise_sd, batch_size=len(BLOCKS) + 1)  # the donor and one recipient per block
+    
+    def hold_each_block(swap) -> Tensor:
+        """Finished latents [1 + blocks, 4, 64, 64]: the old prompt's run, then the new prompt's run with one block held."""
+        n = len(BLOCKS) + 1
+        handles = [block.register_forward_hook(copy_donor_hook(row, n)) for row, block in enumerate(BLOCKS.values(), start=1)]
+        try:
+            return wide.run([swap.old_prompt] + [swap.new_prompt] * len(BLOCKS), wide.noise([swap.seed]).expand(n, -1, -1, -1))[-1]
+        finally:
+            for handle in handles:
+                handle.remove()
+    
+    one_way = [i for i in trusted if i % 2 == 0]  # one direction of every trusted swap
+    held = {i: hold_each_block(swaps[i]) for i in tqdm(one_way, desc="holding blocks")}
     rows = []
-    for name, group in (("colour swaps", colour), ("shape swaps", shape)):
-        for kind in ("latent", "mid"):
-            mean = utils.curve(group, kind, ALL_STEPS).mean(0)
-            rows.append({"cases": name, "patch": kind, "step 1": mean[0], "best step": ALL_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
-        for kind in ("random", "wrong_region"):
-            mean = utils.curve(group, kind, ODD_STEPS).mean(0)
-            rows.append({"cases": name, "patch": kind, "best step": ODD_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
-    print(pd.DataFrame(rows).round(3).to_string(index=False, na_rep=""))
-
-# %%
-
-if MAIN:
-    case = cases[0]
-    shown = utils.run_sd_case(learner, pipe, clip, case, {"latent": (3,), "mid": (3,)}, keep={("latent", 3): "latent patch, step 3", ("mid", 3): "mid block, held from step 3"})
-    fig, axes = plt.subplots(1, 4, figsize=(12, 3.4))
-    for ax, name in zip(axes, ("donor", "recipient", "latent patch, step 3", "mid block, held from step 3")):
-        ax.imshow(shown.images[name])
-        ax.set_title(name if name not in ("donor", "recipient") else f"{name}: {getattr(case, name + '_text')}", fontsize=9)
-        ax.axis("off")
-    plt.show()
-    print(f"CLIP recovery at step 3: latent {shown.clip['latent'][3]:.2f}, mid block {shown.clip['mid'][3]:.2f}")
-
-# %%
-
-if MAIN:
-    PLAY_CASE = utils.Case("colour", ("green", "square"), ("red", "square"), seed=3)  # change the pair or seed
-    PLAY_STEP, PLAY_FRACTION = 4, 0.5
-    play = utils.run_sd_case(learner, pipe, clip, PLAY_CASE, {"latent": (PLAY_STEP,)}, fraction=PLAY_FRACTION)
-    print(
-        f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, "
-        f"pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}"
+    for i in one_way:
+        for name, picture in zip(BLOCKS, runner.pictures(held[i][1:])):
+            word = read_words(clip_model, clip_processor, [picture], swaps[i].sentences)[0]
+            rows.append({"swap": swaps[i].kind, "block": name, "shows old": word == swaps[i].old, "shows new": word == swaps[i].new})
+    blocks_table = pd.DataFrame(rows).groupby(["swap", "block"], sort=False)[["shows old", "shows new"]].mean().unstack("block").swaplevel(axis=1)
+    print(blocks_table.stack(0, future_stack=True)[["shows old", "shows new"]].reindex(BLOCKS, level=1).round(2).to_string())
+    EXAMPLES = [next(i for i in one_way if swaps[i].kind == kind) for kind in ("colour", "thing")]
+    utils.show_grid(
+        [runner.pictures(t.cat([held[i], new_states[-1, i][None]])) for i in EXAMPLES], row_titles=[swaps[i].name for i in EXAMPLES],
+        column_titles=["old prompt", *[f"{name} held" for name in BLOCKS], "new prompt"], title="The new prompt's run, with one block held at the old prompt's values",
     )
-    fig, axes = plt.subplots(1, 2, figsize=(6, 3))
-    for ax, name in zip(axes, ("donor", "recipient")):
-        ax.imshow(play.images[name])
-        ax.set_title(name)
-        ax.axis("off")
-    plt.show()
-
-# %%
-
-def step_similarity(states, mask: Tensor, max_gap: int = 10) -> Tensor:
-    """Mean cosine similarity of the masked latent at steps i and i + gap, for gap = 1..max_gap."""
-    flat = [s.to(mask.device)[..., mask].flatten() for s in states]
-    sims = []
-    for gap in range(1, max_gap + 1):
-        sims.append(t.stack([F.cosine_similarity(flat[i].float(), flat[i + gap].float(), dim=0) for i in range(len(flat) - gap)]).mean())
-    return t.stack(sims)
-if MAIN:
-    tests.test_step_similarity(step_similarity)
-
-# %%
-
-if MAIN:
-    mask64 = make_center_mask(64, 64, 0.5, device=device)
-    similarity = {}
-    for name, case in (("colour swap", cases[0]), ("shape swap", cases[5])):
-        embeds = utils.encode_prompt(pipe, case.donor_prompt, device)
-        states = run_sd15_latent_trajectory(pipe.unet, pipe.scheduler, embeds, utils.initial_latents(pipe, case.seed, device)).latents
-        similarity[f"Stable Diffusion, {name}"] = step_similarity(states, mask64, 10).cpu().numpy()
-    utils.plot_similarity(similarity)
-    print({name: [round(float(v), 3) for v in values[[0, 4, 9]]] for name, values in similarity.items()}, "(gaps 1, 5, 10)")
-
-# %%
-
-if MAIN:
-    wrong_time_cases = (cases[0], cases[1], cases[5], cases[6])
-    DONOR_STEPS = (2, 4, 6, 8, 10, 12, 14, 16, 18)
-    rows = {}
-    for case in wrong_time_cases:
-        _, rows[case.name] = utils.run_wrong_time(learner, pipe, clip, case, 10, DONOR_STEPS)
-    table = pd.DataFrame(rows).T
-    table.columns = [f"donor step {j}" for j in DONOR_STEPS]
-    print(table.round(2).to_string())
-    print("mean over cases:", {j: round(float(table[f"donor step {j}"].mean()), 2) for j in DONOR_STEPS})
 
 # %%
 
@@ -445,8 +507,8 @@ from quiz import Interval, Quiz, Ranking, Word
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
-    "Q4": "",
+    "Q3": "",
+    "Q4": "",  # e.g. "C < B = A", from lowest to highest
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -460,11 +522,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("c", points=3),
-    "Q3": Ranking("B < C = A"),
-    "Q4": Interval("b", points=3),
-    "Q5": Interval("d", points=3),
+    "Q1": Interval("KEY1", points=2),
+    "Q2": Interval("KEY2", points=3),
+    "Q3": Interval("KEY3", points=3),
+    "Q4": Ranking("KEY4"),
+    "Q5": Interval("KEY5", points=3),
 })
 quiz.score(my_answers)
 
@@ -478,56 +540,82 @@ if MAIN:
         return "abcde"[bisect_right(edges, value)]
     
     started = time.perf_counter()
-    # Q1: the planted toy, call 4, three models.
+    # Q1: the toy hears the clean label until the last call, three models
+    @t.inference_mode()
+    def toy_swap(model, first_labels, last_labels, noise, calls_with_first: int) -> Tensor:
+        """The toy's sampler with one label for the first calls and another one after that."""
+        x = noise.clone()
+        for i, step in enumerate(range(N_STEPS, 0, -1)):
+            labels = first_labels if i < calls_with_first else last_labels
+            x0 = model(x, t.full((len(labels),), step, device=x.device), labels).clamp(-1, 1)
+            if step == 1:
+                return x0
+            a, a_prev = schedule.alpha_bars[step], schedule.alpha_bars[step - 1]
+            x = a_prev.sqrt() * x0 + (1 - a_prev).sqrt() * (x - a.sqrt() * x0) / (1 - a).sqrt()
+    
     q1_values = []
     for seed in (0, 1, 2):
         t.manual_seed(seed)
         model = PlantedDenoiser()
         utils.train_denoiser(model, steps=350, device=device, seed=seed, desc=f"Q1 seed {seed}")
-        c = ActivationCache()
-        denoise_trajectory(model, clean_labels, toy_noise, schedule, cache=c)
-        base = denoise_trajectory(model, corrupt_labels, toy_noise, schedule)
-        image = denoise_trajectory(model, corrupt_labels, toy_noise, schedule, patch=ActivationPatch("concept", 4, c.values[(4, "concept")], target_mask))
-        q1_values.append(float(regional_causal_metric(clean_image, base, image, target_mask)[0].mean()))
+        all_corrupt, last_corrupt = (toy_swap(model, clean_labels, corrupt_labels, toy_noise, calls) for calls in (0, N_STEPS - 1))
+        q1_values.append(float(regional_causal_metric(clean_image, all_corrupt, last_corrupt, target_mask)[0].mean()))
     q1_value = float(np.median(q1_values))
-    print(f"Q1: recovery at concept, call 4, seeds 0-2: {[round(v, 3) for v in q1_values]}; median {q1_value:.3f}")
-    quiz_cases = [cases[0], cases[1], cases[5], cases[6]]  # first two colour pairs and first two shape pairs, seed 0
-    best = lambda group, kind, steps=ALL_STEPS: float(utils.curve(group, kind, steps).mean(0).max())
-    q2_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, fraction=0.25) for c in quiz_cases]
-    q2_value = best(q2_results, "latent")
-    print(f"Q2: best latent recovery with fraction 0.25 (per step, mean over cases): {np.round(utils.curve(q2_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q2_value:.3f}")
-    q3_results = [utils.run_sd_case(learner, pipe, clip, c, {"down": (3,), "mid": (3,), "up": (3,)}) for c in quiz_cases]
-    q3_values = {letter: float(utils.curve(q3_results, kind, (3,)).mean()) for letter, kind in zip("ABC", ("down", "mid", "up"))}
-    print("Q3: recovery at step 3, held block patch (A down, B mid, C up):", {k: round(v, 3) for k, v in q3_values.items()})
-    q4_cases = [utils.Case("shape", ("green", "triangle"), ("yellow", "star"), seed) for seed in (0, 1)]
-    q4_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}) for c in q4_cases]
-    q4_curve = utils.curve(q4_results, "latent", ALL_STEPS).mean(0)
-    q4_value = float(ALL_STEPS[int(np.argmax(q4_curve >= 0.8 * q4_curve.max()))])
-    print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; first step at 80% of its best value: {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
-    q5_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, guidance=3.0) for c in quiz_cases]
-    q5_value = best(q5_results, "latent")
-    print(f"Q5: best latent recovery with guidance 3 (per step): {np.round(utils.curve(q5_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q5_value:.3f}")
-    baseline_results = [r for r in sd_results if r.case in quiz_cases]
-    assert all(r.margin_gap >= MIN_GAP for r in baseline_results)
-    print(f"baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery {best(baseline_results, 'latent'):.3f}")
+    print(f"Q1: recovery of the clean object, seeds 0-2: {[round(v, 3) for v in q1_values]}; median {q1_value:.3f}")
+    
+    picked = used["colour"]
+    old_prompts, new_prompts_q, filler_prompts = ([getattr(swaps[i], which) for i in picked] for which in ("old_prompt", "new_prompt", "filler_prompt"))
+    quiz_start = runner.noise([swaps[i].seed for i in picked])
+    
+    def share(latents: Tensor, which: str) -> float:
+        """The share of these pictures in which the reader finds the swap's old or new colour."""
+        words = [read_words(clip_model, clip_processor, [p], swaps[i].sentences)[0] for i, p in zip(picked, runner.pictures(latents))]
+        return float(np.mean([word == getattr(swaps[i], which) for i, word in zip(picked, words)]))
+    
+    q2_value = share(runner.run(filler_prompts, old_states[4, picked], first_step=4)[-1], "old")
+    print(f"Q2: old colour for 4 steps, then the filler: {q2_value:.3f} show the old colour")
+    old_40 = runner.run(old_prompts, quiz_start, n_steps=40)
+    q3_value = share(runner.run(new_prompts_q, old_40[4], first_step=4, n_steps=40)[-1], "new")
+    print(f"Q3: 40 steps, new colour from step 4: {q3_value:.3f} show the new colour (never switched: {share(old_40[-1], 'old'):.3f} show the old one)")
+    middle = runner.run(old_prompts, filler_states[3, picked], first_step=3)[3]
+    q4_values = {
+        "A": share(runner.run(filler_prompts, old_states[3, picked], first_step=3)[-1], "old"),
+        "B": share(runner.run(filler_prompts, middle, first_step=6)[-1], "old"),
+        "C": share(runner.run(old_prompts, filler_states[6, picked], first_step=6)[-1], "old"),
+    }
+    q4_never = share(filler_states[-1, picked], "old")
+    print(f"Q4: colour word in steps 0-2 (A), 3-5 (B), 6-19 (C): { {k: round(v, 3) for k, v in q4_values.items()} }; never: {q4_never:.3f}")
+    old_g3 = runner.run(old_prompts, quiz_start, guidance=3.0)
+    q5_value = share(runner.run(new_prompts_q, old_g3[3], first_step=3, guidance=3.0)[-1], "new")
+    print(f"Q5: guidance 3, new colour from step 3: {q5_value:.3f} show the new colour (never switched: {share(old_g3[-1], 'old'):.3f} show the old one)")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
-    utils.plot_quiz_runs(
-        q1={"call 1 (Part 1)": [float(planted_result["recovery"][2, 0].mean())], "call 4 (median)": [q1_value]},
-        q2={"fraction 0.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "fraction 0.25": utils.curve(q2_results, "latent", ALL_STEPS).mean(0)},
-        q3={"down": [q3_values["A"]], "mid": [q3_values["B"]], "up": [q3_values["C"]]},
-        q4={"green triangle -> yellow star": q4_curve},
-        q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
-    )
+    
+    by_step = dict(zip(SWITCH_STEPS, shows_new["colour"]["old"].mean(0)))
+    panels = [
+        ("Q1: toy, recovery of the clean object", {"clean label\nat every call": 1.0, "corrupt label\nonly at call 1": q1_value}),
+        ("Q2: shows the old colour", {"then the new\ncolour (Part 2)": float(np.mean([reads[4]["old"][i] == swaps[i].old for i in picked])), "then the filler": q2_value}),
+        ("Q3: shows the new colour", {"step 2 of 20\n(Part 2)": by_step[2], "step 4 of 40": q3_value, "step 4 of 20\n(Part 2)": by_step[4]}),
+        ("Q4: shows the colour", {"never": q4_never, "A: 0-2": q4_values["A"], "B: 3-5": q4_values["B"], "C: 6-19": q4_values["C"]}),
+        ("Q5: shows the new colour, step 3", {"guidance 7.5\n(Part 2)": by_step[3], "guidance 3": q5_value}),
+    ]
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.2), constrained_layout=True)
+    for ax, (title, bars) in zip(axes, panels):
+        ax.bar(list(bars), list(bars.values()), color=["tab:blue" if "(Part 2)" not in name and name not in ("never", "clean label\nat every call") else "tab:gray" for name in bars])
+        ax.set(title=title, ylim=(0, 1.05))
+        ax.tick_params(axis="x", labelsize=7)
+    axes[0].set_ylabel("recovery or share of pictures")
+    plt.show()
+    
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.05, 0.20, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
-    for name, value in measured.items():
+    EDGES = {"Q1": [EDGE1], "Q2": [EDGE2], "Q3": [EDGE3], "Q5": [EDGE5]}
+    EPS = EPS4
+    for name, value in {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert Ranking.from_values(q3_values, eps=0.075).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.075).key_text}"
+    assert Ranking.from_values(q4_values, eps=EPS).key_text == quiz.questions["Q4"].key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, the runs say {Ranking.from_values(q4_values, eps=EPS).key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if t.cuda.is_available():
-        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+        print(f"This whole run: {runner.steps_run + wide.steps_run:,} denoising steps of Stable Diffusion, peak GPU memory {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 
 # %%
 
@@ -553,18 +641,5 @@ if MAIN:
         noisy = images + variance**0.5 * t.randn(24, *images.shape[1:], generator=generator)
         guess = ((noisy[:, None] - means[None]).flatten(2).square().sum(-1)).argmin(1)
         print(f"noise variance {variance:>6}: nearest-mean accuracy at identifying the colour {(guess == classes).float().mean():.2f}")
-
-# %%
-
-if MAIN:
-    rows = []
-    for r in usable:
-        for kind in ("latent", "random"):
-            for step, value in r.clip[kind].items():
-                rows.append({"case": r.case.name, "patch": kind, "step": step, "CLIP recovery": value, "pixel recovery": r.pixel[kind][step]})
-    frame = pd.DataFrame(rows)
-    frame["gap"] = frame["CLIP recovery"] - frame["pixel recovery"]
-    print(frame.sort_values("gap", ascending=False).head(6).round(2).to_string(index=False))
-    print("mean CLIP vs pixel recovery:", frame.groupby("patch")[["CLIP recovery", "pixel recovery"]].mean().round(3).to_dict("index"))
 
 # %%

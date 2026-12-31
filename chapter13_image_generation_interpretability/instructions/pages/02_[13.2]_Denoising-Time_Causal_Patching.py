@@ -12,12 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A planted circuit', 'icon': '1-circle-fill', 'subtitle': '(22%)'},
-    {'title': 'An unplanted model', 'icon': '2-circle-fill', 'subtitle': '(10%)'},
-    {'title': 'Stable Diffusion: latents and UNet blocks', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': "Why wrong-time isn't a null", 'icon': '4-circle-fill', 'subtitle': '(10%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(18%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
+    {'title': 'Change one word halfway', 'icon': '1-circle-fill', 'subtitle': '(18%)'},
+    {'title': 'The word, the picture or the clock?', 'icon': '2-circle-fill', 'subtitle': '(28%)'},
+    {'title': 'A planted circuit', 'icon': '3-circle-fill', 'subtitle': '(28%)'},
+    {'title': 'One block of the UNet', 'icon': '4-circle-fill', 'subtitle': '(8%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(12%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(6%)'},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'
 chapter_name_long = 'Chapter 13 - Image-Generation Interpretability'

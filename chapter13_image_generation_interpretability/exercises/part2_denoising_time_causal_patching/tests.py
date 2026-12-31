@@ -1,7 +1,7 @@
 """Tests for [13.2] Denoising-Time Causal Patching.
 
 Every test takes the learner's own function. The oracles are hand-built stand-ins (a denoiser whose output you can
-compute by hand, a UNet whose every number is visible) and algebraic identities, so no test needs a model download.
+compute by hand, a UNet whose every number is visible, a run that remembers its prompts) and algebraic identities, so no test needs a model download.
 """
 
 import re
@@ -265,109 +265,16 @@ def test_causal_patch_sweep(causal_patch_sweep: Callable, denoise_trajectory: Ca
     print("All tests in `test_causal_patch_sweep` passed!")
 
 
-# --- Part 3 ----------------------------------------------------------------------------------------------------------
-
-
-def test_make_center_mask(make_center_mask: Callable):
-    mask = make_center_mask(8, 8, fraction=0.5)
-    assert mask.dtype == t.bool and mask.shape == (8, 8), "Return a boolean [height, width] mask."
-    assert mask.sum() == 16, f"A fraction of 0.5 of an 8 x 8 grid selects a 4 x 4 square, i.e. 16 cells, got {int(mask.sum())}."
-    assert mask[2:6, 2:6].all() and mask.sum() == mask[2:6, 2:6].sum(), "The square should be centred: rows 2-5 and columns 2-5."
-    assert make_center_mask(64, 64, fraction=0.25).sum() == 16 * 16, "On 64 x 64, a fraction 0.25 is a 16 x 16 square."
-    rect = make_center_mask(6, 10, fraction=0.5)
-    assert rect.sum() == 3 * 5 and rect[1:4, 2:7].all(), "The fraction applies to height and width separately."
-    assert make_center_mask(5, 5, fraction=0.01).sum() == 1, "Always select at least one cell."
-    for bad in (0.0, 1.0, -0.2):
-        with raises(ValueError):
-            make_center_mask(8, 8, fraction=bad)
-    print("All tests in `test_make_center_mask` passed!")
-
-
-def test_apply_latent_patch(apply_latent_patch: Callable):
-    g = t.Generator().manual_seed(0)
-    recipient, donor = t.randn(1, 4, 8, 8, generator=g), t.randn(1, 4, 8, 8, generator=g)
-    before = recipient.clone()
-    mask = t.zeros(8, 8, dtype=t.bool)
-    mask[2:6, 2:6] = True
-    out = apply_latent_patch(recipient, donor, mask)
-    assert t.equal(recipient, before), "Don't change the recipient in place."
-    assert t.equal(out[..., mask], donor[..., mask]), "Inside the mask the patched latent is the donor's (all four channels)."
-    assert t.equal(out[..., ~mask], recipient[..., ~mask]), "Outside the mask the complement must be bit-exact the recipient's."
-    half = apply_latent_patch(recipient, donor, mask, mix=0.5)
-    assert t.allclose(half[..., mask], 0.5 * (recipient + donor)[..., mask]), "With mix 0.5 the region is halfway between recipient and donor."
-    assert t.equal(half[..., ~mask], recipient[..., ~mask]), "A mix doesn't change the complement either."
-    assert t.equal(apply_latent_patch(recipient, donor, mask, mix=0.0), recipient), "Mix 0 is no patch."
-    with raises(ValueError):
-        apply_latent_patch(recipient, donor, mask, mix=1.5)
-    print("All tests in `test_apply_latent_patch` passed!")
-
-
-def test_apply_random_latent_patch(apply_random_latent_patch: Callable):
-    g = t.Generator().manual_seed(0)
-    recipient = t.randn(1, 4, 16, 16, generator=g)
-    donor = 3.0 + 2.0 * t.randn(1, 4, 16, 16, generator=g)
-    mask = t.zeros(16, 16, dtype=t.bool)
-    mask[4:12, 4:12] = True
-    out = apply_random_latent_patch(recipient, donor, mask, seed=0)
-    assert t.equal(out[..., ~mask], recipient[..., ~mask]), "Outside the mask the latent stays the recipient's."
-    region, donor_region = out[..., mask], donor[..., mask]
-    assert abs(region.mean() - donor_region.mean()) < 0.35 and abs(region.std() - donor_region.std()) < 0.35, (
-        "The random patch should have the donor region's mean and standard deviation: "
-        f"got {region.mean():.2f} and {region.std():.2f}, wanted {donor_region.mean():.2f} and {donor_region.std():.2f}."
-    )
-    assert not t.allclose(region, donor_region), "It is random: it must not copy the donor."
-    assert t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=0)), "The same seed gives the same patch."
-    assert not t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=1)), "A different seed gives a different patch."
-    # Zero variance within each channel makes this exact for any legitimate random draw.
-    levels = t.tensor([0.0, 10.0, 20.0, 30.0])[None, :, None, None]
-    separated = levels.expand_as(donor).clone()
-    separated[..., ~mask] = -100.0
-    out = apply_random_latent_patch(recipient, separated, mask, seed=2)
-    t.testing.assert_close(
-        out[..., mask], separated[..., mask], msg="estimate the masked donor moments separately for each channel"
-    )
-    print("All tests in `test_apply_random_latent_patch` passed!")
-
-
-def test_calibrated_recovery(calibrated_recovery: Callable):
-    assert calibrated_recovery(2.0, 6.0, 2.0) == 0.0, "The unpatched recipient scores 0."
-    assert calibrated_recovery(2.0, 6.0, 6.0) == 1.0, "The donor scores 1."
-    assert calibrated_recovery(2.0, 6.0, 4.0) == 0.5, "Halfway is 0.5."
-    assert calibrated_recovery(2.0, 6.0, 8.0) == 1.5, "Past the donor is above 1."
-    assert calibrated_recovery(6.0, 2.0, 4.0) == 0.5, "It also works when the donor's score is lower than the recipient's."
-    t_out = calibrated_recovery(t.tensor([0.0, 1.0]), t.tensor([4.0, 3.0]), t.tensor([1.0, 2.0]))
-    assert t.allclose(t_out, t.tensor([0.25, 0.5])), "It should work elementwise on tensors too."
-    print("All tests in `test_calibrated_recovery` passed!")
-
-
-def test_unet_block_patch_hook(unet_block_patch_hook: Callable):
-    g = t.Generator().manual_seed(0)
-    donor, recipient = t.randn(2, 3, 4, 4, generator=g), t.randn(2, 3, 4, 4, generator=g)
-    latent_mask = t.zeros(8, 8, dtype=t.bool)
-    latent_mask[2:6, 2:6] = True  # a centred square at the latent's 8 x 8 resolution
-    hook = unet_block_patch_hook(donor, latent_mask)
-    out = hook(None, None, recipient)
-    assert out.shape == recipient.shape, "Return an activation of the block output's shape."
-    inner = t.zeros(4, 4, dtype=t.bool)
-    inner[1:3, 1:3] = True  # the same square at the block's 4 x 4 resolution
-    assert t.equal(out[..., inner], donor[..., inner]), "At the block's resolution the mask is the same centred square; take the donor there."
-    assert t.equal(out[..., ~inner], recipient[..., ~inner]), "Everywhere else the block's output stays the recipient's."
-    wrapped = hook(None, None, (recipient, "skip"))
-    assert isinstance(wrapped, tuple) and wrapped[1] == "skip" and t.equal(wrapped[0], out), "A block that returns a tuple: patch the first item, keep the rest."
-    assert t.equal(recipient, recipient.clone()) and not t.equal(donor, recipient), "The recipient's activation is untouched."
-    print("All tests in `test_unet_block_patch_hook` passed!")
-
-
-# --- A tiny stand-in for Stable Diffusion's UNet and scheduler, with every number visible ---------------------------
+# --- Stable Diffusion: a stand-in UNet and scheduler with every number visible ---------------------------------------
 
 
 class StubScheduler:
-    """DDIM-like: the update is latents - noise, so the trajectory is easy to follow by hand."""
+    """DDIM-like: the update is `latents - noise`, so a run is easy to follow by hand."""
 
     def set_timesteps(self, count, device=None):
         self.timesteps = t.arange(count - 1, -1, -1)
 
-    def scale_model_input(self, sample, timestep):
+    def scale_model_input(self, sample, timestep=None):
         return sample
 
     def step(self, noise, timestep, sample, eta=0.0, return_dict=False):
@@ -376,126 +283,203 @@ class StubScheduler:
 
 
 class StubUNet(nn.Module):
-    """Predicts noise 1 for the unconditional half of the batch and 2 for the conditional half (when it gets the
-    embeddings in the order [unconditional, conditional]); its `mid_block` is the module a block patch hooks."""
+    """Answers with the number in each picture's embedding, plus a tenth of the latent it was given."""
 
     def __init__(self):
         super().__init__()
-        self.mid_block = nn.Identity()
         self.calls = []
 
     def forward(self, sample, timestep, encoder_hidden_states=None, return_dict=False):
-        assert encoder_hidden_states is not None and encoder_hidden_states.tolist() == [[[1.0]], [[2.0]]], (
-            "Classifier-free guidance batches the embeddings as [unconditional, conditional]; pass `prompt_embeds` through unchanged."
+        assert encoder_hidden_states is not None, "Pass the prompt embeddings as encoder_hidden_states."
+        assert len(sample) == len(encoder_hidden_states), (
+            f"The UNet needs each latent twice, once for the empty prompt and once for the real one: got {len(sample)} latents for {len(encoder_hidden_states)} embeddings."
         )
         self.calls.append(int(timestep))
-        batch = sample.shape[0] // 2
-        noise = t.cat([t.ones(batch, *sample.shape[1:]), 2 * t.ones(batch, *sample.shape[1:])])
-        marker = self.mid_block(noise[:, :1])  # the "block output", batch [2, 1, H, W], which a block patch changes
-        return (marker.expand_as(noise),)
+        return (encoder_hidden_states[:, 0, 0].view(-1, 1, 1, 1) + 0.1 * sample,)
 
 
-def _stub_trajectory(run_sd15_latent_trajectory, **kwargs):
-    unet = StubUNet()
-    embeds = t.tensor([[[1.0]], [[2.0]]])
-    return unet, run_sd15_latent_trajectory(unet, StubScheduler(), embeds, t.zeros(1, 4, 2, 2), num_inference_steps=3, **kwargs)
-
-
-def test_run_sd15_latent_trajectory(run_sd15_latent_trajectory: Callable):
-    SD15Patch = utils.SD15Patch
-    unet, plain = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0)
-    # noise = uncond + 3 * (cond - uncond) = 1 + 3 * (2 - 1) = 4, and each of 3 steps subtracts it.
-    assert len(plain.latents) == 4, f"Return the initial latent and the latent after each of 3 steps: 4 states, got {len(plain.latents)}."
-    for i, latent in enumerate(plain.latents):
-        assert t.equal(latent, t.full((1, 4, 2, 2), -4.0 * i)), (
-            f"State {i} should be {-4.0 * i} everywhere: guided noise = uncond + scale * (cond - uncond) = 4 per step. Got {latent.flatten()[:1].tolist()}."
+def test_denoise_sd(denoise_sd: Callable):
+    embeds = t.tensor([1.0, 2.0, 5.0, 3.0]).view(4, 1, 1)  # empty prompts: 1 and 2, real prompts: 5 and 3
+    start = t.stack([t.zeros(4, 2, 2), t.ones(4, 2, 2)])
+    before, unet = start.clone(), StubUNet()
+    states = denoise_sd(unet, StubScheduler(), embeds, start, n_steps=3, guidance=2.0)
+    assert len(states) == 4, f"Return the latents you were given and those after each of the 3 steps: 4 entries, got {len(states)}."
+    assert t.equal(start, before), "Don't change the given latents in place."
+    assert unet.calls == [2, 1, 0], f"One UNet call per step, for all pictures at once, in the scheduler's order: got timesteps {unet.calls}."
+    # By hand: noise = empty + 2 * (prompted - empty) + 0.1 x, which is 9 + 0.1 x for picture 0 and 4 + 0.1 x for picture 1.
+    x = start.clone()
+    for i, state in enumerate(states):
+        assert t.allclose(state, x, atol=1e-5), (
+            f"State {i} is wrong. With guidance 2 the noise should be empty + 2 * (prompted - empty), and the first half of the batch belongs to the empty prompts. "
+            f"Expected {x[:, 0, 0, 0].tolist()}, got {state[:, 0, 0, 0].tolist()}."
         )
-    assert plain.timesteps == (2, 1, 0), "Report the scheduler's timesteps."
-    assert unet.calls == [2, 1, 0], "One UNet call per step, at the scheduler's timesteps in order."
-
-    donor = tuple(t.full((1, 4, 2, 2), 10.0 * i) for i in range(4))
-    mask = t.tensor([[True, False], [False, False]])
-    patch = SD15Patch(step=1, kind="latent", donor=donor[1], mask=mask)
-    _, patched = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0, patch=patch)
-    assert t.equal(patched.latents[0], plain.latents[0]) and t.equal(patched.latents[1], plain.latents[1]), "Steps before the patch are unchanged."
-    assert t.equal(patched.latents[-1][:, :, 0, 0], t.full((1, 4), 10.0 - 8.0)), (
-        "A latent patch at step 1 replaces the masked cell with the donor's state (10) BEFORE the UNet call, then two more steps of -4 follow: 2."
+        x = x - (t.tensor([9.0, 4.0]).view(2, 1, 1, 1) + 0.1 * x)
+    unet = StubUNet()
+    late = denoise_sd(unet, StubScheduler(), embeds, states[1], first_step=1, n_steps=3, guidance=2.0)
+    assert unet.calls == [1, 0], f"With first_step=1 skip the first timestep and visit the other two: got {unet.calls}."
+    assert len(late) == 3 and all(t.allclose(p, q, atol=1e-5) for p, q in zip(late, states[1:])), (
+        "Going on from a saved state should give the same latents as the full run."
     )
-    assert t.equal(patched.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "The cells outside the mask follow the recipient's own trajectory."
-    assert t.equal(patch.donor, donor[1]), "Don't modify the donor."
+    done = denoise_sd(StubUNet(), StubScheduler(), embeds, states[-1], first_step=3, n_steps=3)
+    assert len(done) == 1 and t.equal(done[0], states[-1]), "With first_step equal to n_steps nothing is left to do: return just the given latents."
+    print("All tests in `test_denoise_sd` passed!")
 
-    two_cells = t.tensor([[True, True], [False, False]])
-    random_patch = SD15Patch(step=1, kind="random", donor=donor[1] + t.randn(1, 4, 2, 2), mask=two_cells, seed=3)
-    _, randomised = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0, patch=random_patch)
-    assert t.equal(randomised.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "A random patch also leaves the outside alone."
-    assert not t.equal(randomised.latents[-1][:, :, 0, 0], plain.latents[-1][:, :, 0, 0]), "A random patch changes the masked cells."
 
-    # A block patch replaces the block's output (here the marker is the noise) at every call from its step on.
-    block_donor = tuple(t.full((2, 1, 2, 2), 7.0) for _ in range(3))
-    unet2 = StubUNet()
-    block_patch = SD15Patch(step=1, kind="block", donor=block_donor, mask=t.ones(2, 2, dtype=t.bool), block=unet2.mid_block)
-    blocked = run_sd15_latent_trajectory(unet2, StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), t.zeros(1, 4, 2, 2), num_inference_steps=3, guidance_scale=3.0, patch=block_patch)
-    assert not unet2.mid_block._forward_hooks, "Remove the block hook after the call it patches."
-    assert t.equal(blocked.latents[1], plain.latents[1]), "Steps before the block patch are unchanged."
-    assert t.equal(blocked.latents[2], t.full((1, 4, 2, 2), -4.0 - 7.0)), "A block patch at step 1 makes the UNet answer 7 (the donor's block output) at that call: -4 - 7."
-    assert t.equal(blocked.latents[3], t.full((1, 4, 2, 2), -4.0 - 14.0)), "...and it is held on every later call too (from step 1 on): -11 - 7."
+class HistoryRun:
+    """A stand-in for `runner.run` whose latents remember which prompts they heard: every step turns x into 3 x + (the prompt's number)."""
 
-    # Resuming from a cached state gives the same result as running from the start.
-    resumed = run_sd15_latent_trajectory(
-        StubUNet(), StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), plain.latents[1], num_inference_steps=3, guidance_scale=3.0, first_step=1, patch=patch
+    n_steps = 20
+
+    def __init__(self, codes: dict[str, float], factor: int = 3):
+        self.codes, self.factor, self.steps_run = codes, factor, 0
+
+    def __call__(self, prompts, latents, first_step=0, **kwargs):
+        assert isinstance(prompts, (list, tuple)), "`run` takes a list of prompts, one per latent."
+        assert len(prompts) == len(latents), f"`run` needs one prompt per latent: got {len(prompts)} prompts and {len(latents)} latents."
+        code = t.tensor([self.codes[p] for p in prompts], dtype=t.float64).view(-1, 1, 1, 1)
+        states = [latents.double()]
+        for _ in range(self.n_steps - first_step):
+            states.append((self.factor * states[-1] + code) % 1000003)  # stays exact in float64
+        self.steps_run += len(prompts) * (self.n_steps - first_step)
+        return t.stack(states)
+
+    def by_hand(self, start, prompts_per_step):
+        x = start.double()
+        for prompt in prompts_per_step:
+            x = (self.factor * x + self.codes[prompt]) % 1000003
+        return x
+
+
+def test_switch_strip(switch_strip: Callable):
+    run = HistoryRun({"old": 1.0, "new": 2.0})
+    start = t.arange(16.0).view(1, 4, 2, 2)
+    steps = [0, 3, 1, 20]
+    out = switch_strip(run, "old", "new", start, steps)
+    assert out.shape == (4, 4, 2, 2), f"Return one finished latent per entry of `steps`, stacked: expected [4, 4, 2, 2], got {list(out.shape)}."
+    for row, k in zip(out, steps):
+        expected = run.by_hand(start, ["old"] * k + ["new"] * (20 - k))[0]
+        assert t.equal(row.double(), expected), (
+            f"The picture for k = {k} should hear the old prompt in steps 0 to {k - 1} and the new prompt from step {k} on (and come in the order of `steps`)."
+        )
+    needed = 20 + sum(20 - k for k in steps)
+    assert run.steps_run <= needed, f"You computed {run.steps_run} denoising steps, and {needed} are enough. Run the old prompt once and go on from its saved states."
+    print("All tests in `test_switch_strip` passed!")
+
+
+def test_wipe(wipe: Callable):
+    g = t.Generator().manual_seed(4321)
+    scale = t.tensor([[1.0, 2.0, 0.5, 4.0], [3.0, 1.0, 1.0, 0.2]]).view(2, 4, 1, 1)
+    shift = t.tensor([[0.0, 5.0, -3.0, 1.0], [2.0, 0.0, 9.0, -1.0]]).view(2, 4, 1, 1)
+    latents = t.randn(2, 4, 64, 64, generator=g) * scale + shift
+    before = latents.clone()
+    out = wipe(latents, seed=0)
+    assert t.equal(latents, before), "Don't change the given latents in place."
+    assert out.shape == latents.shape and out.dtype == latents.dtype, "The static has the shape and the dtype of the latents it replaces."
+    assert t.allclose(out.mean((2, 3)), latents.mean((2, 3)), atol=0.25), "Each channel of each picture keeps its own mean."
+    assert t.allclose(out.std((2, 3)), latents.std((2, 3)), rtol=0.08), "Each channel of each picture keeps its own standard deviation."
+    a, b = (out - shift) / scale, (latents - shift) / scale
+    assert abs(float((a * b).mean())) < 0.05, "Nothing of the old latent should be left: draw fresh static."
+    assert abs(float((a[0] * a[1]).mean())) < 0.05 and abs(float((a[:, 0] * a[:, 1]).mean())) < 0.05, "Draw separate static for every picture and every channel."
+    assert t.equal(out, wipe(latents, seed=0)) and not t.equal(out, wipe(latents, seed=1)), "The same seed gives the same static, and another seed gives other static."
+    assert wipe(latents.half(), seed=0).dtype == t.float16, "An fp16 latent comes back as fp16."
+    flat = t.arange(8.0).view(2, 4, 1, 1).expand(2, 4, 8, 8)
+    assert t.allclose(wipe(flat, seed=3), flat, atol=1e-4), "A channel with no spread stays flat at its own mean: estimate mean and spread per picture and channel."
+    print("All tests in `test_wipe` passed!")
+
+
+def test_three_starts(three_starts: Callable):
+    run = HistoryRun({"new a": 2.0, "new b": 5.0, "old a": 1.0, "old b": 4.0, "filler": 0.0})
+    swaps = [SimpleNamespace(old_prompt=f"old {x}", new_prompt=f"new {x}", filler_prompt="filler", old=x, new=x) for x in "ab"]
+    start = t.randn(2, 4, 8, 8, generator=t.Generator().manual_seed(4321)).double()
+    old_states, filler_states = run(["old a", "old b"], start), run(["filler", "filler"], start)
+    run.steps_run = 0
+    k = 4
+    out = three_starts(run, swaps, old_states, filler_states, k, seed=7)
+    assert set(out) == {"old", "filler", "static"}, f"Return a dict with the keys old, filler and static, got {sorted(out)}."
+    for name, states in (("old", old_states), ("filler", filler_states)):
+        expected = run([s.new_prompt for s in swaps], states[k], first_step=k)[-1]
+        assert out[name].shape == expected.shape, f"{name!r}: return the finished latents only, {list(expected.shape)}, got {list(out[name].shape)}."
+        assert t.equal(out[name].double(), expected), f"The {name!r} start is the {name} run's latent just before step {k}, and from there on every picture hears its own new prompt."
+    again = three_starts(run, swaps, old_states, filler_states, k, seed=7)
+    other = three_starts(run, swaps, old_states, filler_states, k, seed=8)
+    assert t.equal(out["static"], again["static"]) and not t.equal(out["static"], other["static"]), "The static start depends on `seed`, and only on `seed`."
+    assert not t.equal(out["static"], out["old"]), "The static start must not contain the old latent."
+    # A latent whose channels are flat stays the same when it is wiped, so here the static start can be computed by hand.
+    flat_old = t.arange(8.0).view(1, 2, 4, 1, 1).expand(21, 2, 4, 8, 8).double() + 100 * t.arange(21.0).view(-1, 1, 1, 1, 1)
+    plain = HistoryRun(run.codes, factor=1)
+    flat = three_starts(plain, swaps, flat_old, flat_old + 50, k, seed=7)
+    expected = plain([s.new_prompt for s in swaps], flat_old[k], first_step=k)[-1]
+    assert t.allclose(flat["static"].double(), expected, atol=0.01), (
+        f"The static start replaces the OLD run's latent at step {k}: it needs that latent's mean and spread, and it also goes on from step {k}."
     )
-    assert t.equal(resumed.latents[-1], patched.latents[-1]), "first_step=k with the state at step k should reproduce the full run's patched result."
-    assert len(resumed.latents) == 3, "From first_step=1 return the starting state and the two later states."
-    with raises(ValueError):
-        run_sd15_latent_trajectory(StubUNet(), StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), t.zeros(1, 4, 2, 2), num_inference_steps=1)
-    print("All tests in `test_run_sd15_latent_trajectory` passed!")
+    print("All tests in `test_three_starts` passed!")
 
 
-class StubClip:
-    """Returns logits_per_image = [image brightness x text-index weight]: the text order must be [donor, recipient]."""
-
-    def __call__(self, **inputs):
-        brightness = inputs["pixel_values"].flatten(1).mean(1)
-        logits = t.stack([brightness * 3.0, brightness * 1.0], dim=1)  # column 0: the first text, column 1: the second
-        return SimpleNamespace(logits_per_image=logits)
+class StubInputs(dict):
+    def to(self, device):
+        return self
 
 
 class StubProcessor:
-    def __call__(self, text, images, return_tensors, padding):
-        assert list(text) == ["donor text", "recipient text"], "Pass the texts as [donor_text, recipient_text], in that order."
-        return SimpleNamespace(
-            to=lambda device: {"pixel_values": t.stack([t.full((3, 2, 2), float(i)) for i in images]), "input_ids": t.zeros(2, 1)}
-        )
+    def __call__(self, text, images, return_tensors="pt", padding=True, **kwargs):
+        texts = [text] if isinstance(text, str) else list(text)
+        pictures = list(images) if isinstance(images, (list, tuple)) else [images]
+        return StubInputs(pixel_values=t.stack([p if isinstance(p, t.Tensor) else t.tensor(p) for p in pictures]).float(), texts=texts)
 
 
-def test_clip_donor_margins(clip_donor_margins: Callable):
-    margins = clip_donor_margins(StubClip(), StubProcessor(), [1, 2, 4], donor_text="donor text", recipient_text="recipient text", device="cpu")
-    assert margins.shape == (3,), "Return one margin per image."
-    assert t.allclose(margins, t.tensor([2.0, 4.0, 8.0])), "The margin is the logit of the donor text minus the logit of the recipient text: (3 - 1) x brightness."
-    print("All tests in `test_clip_donor_margins` passed!")
+class StubClip:
+    """A picture is a small vector and every sentence has its own weights: the logit is their product."""
+
+    device = "cpu"
+
+    def __init__(self, weights: dict[str, list[float]]):
+        self.weights = weights
+
+    def __call__(self, **inputs):
+        w = t.tensor([self.weights[s] for s in inputs["texts"]])
+        return SimpleNamespace(logits_per_image=inputs["pixel_values"] @ w.T)
 
 
-# --- Part 4 ----------------------------------------------------------------------------------------------------------
+def test_read_words(read_words: Callable):
+    sentences = {"red": "a picture of a red car", "blue": "a picture of a blue car", "nothing": "meaningless random noise"}
+    clip = StubClip({sentences["red"]: [1.0, 0.0, 0.0], sentences["blue"]: [0.0, 1.0, 0.0], sentences["nothing"]: [0.0, 0.0, 1.0]})
+    pictures = [t.tensor([0.1, 0.9, 0.0]), t.tensor([0.8, 0.1, 0.3]), t.tensor([0.2, 0.3, 0.4]), t.tensor([0.0, 0.2, 0.1])]
+    got = read_words(clip, StubProcessor(), pictures, sentences)
+    assert len(got) == 4, f"Return one word per picture, got {len(got)} for 4 pictures."
+    assert list(got) == ["blue", "red", "nothing", "blue"], (
+        f"Return the dict's word (not its sentence, and not an index) whose sentence has the highest logit for each picture: expected ['blue', 'red', 'nothing', 'blue'], got {got}."
+    )
+    assert list(read_words(clip, StubProcessor(), pictures[:1], sentences)) == ["blue"], "It should also work for a single picture in a list."
+    print("All tests in `test_read_words` passed!")
 
 
-def test_step_similarity(step_similarity: Callable):
-    base = t.zeros(1, 4, 4, 4)
-    base[0, 0] = 1.0
-    states = (base, base.clone(), 2 * base, -base, base.clone())
-    mask = t.ones(4, 4, dtype=t.bool)
-    sims = step_similarity(states, mask, max_gap=2)
-    assert sims.shape == (2,), "Return one similarity per gap, gaps 1 to max_gap."
-    # gap 1: cos(s0, s1) = 1, cos(s1, s2) = 1, cos(s2, s3) = -1, cos(s3, s4) = -1; mean 0
-    assert abs(float(sims[0])) < 1e-6, f"The mean cosine similarity of consecutive states is (1 + 1 - 1 - 1) / 4 = 0, got {float(sims[0])}."
-    # gap 2: cos(s0, s2) = 1, cos(s1, s3) = -1, cos(s2, s4) = 1; mean 1/3
-    assert abs(float(sims[1]) - 1 / 3) < 1e-6, f"Gap 2: (1 - 1 + 1) / 3, got {float(sims[1])}."
-    half = t.zeros(1, 4, 4, 4)
-    half[0, :, :2, :2] = 1.0
-    quarter_mask = t.zeros(4, 4, dtype=t.bool)
-    quarter_mask[2:, 2:] = True
-    noisy = (half, t.where(quarter_mask[None, None], t.full_like(half, 5.0), half))
-    assert abs(float(step_similarity(noisy, quarter_mask, max_gap=1)[0]) - 0.0) < 1e-6, "Only the masked region counts: there one state is all 0 and the other all 5."
-    print("All tests in `test_step_similarity` passed!")
+def test_two_sentence_recovery(two_sentence_recovery: Callable):
+    clip = StubClip({"old": [1.0, 0.0], "new": [0.0, 1.0]})
+    old_picture, new_picture = t.tensor([6.0, 1.0]), t.tensor([2.0, 5.0])  # margins +5 and -3
+    score = lambda picture: float(two_sentence_recovery(clip, StubProcessor(), t.tensor(picture), old_picture, new_picture, "old", "new"))
+    assert abs(score([6.0, 1.0]) - 1.0) < 1e-5, f"The old word's own picture should score 1, got {score([6.0, 1.0])}."
+    assert abs(score([2.0, 5.0])) < 1e-5, f"The new word's own picture should score 0, got {score([2.0, 5.0])}."
+    assert abs(score([4.0, 3.0]) - 0.5) < 1e-5, f"A picture with margin +1, halfway between -3 and +5, should score 0.5, got {score([4.0, 3.0])}."
+    assert abs(score([9.0, 0.0]) - 1.5) < 1e-5, "A margin beyond the old picture's scores above 1: don't clip."
+    assert abs(score([10.0, 9.0]) - 0.5) < 1e-5, "Only the difference between the two sentences counts, not how high both logits are."
+    print("All tests in `test_two_sentence_recovery` passed!")
+
+
+def test_copy_donor_hook(copy_donor_hook: Callable):
+    n = 3  # pictures: the donor and two recipients. The UNet sees 2n: first the empty prompts' half, then the real ones'
+    output = t.arange(6.0).view(6, 1, 1, 1).expand(6, 2, 2, 2).clone()
+    before = output.clone()
+    out = copy_donor_hook(row=2, n=n)(None, None, output)
+    assert out is not None, "A forward hook must return the changed output."
+    assert t.equal(output, before), "Return a new tensor: don't change the block's output in place."
+    assert out[:, 0, 0, 0].tolist() == [0.0, 1.0, 0.0, 3.0, 4.0, 3.0], (
+        "Picture 2 takes over the donor's values in both halves: row 2 from row 0 (empty prompt), and row 5 from row 3 (real prompt). "
+        f"Expected rows [0, 1, 0, 3, 4, 3], got {out[:, 0, 0, 0].tolist()}."
+    )
+    wrapped = copy_donor_hook(row=1, n=n)(None, None, (output, "skips"))
+    assert isinstance(wrapped, tuple) and wrapped[1] == "skips", "Down blocks return a tuple: patch its first item and keep the rest."
+    assert wrapped[0][:, 0, 0, 0].tolist() == [0.0, 0.0, 2.0, 3.0, 3.0, 5.0]
+    print("All tests in `test_copy_donor_hook` passed!")
 
 
 # --- Bonus -----------------------------------------------------------------------------------------------------------

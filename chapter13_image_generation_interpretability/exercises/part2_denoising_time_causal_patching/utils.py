@@ -1,14 +1,13 @@
-"""Plumbing for [13.2] Denoising-Time Causal Patching: the object world, the two toy denoisers, training, Stable Diffusion
-loading and prompts, and the plots. The methods the lesson teaches (caching, patching, the denoising loop, the metrics
-and the sweeps) are written by the learner in the notebook, not here.
+"""Plumbing for [13.2] Denoising-Time Causal Patching: Stable Diffusion loading, prompts and batching, the object world,
+the two toy denoisers and their training, and the plots. The methods the lesson teaches (the denoising loops, switching a
+word, the controls, reading a word off a picture, caching and patching) are written by the learner in the notebook, not here.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any
-from typing import Any
+from typing import Any, Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -104,33 +103,6 @@ class ActivationPatch:
     donor: Tensor
     mask: Tensor
     channels: Tensor | None = None  # None: all channels
-
-
-@dataclass
-class SD15Patch:
-    """One intervention in Stable Diffusion's denoising loop, applied just before the UNet call of step `step`.
-
-    kind "latent": replace `mask`ed latent cells with `donor` (a latent [1, 4, 64, 64]), mixing in `mix` of it.
-    kind "random": replace them with random values matching the donor's region (seed `seed`).
-    kind "block":  from `step` on, replace the masked cells of `block`'s output at every UNet call with `donor[call]`
-                   (`donor` holds that block's output at each call of the donor's run, each [2, C, h, w]).
-    """
-
-    step: int
-    kind: str
-    donor: Any
-    mask: Tensor
-    mix: float = 1.0
-    seed: int = 0
-    block: nn.Module | None = None
-
-
-@dataclass(frozen=True)
-class SD15Trajectory:
-    """`latents[i]` is the latent entering UNet call i (the last one is the final latent); `timesteps` are the scheduler's."""
-
-    latents: tuple[Tensor, ...]
-    timesteps: tuple[int, ...]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -287,7 +259,7 @@ def bootstrap_band(values: np.ndarray, n_resamples: int = 2000, seed: int = 0, a
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Stable Diffusion 1.5: loading, prompts, decoding, recording UNet blocks, and the study over ten prompt pairs
+# Stable Diffusion 1.5: loading, prompts, running many prompts at once, decoding
 # ---------------------------------------------------------------------------------------------------------------
 
 SD_ID = "stable-diffusion-v1-5/stable-diffusion-v1-5"
@@ -295,67 +267,6 @@ SD_REVISION = "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
 CLIP_ID = "openai/clip-vit-base-patch32"
 CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 SD_STEPS = 20
-SD_GUIDANCE = 7.5
-NEGATIVE_PROMPT = "multiple objects, repeated pattern, tiled, grid, texture, text, letters, watermark, frame, border, shadow, clutter, photo, realistic, wood"
-PROMPT = "a single centered solid {colour} {shape}, plain white background, flat vector icon, minimal geometric shape"
-BLOCKS = {"down": lambda unet: unet.down_blocks[1], "mid": lambda unet: unet.mid_block, "up": lambda unet: unet.up_blocks[1]}
-
-
-@dataclass(frozen=True)
-class Case:
-    """One prompt pair and seed: the donor's concept is patched into the recipient's run. `kind` is what changes."""
-
-    kind: str  # "colour" or "shape"
-    donor: tuple[str, str]  # (colour, shape)
-    recipient: tuple[str, str]
-    seed: int
-
-    @property
-    def donor_prompt(self) -> str:
-        return PROMPT.format(colour=self.donor[0], shape=self.donor[1])
-
-    @property
-    def recipient_prompt(self) -> str:
-        return PROMPT.format(colour=self.recipient[0], shape=self.recipient[1])
-
-    @property
-    def donor_text(self) -> str:
-        return f"a {self.donor[0]} {self.donor[1]} icon"
-
-    @property
-    def recipient_text(self) -> str:
-        return f"a {self.recipient[0]} {self.recipient[1]} icon"
-
-    @property
-    def name(self) -> str:
-        return f"{self.donor[0]} {self.donor[1]} -> {self.recipient[0]} {self.recipient[1]} (seed {self.seed})"
-
-
-COLOUR_PAIRS = (  # (donor colour, recipient colour, shape)
-    ("red", "blue", "square"),
-    ("blue", "red", "circle"),
-    ("green", "yellow", "square"),
-    ("yellow", "purple", "circle"),
-    ("purple", "green", "square"),
-)
-SHAPE_PAIRS = (  # (colour, donor shape, recipient shape)
-    ("red", "star", "circle"),
-    ("blue", "triangle", "circle"),
-    ("purple", "star", "triangle"),
-    ("red", "triangle", "star"),
-    ("green", "triangle", "circle"),
-)
-
-
-def make_cases(seeds: tuple[int, ...] = (0, 1)) -> list[Case]:
-    """Ten prompt pairs (five colour swaps, five shape swaps) times the seeds."""
-    cases = []
-    for seed in seeds:
-        for donor, recipient, shape in COLOUR_PAIRS:
-            cases.append(Case("colour", (donor, shape), (recipient, shape), seed))
-        for colour, donor, recipient in SHAPE_PAIRS:
-            cases.append(Case("shape", (colour, donor), (colour, recipient), seed))
-    return cases
 
 
 def load_sd15(device: str | t.device = "cuda"):
@@ -367,6 +278,7 @@ def load_sd15(device: str | t.device = "cuda"):
     ).to(device)
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
     pipe.set_progress_bar_config(disable=True)
+    pipe.unet.to(memory_format=t.channels_last)
     return pipe
 
 
@@ -378,142 +290,187 @@ def load_clip(device: str | t.device = "cuda"):
     return model, CLIPProcessor.from_pretrained(CLIP_ID, revision=CLIP_REVISION)
 
 
-def encode_prompt(pipe, prompt: str, device: str | t.device = "cuda") -> Tensor:
-    """Text embeddings in the order a classifier-free-guidance batch needs: [unconditional, conditional]."""
-    positive, negative = pipe.encode_prompt(prompt=prompt, device=device, num_images_per_prompt=1, do_classifier_free_guidance=True, negative_prompt=NEGATIVE_PROMPT)
-    return t.cat([negative, positive])
+def with_article(words: str) -> str:
+    return f"{'an' if words[0] in 'aeiou' else 'a'} {words}"
 
 
-def initial_latents(pipe, seed: int, device: str | t.device = "cuda") -> Tensor:
-    """The seed's starting noise, [1, 4, 64, 64] in fp16."""
-    generator = t.Generator(device=device).manual_seed(seed)
-    return pipe.prepare_latents(1, pipe.unet.config.in_channels, 512, 512, pipe.unet.dtype, device, generator)
+def make_prompt(colour: str, thing: str, place: str, style: str = "a photo of") -> str:
+    """For example "a photo of a red car on a beach"."""
+    return f"{style} {with_article(f'{colour} {thing}')} {place}"
 
 
-@t.inference_mode()
-def decode_latents(pipe, latents: Tensor):
-    """Decode a latent to a 512 x 512 PIL image."""
-    decoded = pipe.vae.decode(latents / pipe.vae.config.scaling_factor, return_dict=False)[0]
-    return pipe.image_processor.postprocess(decoded, output_type="pil")[0]
+class Runner:
+    """Runs your `denoise` loop for many prompts at once, in batches that fit on a small card.
+
+    `run(prompts, latents, first_step=0)` returns every state of every run as one tensor [states, n, 4, 64, 64]: entry j is
+    the latent just before step `first_step + j`, and the last entry is the finished latent.
+    `steps_run` counts how many denoising steps were computed (one step of one picture counts as one).
+    """
+
+    def __init__(self, pipe, denoise: Callable, batch_size: int = 12):
+        self.pipe, self.denoise, self.batch_size = pipe, denoise, batch_size
+        self.device, self.steps_run, self._embeds = pipe.device, 0, {}
+
+    @t.inference_mode()
+    def embed(self, prompt: str) -> tuple[Tensor, Tensor]:
+        """The text embeddings of (the empty prompt, this prompt), each [1, 77, 768]."""
+        if prompt not in self._embeds:
+            positive, empty = self.pipe.encode_prompt(prompt=prompt, device=self.device, num_images_per_prompt=1, do_classifier_free_guidance=True, negative_prompt="")
+            self._embeds[prompt] = (empty, positive)
+        return self._embeds[prompt]
+
+    def noise(self, seeds: list[int]) -> Tensor:
+        """One starting noise [4, 64, 64] per seed, stacked."""
+        make = lambda seed: self.pipe.prepare_latents(1, 4, 512, 512, self.pipe.unet.dtype, self.device, t.Generator(device=self.device).manual_seed(seed))
+        return t.cat([make(seed) for seed in seeds])
+
+    def run(self, prompts: list[str], latents: Tensor, first_step: int = 0, **kwargs) -> Tensor:
+        assert len(prompts) == len(latents), f"{len(prompts)} prompts but {len(latents)} latents"
+        parts = []
+        for start in range(0, len(prompts), self.batch_size):
+            pairs = [self.embed(p) for p in prompts[start : start + self.batch_size]]
+            embeds = t.cat([empty for empty, _ in pairs] + [prompted for _, prompted in pairs])
+            states = self.denoise(self.pipe.unet, self.pipe.scheduler, embeds, latents[start : start + self.batch_size], first_step=first_step, **kwargs)
+            parts.append(t.stack(list(states)))
+            self.steps_run += len(pairs) * (len(states) - 1)
+        return t.cat(parts, dim=1)
+
+    @t.inference_mode()
+    def pictures(self, latents: Tensor) -> list:
+        """Decode latents [n, 4, 64, 64] to n PIL pictures of 512 x 512 pixels."""
+        out = []
+        for start in range(0, len(latents), 4):
+            decoded = self.pipe.vae.decode(latents[start : start + 4] / self.pipe.vae.config.scaling_factor, return_dict=False)[0]
+            out += self.pipe.image_processor.postprocess(decoded, output_type="pil")
+        return out
 
 
-class BlockRecorder:
-    """Context manager: record the output of UNet blocks (by name in BLOCKS) at every UNet call, in call order."""
-
-    def __init__(self, unet, names: tuple[str, ...]):
-        self.unet, self.names, self.outputs, self.handles = unet, names, {n: [] for n in names}, []
-
-    def __enter__(self):
-        for name in self.names:
-            self.handles.append(
-                BLOCKS[name](self.unet).register_forward_hook(
-                    lambda _m, _i, out, name=name: self.outputs[name].append((out[0] if isinstance(out, tuple) else out).detach().clone())
-                )
-            )
-        return self
-
-    def __exit__(self, *exc):
-        for handle in self.handles:
-            handle.remove()
+def run_each_once(runner: Runner, swaps: list) -> dict[tuple[str, int], Tensor]:
+    """All 20 steps for every different (prompt, seed) of these swaps: {(prompt, seed): states [21, 4, 64, 64]}."""
+    keys = sorted({(prompt, s.seed) for s in swaps for prompt in (s.old_prompt, s.new_prompt, s.filler_prompt)})
+    states = runner.run([prompt for prompt, _ in keys], runner.noise([seed for _, seed in keys]))
+    return {key: states[:, i] for i, key in enumerate(keys)}
 
 
-def image_tensor(image) -> Tensor:
-    """A PIL image as a float tensor [3, H, W] in [0, 1]."""
-    return t.from_numpy(np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)
+# ---------------------------------------------------------------------------------------------------------------
+# The swaps: one word of a prompt changes, everything else stays
+# ---------------------------------------------------------------------------------------------------------------
+
+COLOURS = ("red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown")
+THINGS = ("umbrella", "bicycle", "car", "boat", "bird", "butterfly", "teapot", "vase", "chair", "suitcase", "flower", "backpack", "guitar", "bus", "dog", "house")
+NOTHING = "meaningless random noise"
+FILLERS = {"colour": "nice", "thing": "object"}  # words that fill the slot without saying which colour or which thing
+SCENES = (  # colour, another colour, thing, another thing, place, seed
+    ("red", "blue", "umbrella", "bicycle", "on a beach", 11),
+    ("green", "red", "car", "boat", "by a river", 12),
+    ("yellow", "blue", "bird", "butterfly", "in a garden", 13),
+    ("red", "yellow", "teapot", "vase", "on a table", 14),
+    ("blue", "green", "chair", "suitcase", "in a park", 15),
+    ("yellow", "red", "flower", "bird", "in a forest", 16),
+    ("green", "blue", "backpack", "guitar", "on a bench", 17),
+    ("red", "green", "bus", "car", "in the snow", 18),
+)
 
 
-def pixel_recovery(donor: Tensor, recipient: Tensor, patched: Tensor, region: Tensor) -> tuple[float, float]:
-    """In pixel space: how far the patched image moved from the recipient toward the donor inside `region` (0 = not at
-    all, 1 = all the way), and the RMS change outside the region."""
-    inside = region[None].expand_as(donor)
-    donor_distance = (recipient[inside] - donor[inside]).square().mean().sqrt()
-    patched_distance = (patched[inside] - donor[inside]).square().mean().sqrt()
-    outside = (patched[~inside] - recipient[~inside]).square().mean().sqrt()
-    return float(1 - patched_distance / donor_distance.clamp_min(1e-8)), float(outside)
+@dataclass(frozen=True)
+class Swap:
+    """One word of a prompt is swapped. `sentences` maps every word the reader may answer to the sentence CLIP sees."""
+
+    kind: str  # "colour" or "thing"
+    scene: int
+    seed: int
+    old: str
+    new: str
+    old_prompt: str
+    new_prompt: str
+    filler_prompt: str
+    sentences: dict[str, str] = field(hash=False)
+
+    @property
+    def name(self) -> str:
+        return f"{self.old} -> {self.new}"
 
 
-@dataclass
-class CaseResult:
-    case: Case
-    margin_gap: float  # donor margin minus recipient margin: how far apart CLIP thinks the two unpatched images are
-    clip: dict[str, dict[int, float]] = field(default_factory=dict)  # kind -> step -> calibrated CLIP recovery
-    pixel: dict[str, dict[int, float]] = field(default_factory=dict)  # kind -> step -> pixel recovery
-    outside: dict[str, dict[int, float]] = field(default_factory=dict)  # kind -> step -> RMS change outside the region
-    images: dict[str, Any] = field(default_factory=dict)  # donor, recipient and chosen patched images, when asked for
+def sentences_for(kind: str, thing: str) -> dict[str, str]:
+    """The reader's choices: ten colours of this thing, or sixteen things, and a way out for a picture of nothing."""
+    choices = {c: f"a picture of {with_article(f'{c} {thing}')}" for c in COLOURS} if kind == "colour" else {x: f"a picture of {with_article(x)}" for x in THINGS}
+    return {**choices, "nothing": NOTHING}
 
 
-def run_sd_case(learner, pipe, clip, case: Case, plan: dict[str, tuple[int, ...]], fraction: float = 0.5, guidance: float = SD_GUIDANCE, keep: dict[tuple[str, int], str] | None = None) -> CaseResult:
-    """Run one case with the learner's functions. `plan` maps a kind ("latent", "random", "wrong_region", "down",
-    "mid", "up") to the steps to patch. `keep` maps (kind, step) to a name under which that patched image is kept."""
-    device = pipe.device
-    clip_model, processor = clip
-    unet, scheduler = pipe.unet, pipe.scheduler
-    start = initial_latents(pipe, case.seed, device)
-    block_names = tuple(k for k in plan if k in BLOCKS)
-    with BlockRecorder(unet, block_names) as recorded:
-        donor = learner.run_sd15_latent_trajectory(unet, scheduler, encode_prompt(pipe, case.donor_prompt, device), start, num_inference_steps=SD_STEPS, guidance_scale=guidance)
-    recipient_embeds = encode_prompt(pipe, case.recipient_prompt, device)
-    recipient = learner.run_sd15_latent_trajectory(unet, scheduler, recipient_embeds, start, num_inference_steps=SD_STEPS, guidance_scale=guidance)
-    mask = learner.make_center_mask(64, 64, fraction=fraction, device=device)
-    shifted = mask.roll((32, 32), (0, 1))
-    region = learner.make_center_mask(512, 512, fraction=fraction)
-    jobs = []  # (kind, step, patch)
-    for kind, steps in plan.items():
-        for step in steps:
-            if kind == "latent":
-                patch = SD15Patch(step, "latent", donor.latents[step], mask)
-            elif kind == "random":
-                patch = SD15Patch(step, "random", donor.latents[step], mask, seed=1000 + case.seed)
-            elif kind == "wrong_region":
-                patch = SD15Patch(step, "latent", donor.latents[step], shifted)
-            else:
-                patch = SD15Patch(step, "block", recorded.outputs[kind], mask, block=BLOCKS[kind](unet))
-            jobs.append((kind, step, patch))
-    images = [decode_latents(pipe, donor.latents[-1]), decode_latents(pipe, recipient.latents[-1])]
-    for kind, step, patch in jobs:
-        run = learner.run_sd15_latent_trajectory(
-            unet, scheduler, recipient_embeds, recipient.latents[step], num_inference_steps=SD_STEPS, guidance_scale=guidance, patch=patch, first_step=step
-        )
-        images.append(decode_latents(pipe, run.latents[-1]))
-    margins = learner.clip_donor_margins(clip_model, processor, images, case.donor_text, case.recipient_text, device)
-    donor_margin, recipient_margin = float(margins[0]), float(margins[1])
-    result = CaseResult(case, donor_margin - recipient_margin)
-    tensors = [image_tensor(image) for image in images]
-    for (kind, step, _), margin, image, tensor in zip(jobs, margins[2:], images[2:], tensors[2:]):
-        result.clip.setdefault(kind, {})[step] = float(learner.calibrated_recovery(recipient_margin, donor_margin, float(margin)))
-        pixel, outside = pixel_recovery(tensors[0], tensors[1], tensor, region)
-        result.pixel.setdefault(kind, {})[step], result.outside.setdefault(kind, {})[step] = pixel, outside
-        if keep and (kind, step) in keep:
-            result.images[keep[kind, step]] = image
-    result.images.update(donor=images[0], recipient=images[1])
-    return result
-
-
-def curve(results: list[CaseResult], kind: str, steps: tuple[int, ...], metric: str = "clip") -> np.ndarray:
-    """Recovery of `kind` at each step, one row per case: [cases, steps]."""
-    return np.array([[getattr(r, metric)[kind][s] for s in steps] for r in results])
-
-
-def run_wrong_time(learner, pipe, clip, case: Case, apply_step: int, donor_steps: tuple[int, ...], fraction: float = 0.5) -> tuple[float, dict[int, float]]:
-    """Patch at `apply_step` with the donor's latent from each of `donor_steps`. Returns the margin gap and CLIP recovery by donor step."""
-    device = pipe.device
-    unet, scheduler = pipe.unet, pipe.scheduler
-    start = initial_latents(pipe, case.seed, device)
-    donor = learner.run_sd15_latent_trajectory(unet, scheduler, encode_prompt(pipe, case.donor_prompt, device), start, num_inference_steps=SD_STEPS)
-    embeds = encode_prompt(pipe, case.recipient_prompt, device)
-    recipient = learner.run_sd15_latent_trajectory(unet, scheduler, embeds, start, num_inference_steps=SD_STEPS)
-    mask = learner.make_center_mask(64, 64, fraction=fraction, device=device)
-    images = [decode_latents(pipe, donor.latents[-1]), decode_latents(pipe, recipient.latents[-1])]
-    for j in donor_steps:
-        run = learner.run_sd15_latent_trajectory(unet, scheduler, embeds, recipient.latents[apply_step], num_inference_steps=SD_STEPS, patch=SD15Patch(apply_step, "latent", donor.latents[j], mask), first_step=apply_step)
-        images.append(decode_latents(pipe, run.latents[-1]))
-    margins = learner.clip_donor_margins(clip[0], clip[1], images, case.donor_text, case.recipient_text, device)
-    return float(margins[0] - margins[1]), {j: float(learner.calibrated_recovery(float(margins[1]), float(margins[0]), float(m))) for j, m in zip(donor_steps, margins[2:])}
+def make_swaps() -> list[Swap]:
+    """Eight scenes, a colour swap and a thing swap in each, both ways round: 32 swaps."""
+    swaps = []
+    for i, (colour, colour2, thing, thing2, place, seed) in enumerate(SCENES):
+        for old, new in ((colour, colour2), (colour2, colour)):
+            prompts = [make_prompt(c, thing, place) for c in (old, new, FILLERS["colour"])]
+            swaps.append(Swap("colour", i, seed, old, new, *prompts, sentences_for("colour", thing)))
+        for old, new in ((thing, thing2), (thing2, thing)):
+            prompts = [make_prompt(colour, x, place) for x in (old, new, FILLERS["thing"])]
+            swaps.append(Swap("thing", i, seed, old, new, *prompts, sentences_for("thing", thing)))
+    return swaps
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # Plots
 # ---------------------------------------------------------------------------------------------------------------
+
+
+def show_grid(rows: list[list], row_titles: list[str] | None = None, column_titles: list[str] | None = None, title: str = "", size: float = 1.35, captions: list[list[str]] | None = None):
+    """A grid of pictures. An entry that is None leaves its place empty."""
+    n_columns = max(len(row) for row in rows)
+    fig, axes = plt.subplots(len(rows), n_columns, figsize=(size * n_columns + 0.9, (size + (0.2 if captions else 0)) * len(rows) + 0.5), squeeze=False)
+    for i, row in enumerate(rows):
+        for j in range(n_columns):
+            ax = axes[i][j]
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            if j < len(row) and row[j] is not None:
+                ax.imshow(row[j].resize((256, 256)) if hasattr(row[j], "resize") else row[j])
+            if i == 0 and column_titles:
+                ax.set_title(column_titles[j], fontsize=8)
+            if captions and captions[i][j]:
+                ax.set_xlabel(captions[i][j], fontsize=7, labelpad=2)
+        if row_titles:
+            axes[i][0].set_ylabel(row_titles[i], fontsize=8)
+    if title:
+        fig.suptitle(title, fontsize=10)
+    fig.tight_layout(pad=0.3)
+    plt.show()
+
+
+def scene_band(values: np.ndarray, scenes: np.ndarray, n_resamples: int = 2000, seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Mean over swaps [swaps, ...] with a 95% bootstrap interval that resamples whole scenes (both swaps of a scene stay together)."""
+    values, scenes = np.asarray(values, dtype=float), np.asarray(scenes)
+    groups = np.stack([values[scenes == s].mean(0) for s in np.unique(scenes)])
+    return bootstrap_band(groups, n_resamples, seed)
+
+
+START_STYLES = {
+    "old": ("the old word's latent", "tab:red", "o", "-"),
+    "filler": ("a filler word's latent", "tab:gray", "s", "--"),
+    "static": ("wiped to static", "tab:blue", "^", "-."),
+}
+
+
+def plot_starts(shares: dict[str, dict[str, np.ndarray]], scenes: dict[str, np.ndarray], steps: tuple[int, ...]):
+    """One panel per kind of word: the share of pictures that show the NEW word, by the step at which it takes over, for the three starts.
+    `shares[kind][start]` is an array [swaps, steps] of zeros and ones."""
+    fig, axes = plt.subplots(1, len(shares), figsize=(5.6 * len(shares), 3.7), sharey=True, constrained_layout=True)
+    for ax, (kind, arms) in zip(np.atleast_1d(axes), shares.items()):
+        for start, values in arms.items():
+            label, colour, marker, line = START_STYLES[start]
+            mean, low, high = scene_band(values, scenes[kind])
+            ax.plot(steps, mean, line, color=colour, marker=marker, label=f"start: {label}")
+            ax.fill_between(steps, low, high, color=colour, alpha=0.13)
+        ax.set_title(f"we swap the {kind}")
+        ax.set_xlabel(f"step at which the new word takes over (of {SD_STEPS})")
+        ax.set_ylim(-0.04, 1.04)
+        ax.set_xticks(steps)
+    np.atleast_1d(axes)[0].set_ylabel("share of pictures that show the new word")
+    np.atleast_1d(axes)[0].legend(fontsize=8)
+    plt.show()
 
 
 def to_image(x: Tensor) -> np.ndarray:
@@ -539,74 +496,4 @@ def plot_toy_sweep(result: dict, layer_names: tuple[str, ...], title: str):
     b.set_xlim(-0.2, 1.1)
     b.set_xlabel(f"recovery at {result['best'][0]}, call {result['best'][1]} (95% bootstrap over pairs)")
     b.set_title("target and controls")
-    plt.show()
-
-
-def plot_signature(planted: dict, unplanted: dict, sd: list[CaseResult], steps: tuple[int, ...], control_steps: tuple[int, ...]):
-    """Recovery against denoising step: the planted toy, the unplanted model and Stable Diffusion, controls on the same axes."""
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4), constrained_layout=True)
-    for ax, result, names, title in ((axes[0], planted, PlantedDenoiser.layer_names, "planted toy"), (axes[1], unplanted, UnplantedDenoiser.layer_names, "unplanted model")):
-        x = np.arange(1, N_STEPS + 1)
-        for i, name in enumerate(names):
-            mean, low, high = bootstrap_band(result["recovery"][i].numpy().T)
-            ax.plot(x, mean, marker="o", label=name)
-            ax.fill_between(x, low, high, alpha=0.2)
-        layer, step = result["best"]
-        for k, (name, values) in enumerate(result["controls"].items()):
-            if name in ("unpatched", "pixel_copy"):
-                continue
-            mean, low, high = bootstrap_band(values.numpy()[:, None])
-            marker = {"wrong_region": "s", "wrong_time": "^", "shuffled_donor": "D"}.get(name, "o")
-            colour = {"wrong_region": "k", "wrong_time": "dimgray", "shuffled_donor": "tab:brown"}.get(name, "k")
-            ax.errorbar([step + 0.12 * (k - 1.5)], mean, yerr=[mean - low, high - mean], fmt=marker, color=colour, capsize=3, label=f"control: {name}".replace("_", " "))
-        ax.set_xlabel("denoising call (1 = last, 8 = first)")
-        ax.set_ylabel("recovery")
-        ax.set_title(f"{title} (best: {layer}, call {step})")
-        ax.legend(fontsize=7)
-    ax = axes[2]
-    for kind, colour in (("colour", "tab:red"), ("shape", "tab:blue")):
-        group = [r for r in sd if r.case.kind == kind]
-        for source, style in (("latent", "-"), ("mid", "--")):
-            mean, low, high = bootstrap_band(curve(group, source, steps))
-            ax.plot(steps, mean, style, color=colour, marker="o", ms=3, label=f"{kind} swap, {'latent' if source == 'latent' else 'mid block, held'}")
-            ax.fill_between(steps, low, high, color=colour, alpha=0.15)
-    for source, colour in (("random", "gray"), ("wrong_region", "k")):
-        mean, low, high = bootstrap_band(curve(sd, source, control_steps))
-        ax.errorbar(control_steps, mean, yerr=[mean - low, high - mean], color=colour, ls=":", marker="s", ms=3, capsize=2, label=f"control: {source.replace('_', ' ')} (all pairs)")
-    ax.axhline(0, color="k", lw=0.5)
-    ax.set_xlabel("denoising step index (0 = first, 19 = last)")
-    ax.set_ylabel("CLIP recovery")
-    ax.set_title("Stable Diffusion 1.5 (ten prompt pairs, two seeds)")
-    ax.legend(fontsize=7)
-    plt.show()
-    return fig
-
-
-def plot_similarity(similarity: dict[str, np.ndarray]):
-    fig, ax = plt.subplots(figsize=(5.5, 3.6), constrained_layout=True)
-    for name, values in similarity.items():
-        ax.plot(range(1, len(values) + 1), values, marker="o", label=name)
-    ax.set_xlabel("gap between steps")
-    ax.set_ylabel("mean cosine similarity of the masked latent")
-    ax.set_title("how fast the latent changes")
-    ax.legend()
-    plt.show()
-
-
-def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
-    """One panel per quiz question: bars for single numbers, curves (by step) for lists of 19 numbers."""
-    fig, axes = plt.subplots(1, 5, figsize=(17, 3.4), constrained_layout=True)
-    titles = ("Q1 toy recovery at concept", "Q2 latent recovery by step", "Q3 recovery at step 3", "Q4 recovery by step", "Q5 latent recovery by step")
-    for ax, data, title in zip(axes, (q1, q2, q3, q4, q5), titles):
-        if all(np.ndim(v) == 0 or len(v) == 1 for v in data.values()):
-            ax.bar(list(data), [float(np.ravel(v)[0]) for v in data.values()])
-            ax.tick_params(axis="x", labelrotation=20)
-            ax.axhline(0, color="k", lw=0.5)
-        else:
-            for name, values in data.items():
-                ax.plot(range(1, len(values) + 1), values, marker="o", ms=3, label=name)
-            ax.set_xlabel("step index")
-            ax.legend(fontsize=7)
-        ax.set_title(title)
-        ax.set_ylabel("recovery")
     plt.show()
