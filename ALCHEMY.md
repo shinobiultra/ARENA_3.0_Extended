@@ -57,13 +57,17 @@ published dropdown answers, use `--write --verify --unit u01` in place of `--che
 
 The [exercises](mastery_hub/units/u02_optimization/exercises.ipynb) and
 [worked notebook](mastery_hub/units/u02_optimization/solutions.ipynb) use a two-dimensional
-quadratic. Try predicting when the trajectory will oscillate. This exercise covers one part
-of the topic. Continue to the unit 2 training experiment above to test what carries over.
+quadratic on CPU. Save a copy in `mastery_hub/units/u02_optimization/` inside the checkout.
+Implement the updates and make six predictions before scoring the quiz. Then try the
+unit 2 training experiment above to see what carries over.
 
 The optimizer lab goes with unit 2. It is an optional app for exploring how learning rate,
 momentum, curvature and gradient noise move gradient descent on a quadratic loss: change the
-settings, play the run step by step, and compare the plots. Start it from the repository root:
+settings, play the run step by step, and compare the plots. The lab uses the current
+session and leaves any existing progress files alone. Start it from the repository root
+with the study environment described in the [installation guide](docs/mastery/install_study.md)
+or use the full environment with this command.
 
 ```bash
-uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506
+uv run --no-sync --offline streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false
 ```
