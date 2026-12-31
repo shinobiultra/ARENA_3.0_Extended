@@ -20,11 +20,19 @@ if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 
 import part6_sudoku_transformers.tests as tests
+import part6_sudoku_transformers.utils as utils
 
 MAIN = __name__ == "__main__"
-device = t.device("cpu")
 if MAIN:
     t.set_num_threads(min(2, t.get_num_threads()))
+
+# %%
+
+opening = np.array([4, 1, 2, 0,
+                    0, 2, 4, 0,
+                    0, 0, 0, 2,
+                    0, 0, 0, 0])
+A, B, C = 4, 8, 10
 
 # %%
 
@@ -47,23 +55,10 @@ if MAIN:
 
 # %%
 
-def clue_tokens(boards):
-    boards = t.as_tensor(boards, dtype=t.long)
-    flat = boards.reshape(*boards.shape[:-2], 16) if boards.shape[-2:] == (4, 4) else boards
-    return F.one_hot(flat, num_classes=5)[..., 1:].float()
-
-
-if MAIN:
-    tests.test_clue_tokens(clue_tokens)
-
-# %%
-
 def legal_candidates(boards):
-    flat = np.asarray(boards).reshape(-1, 16)
-    present = flat[..., None] == np.arange(1, 5)
-    forbidden = np.einsum("ij,bjd->bid", sudoku_peers(), present)
-    candidates = ~forbidden & (flat == 0)[..., None]
-    return candidates[0] if np.asarray(boards).ndim == 1 or np.shape(boards) == (4, 4) else candidates
+    shows = boards[..., None] == np.arange(1, 5)  # board × cell × digit
+    ruled_out = np.einsum("ij,njd->nid", sudoku_peers(), shows)
+    return ~ruled_out & (boards == 0)[..., None]
 
 
 if MAIN:
@@ -71,46 +66,34 @@ if MAIN:
 
 # %%
 
-def valid_partial(board):
-    board = np.asarray(board)
-    if board.shape != (4, 4) or np.any((board < 0) | (board > 4) | (board != np.floor(board))):
-        return False
-    units = [*board, *board.T, *(board[r:r+2, c:c+2].ravel() for r in (0, 2) for c in (0, 2))]
-    return all(len(unit[unit != 0]) == len(set(unit[unit != 0])) for unit in units)
-
-
 if MAIN:
-    tests.test_valid_partial(valid_partial)
+    for name, cell in (("A", A), ("B", B), ("C", C)):
+        digits = np.flatnonzero(legal_candidates(opening[None])[0, cell]) + 1
+        print(f"{name}: the printed digits allow {digits.tolist()}")
 
 # %%
 
-def apply_move(board, move):
-    cell, digit = move
-    out = np.array(board, copy=True, order="C")
-    if cell not in range(16) or out.flat[cell] or digit not in range(1, 5):
-        raise ValueError("A move fills a blank with one digit from 1 to 4.")
-    out.flat[cell] = digit
-    return out
-
-# %%
-
-def solve_exact(board):
-    if not valid_partial(board):
-        return None
-    blanks = np.flatnonzero(np.asarray(board).ravel() == 0)
-    if not len(blanks):
-        return np.array(board, copy=True)
-    candidates = legal_candidates(board)
-    cell = int(blanks[candidates[blanks].sum(axis=-1).argmin()])
-    for digit in np.flatnonzero(candidates[cell]) + 1:
-        result = solve_exact(apply_move(board, (cell, digit)))
-        if result is not None:
-            return result
-    return None
+def solve_in_waves(boards):
+    filled, wave = np.array(boards), np.zeros_like(boards)
+    for number in range(1, 17):
+        candidates = legal_candidates(filled)
+        falls = candidates.sum(-1) == 1
+        if not falls.any():
+            break
+        filled[falls] = candidates[falls].argmax(-1) + 1
+        wave[falls] = number
+    return filled, wave
 
 
 if MAIN:
-    tests.test_solve_exact(solve_exact)
+    tests.test_solve_in_waves(solve_in_waves)
+
+# %%
+
+if MAIN:
+    filled, wave = solve_in_waves(opening[None])
+    print("Filled board:\n", filled.reshape(4, 4))
+    print("Wave of each cell (0 = printed):\n", wave.reshape(4, 4))
 
 # %%
 
@@ -136,19 +119,17 @@ def split_grids(grids, seed=146):
     shuffled = grids[np.random.default_rng(seed).permutation(len(grids))]
     return shuffled[:192], shuffled[192:240], shuffled[240:]
 
-# %%
 
-def sample_puzzles(source, all_grids, *, clues=8, per_grid=16, seed=147):
-    if not 6 <= clues <= 16 or per_grid < 1:
-        raise ValueError("Use 6–16 clues and a positive number of puzzles per source grid.")
+def sample_puzzles(source, all_grids, *, clues=6, per_grid=16, seed=147):
+    """Hide digits at random and keep puzzles with exactly one solution. Returns boards and answers, (n, 16) each."""
     rng = np.random.default_rng(seed)
+    # Pack a grid into one integer, three bits per cell. Then one AND compares all shown cells at once.
     bits = 1 << (3 * np.arange(16, dtype=np.int64))
     complete_codes = all_grids @ bits
     puzzles, answers = [], []
     for answer in source:
         accepted = {}
-        for _ in range(30):
-            # Random ranks give a uniformly sampled subset of exactly 'clues' cells per row.
+        for _ in range(60):
             shown = np.argpartition(rng.random((max(64, per_grid * 2), 16)), clues - 1, axis=-1)[:, :clues]
             clue_bits = (7 * bits)[shown].sum(axis=-1)
             clue_codes = (bits * answer)[shown].sum(axis=-1)
@@ -157,7 +138,7 @@ def sample_puzzles(source, all_grids, *, clues=8, per_grid=16, seed=147):
             if len(accepted) >= per_grid:
                 break
         if len(accepted) < per_grid:
-            raise ValueError("Too many distinct unique-solution puzzles requested per grid.")
+            raise ValueError("Too many distinct puzzles requested per grid.")
         for cells in list(accepted.values())[:per_grid]:
             board = np.zeros(16, dtype=np.int64)
             board[cells] = answer[cells]
@@ -169,91 +150,56 @@ def sample_puzzles(source, all_grids, *, clues=8, per_grid=16, seed=147):
 
 if MAIN:
     all_grids = solution_grids()
-    train_grids, dev_grids, test_grids = split_grids(all_grids, seed=146)
+    train_grids, val_grids, test_grids = split_grids(all_grids)
     train_boards, train_answers = sample_puzzles(train_grids, all_grids, per_grid=128, seed=147)
-    dev_boards, dev_answers = sample_puzzles(dev_grids, all_grids, per_grid=16, seed=148)
-    test_boards, test_answers = sample_puzzles(test_grids, all_grids, per_grid=16, seed=149)
-    puzzle = test_boards[0].reshape(4, 4)
-    print("Train / validation / test grids:", *(len(split) for split in (train_grids, dev_grids, test_grids)))
-    print("Train / validation / test puzzles:", *(len(split) for split in (train_boards, dev_boards, test_boards)))
-    print("Puzzle:\n", puzzle)
-    print("Local candidate counts:\n", legal_candidates(puzzle).sum(-1).reshape(4, 4))
-    print("Exact completion:\n", solve_exact(puzzle))
-    ambiguous = puzzle.ravel().copy()
-    ambiguous[ambiguous != 0] = 0
-    print("Completions with clues removed:", (all_grids[:, ambiguous != 0] == ambiguous[ambiguous != 0]).all(-1).sum())
+    val_boards, val_answers = sample_puzzles(val_grids, all_grids, per_grid=128, seed=148)
+    test_boards, test_answers = sample_puzzles(test_grids, all_grids, per_grid=256, seed=149)
+    test_filled, test_wave = solve_in_waves(test_boards)
+    print("Training, validation and test boards:", len(train_boards), len(val_boards), len(test_boards))
+    print("The opening board's solution is a test grid:", bool((test_grids == solve_in_waves(opening[None])[0]).all(-1).any()))
+    print(f"Test boards the wave solver completes correctly: {(test_filled == test_answers).all(-1).sum()}")
+    print("Blanks per wave:", {number: int((test_wave == number).sum()) for number in range(1, test_wave.max() + 1)})
 
 # %%
 
-def peer_attention(tokens, peers):
-    mask = t.as_tensor(peers, dtype=t.bool, device=tokens.device)
-    weights = t.zeros_like(mask, dtype=tokens.dtype).masked_fill(~mask, -t.inf).softmax(-1)
-    return (weights @ tokens) * mask.sum(-1, keepdim=True), weights
+def second_reason(boards, answers):
+    """True for blanks whose answer fits in no other blank of the same row, column or box."""
+    candidates = legal_candidates(boards)
+    index = np.arange(len(boards))[:, None]
+    fits = candidates.transpose(0, 2, 1)[index, answers - 1]  # board × cell × other cell: could it take my digit?
+    unit = peer_relations() | np.eye(16, dtype=bool)
+    places = np.einsum("rco,nco->rnc", unit.astype(int), fits.astype(int))
+    return (places == 1).any(axis=0) & (boards == 0)
+
+# %%
+
+def find_dominoes(boards, answers, *, suppliers=1, second=False):
+    candidates, peers = legal_candidates(boards), sudoku_peers()
+    _, wave = solve_in_waves(boards)
+    waiting = (wave == 2) & (candidates.sum(-1) == 2) & (second_reason(boards, answers) == second)
+    rows = []
+    for board, b in np.argwhere(waiting):
+        right = answers[board, b]
+        first, last = np.flatnonzero(candidates[board, b]) + 1
+        taken = first + last - right
+        says_taken = np.flatnonzero(peers[b] & (wave[board] == 1) & (answers[board] == taken))
+        if len(says_taken) == suppliers:
+            rows.append((board, says_taken[0], b, right, taken))
+    return np.array(rows, dtype=int).reshape(-1, 5)
 
 
 if MAIN:
-    tests.test_peer_attention(peer_attention)
+    tests.test_find_dominoes(find_dominoes)
 
 # %%
-
-def candidate_bce(logits, targets, blanks):
-    loss = F.binary_cross_entropy_with_logits(logits, targets.to(logits.dtype), reduction="none")
-    return (loss * blanks[..., None]).sum() / (blanks.sum().clamp(min=1) * logits.shape[-1])
-
-# %%
-
-def train_candidate_head(counts, targets, blanks, steps=120):
-    head = nn.Linear(4, 4, device=counts.device)
-    with t.no_grad():
-        head.weight.zero_()
-        head.bias.zero_()
-    optimizer = t.optim.Adam(head.parameters(), lr=0.08)
-    losses = []
-    for _ in range(steps):
-        optimizer.zero_grad(set_to_none=True)
-        loss = candidate_bce(head(counts), targets, blanks)
-        loss.backward()
-        optimizer.step()
-        losses.append(loss.detach())
-    return head, t.stack(losses).cpu().numpy()
-
 
 if MAIN:
-    tests.test_train_candidate_head(train_candidate_head)
-
-# %%
-
-def naked_single_move(candidates, board):
-    singles = np.flatnonzero((np.asarray(board).ravel() == 0) & (candidates.sum(axis=-1) == 1))
-    if not len(singles):
-        return None
-    cell = int(singles[0])
-    return cell, int(candidates[cell].argmax() + 1)
-
-
-if MAIN:
-    tests.test_naked_single_move(naked_single_move)
-
-# %%
-
-@t.no_grad()
-def solve_by_head(boards, head, *, peer_mask=None):
-    board = t.as_tensor(boards, device=head.weight.device).reshape(-1, 16).clone()
-    peers = sudoku_peers() if peer_mask is None else peer_mask
-    for _ in range(16):
-        counts, _ = peer_attention(clue_tokens(board), peers)
-        candidates = head(counts) > 0
-        singles = (board == 0) & (candidates.sum(-1) == 1)
-        if not singles.any():
-            break
-        cell = singles.long().argmax(axis=-1)
-        active = t.where(singles.any(axis=-1))[0]
-        board[active, cell[active]] = candidates[active, cell[active]].long().argmax(-1) + 1
-    return board.cpu().numpy()
-
-
-if MAIN:
-    tests.test_solve_by_head(solve_by_head)
+    dominoes = find_dominoes(test_boards, test_answers)
+    with_second = find_dominoes(test_boards, test_answers, second=True)
+    print("Pairs on the opening board (board, A, B, right, taken):")
+    print(find_dominoes(opening[None], solve_in_waves(opening[None])[0]))
+    print(f"Test pairs where A is the only reason: {len(dominoes)}")
+    print(f"Test pairs where B also has a second reason: {len(with_second)}")
 
 # %%
 
@@ -267,43 +213,33 @@ class SudokuBlock(nn.Module):
         self.norm2 = nn.LayerNorm(width)
         self.mlp = nn.Sequential(nn.Linear(width, width * 2), nn.GELU(), nn.Linear(width * 2, width))
 
-    def forward(self, state, *, cache=False):
+    def forward(self, state, visible=None):
+        """`visible` (board × cell × cell, optional) says which cells each cell may look at."""
         batch, cells, width = state.shape
         q, k, v = self.qkv(self.norm1(state)).reshape(batch, cells, 3, self.heads, -1).permute(2, 0, 3, 1, 4)
-        if cache:
-            weights = ((q @ k.transpose(-2, -1)) / q.size(-1) ** 0.5).softmax(-1)
-            attended = weights @ v
-        else:
-            weights = None
-            attended = F.scaled_dot_product_attention(q, k, v)
-        state = state + self.out(attended.transpose(1, 2).reshape(batch, cells, width))
-        return state + self.mlp(self.norm2(state)), weights
+        mask = None if visible is None else visible[:, None]
+        read = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        state = state + self.out(read.transpose(1, 2).reshape(batch, cells, width))
+        return state + self.mlp(self.norm2(state))
 
 # %%
 
 class SudokuTransformer(nn.Module):
-    def __init__(self, width=48, heads=4):
+    def __init__(self, width=48, heads=4, blocks=4):
         super().__init__()
         self.digit = nn.Embedding(5, width)
         self.position = nn.Embedding(16, width)
-        self.blocks = nn.ModuleList(SudokuBlock(width, heads) for _ in range(4))
+        self.blocks = nn.ModuleList(SudokuBlock(width, heads) for _ in range(blocks))
         self.readout = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4))
 
-    def forward(self, board, *, cache=False):
-        state = self.digit(board) + self.position.weight
-        states, attention = [state], []
+    def forward(self, boards, *, cache=False):
+        state = self.digit(boards) + self.position.weight
+        states = [state]
         for block in self.blocks:
-            state, weights = block(state, cache=cache)
-            if cache:
-                states.append(state)
-                attention.append(weights)
+            state = block(state)
+            states.append(state)
         logits = self.readout(state)
-        return (logits, states, attention) if cache else logits
-
-    def resume(self, state, layer):
-        for block in self.blocks[layer:]:
-            state, _ = block(state)
-        return self.readout(state)
+        return (logits, t.stack(states)) if cache else logits
 
 
 if MAIN:
@@ -312,9 +248,8 @@ if MAIN:
 # %%
 
 def blank_cross_entropy(logits, boards, answers):
-    cell_loss = F.cross_entropy(logits.transpose(1, 2), answers - 1, reduction="none")
-    blanks = boards == 0
-    return (cell_loss * blanks).sum() / blanks.sum().clamp(min=1)
+    blank = boards == 0
+    return F.cross_entropy(logits[blank], answers[blank] - 1)
 
 
 if MAIN:
@@ -322,432 +257,333 @@ if MAIN:
 
 # %%
 
-def train_sudoku_transformer(puzzles, answers, *, steps=800, seed=146, batch_size=128, device="cpu", progress=True):
+def train_sudoku_transformer(boards, answers, *, blocks=4, steps=800, seed=146, batch_size=128):
     rng = t.Generator().manual_seed(seed)
-    # Seed initialization without replacing the caller's PyTorch RNG stream.
     with t.random.fork_rng(devices=[]):
         t.random.default_generator.manual_seed(seed)
-        model = SudokuTransformer().to(device)
-    puzzle, target = (t.as_tensor(x, device=device) for x in (puzzles, answers))
+        model = SudokuTransformer(blocks=blocks)
+    boards, answers = t.as_tensor(boards), t.as_tensor(answers)
     optimizer = t.optim.AdamW(model.parameters(), lr=0.002)
     schedule = t.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=0.0005)
     losses = []
-    for _ in tqdm(range(steps), desc="Training Sudoku", disable=not progress):
-        batch = t.randint(len(puzzle), (batch_size,), generator=rng).to(device)
+    for _ in tqdm(range(steps), desc=f"Training {blocks} blocks, seed {seed}"):
+        batch = t.randint(len(boards), (batch_size,), generator=rng)
         optimizer.zero_grad(set_to_none=True)
-        loss = blank_cross_entropy(model(puzzle[batch]), puzzle[batch], target[batch])
+        loss = blank_cross_entropy(model(boards[batch]), boards[batch], answers[batch])
         loss.backward()
         optimizer.step()
         schedule.step()
-        losses.append(loss.detach())
-    return model.eval(), t.stack(losses).cpu().numpy()
+        losses.append(loss.item())
+    return model.eval(), losses
 
 
 @t.no_grad()
-def complete_plain(model, boards):
-    batch = t.as_tensor(boards, dtype=t.long, device=model.position.weight.device)
-    outputs = [t.where(board == 0, model(board).argmax(-1) + 1, board).cpu() for board in batch.split(256)]
-    return t.cat(outputs).numpy()
-
-
-def score_boards(predicted, boards, answers):
-    exact = (predicted == answers).all(axis=-1)
-    legal = np.asarray([valid_partial(row.reshape(4, 4)) and (row != 0).all() for row in predicted])
-    clue_ok = ((boards == 0) | (predicted == boards)).all(axis=-1)
-    return {"solve": float(exact.mean()), "legal": float((legal & clue_ok).mean()),
-            "digit": float((predicted[boards == 0] == answers[boards == 0]).mean())}
+def run_with_states(model, boards):
+    """The digit each cell would answer (n, 16), and all states (blocks + 1, n, 16, width)."""
+    parts = [model(chunk, cache=True) for chunk in t.as_tensor(boards).split(512)]
+    logits, states = t.cat([part[0] for part in parts]), t.cat([part[1] for part in parts], dim=1)
+    return logits.argmax(-1).numpy() + 1, states
 
 # %%
 
 if MAIN:
-    peer_mask = sudoku_peers()
-    probe_train = train_boards[np.random.default_rng(153).choice(len(train_boards), 512, replace=False)]
-    probe_labels = t.from_numpy(legal_candidates(probe_train))
-    probe_blanks = t.from_numpy(probe_train == 0)
-    counts, designed_attention = peer_attention(clue_tokens(probe_train), peer_mask)
-    head, head_loss = train_candidate_head(counts, probe_labels, probe_blanks)
-    model, loss = train_sudoku_transformer(train_boards, train_answers, device=device)
-    wrong_order = np.arange(15, -1, -1)
-    wrong_graph = peer_mask[wrong_order]
-    outputs = {
-        "Plain transformer": complete_plain(model, test_boards),
-        "Peer attention": solve_by_head(test_boards, head),
-        "Wrong peer graph": solve_by_head(test_boards, head, peer_mask=wrong_graph),
-    }
-    for name, predicted in outputs.items():
-        metrics = score_boards(predicted, test_boards, test_answers)
-        exact = int((predicted == test_answers).all(-1).sum())
-        print(f"{name:19s}  exact {exact:3d}/{len(test_boards)}  blank digit {metrics['digit']:.2%}")
-    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.2), layout="constrained")
-    axes[0].plot(np.arange(1, len(loss) + 1), loss, color="#4268aa", alpha=0.7)
-    axes[0].axhline(np.log(4), color="#6e7681", linestyle="--", label="Uniform digits")
-    axes[0].set(xlabel="Update", ylabel="Blank digit cross entropy", title="Learn from completed grids")
-    axes[0].legend()
-    colors = ["#4268aa", "#2c8a78", "#8c929c"]
-    axes[1].bar(list(outputs), [np.mean((o == test_answers).all(-1)) for o in outputs.values()], color=colors)
-    axes[1].set(ylabel="Share of test puzzles exactly solved", ylim=(0, 1.08), title="Unseen solution grids")
-    axes[1].tick_params(axis="x", labelsize=8, rotation=12)
+    model, losses = train_sudoku_transformer(train_boards, train_answers)
+    says, states = run_with_states(model, test_boards)
+    t.manual_seed(0)
+    untrained_says, _ = run_with_states(SudokuTransformer().eval(), test_boards)
+    
+    waves = (1, 2, 3, 4)
+    by_wave = {name: [(digits == test_answers)[test_wave == number].mean() for number in waves]
+               for name, digits in (("Transformer", says), ("Untrained transformer", untrained_says))}
+    solved = ((says == test_answers) | (test_boards != 0)).all(-1)
+    print(f"Test boards with every blank right: {solved.sum()} of {len(solved)} ({solved.mean():.1%})")
+    for name, values in by_wave.items():
+        print(f"{name:22s}", "  ".join(f"wave {number}: {value:6.1%}" for number, value in zip(waves, values)))
+    
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+    left.plot(np.arange(1, len(losses) + 1), losses, color="#4268aa")
+    left.axhline(np.log(4), color="#6e7681", linestyle="--", label="Four equally likely digits")
+    left.set(xlabel="Training step", ylabel="Cross entropy on blank cells", title="Training on finished boards")
+    left.legend()
+    for shift, (name, color) in zip((-0.2, 0.2), (("Transformer", "#4268aa"), ("Untrained transformer", "#b8bec6"))):
+        right.bar(np.array(waves) + shift, 100 * np.array(by_wave[name]), 0.4, color=color, label=name)
+    right.axhline(100, color="#2c8a78", linestyle="--", label="Wave solver")
+    right.set(xticks=waves, yticks=range(0, 101, 20), xlabel="Wave in which the rule fills the blank",
+              ylabel="Blanks answered correctly (%)", ylim=(0, 128), title="Unseen boards")
+    right.legend(fontsize=8, loc="upper center", ncols=3)
     plt.show()
 
 # %%
 
-@t.no_grad()
-def cache_puzzles(model, boards):
-    batch = t.as_tensor(boards, device=model.position.weight.device)
-    logits_parts, state_parts, attention_parts = [], [], []
-    for puzzle in batch.split(128):
-        logits, states, attention = model(puzzle, cache=True)
-        logits_parts.append(logits.cpu())
-        state_parts.append(t.stack(states).cpu())
-        attention_parts.append(t.stack(attention).sum(dim=1).cpu())
-    return t.cat(logits_parts), t.cat(state_parts, dim=1), t.stack(attention_parts).sum(0) / len(batch)
+def find_chains(boards, answers):
+    """One row (board, A, B, C, right, taken) per chain. B is `right` and C is `taken`; each could also be the other."""
+    candidates, peers = legal_candidates(boards), sudoku_peers()
+    _, wave = solve_in_waves(boards)
+    after_wave_1 = np.where(wave == 1, answers, boards)
+    middle = {(board, b): (a, right, taken) for board, a, b, right, taken in find_dominoes(boards, answers)}
+    waiting = (wave == 3) & (candidates.sum(-1) == 2)
+    waiting &= ~second_reason(boards, answers) & ~second_reason(after_wave_1, answers)
+    rows = []
+    for board, c in np.argwhere(waiting):
+        other = (np.flatnonzero(candidates[board, c]) + 1).sum() - answers[board, c]
+        says_other = np.flatnonzero(peers[c] & np.isin(wave[board], (1, 2)) & (answers[board] == other))
+        if len(says_other) == 1 and (board, says_other[0]) in middle:
+            a, right, taken = middle[board, says_other[0]]
+            if not peers[a, c] and taken == answers[board, c]:
+                rows.append((board, a, says_other[0], c, right, taken))
+    return np.array(rows, dtype=int).reshape(-1, 6)
 
 # %%
 
-def peer_attention_mass(weights, peer_mask):
-    mask = t.as_tensor(peer_mask, dtype=weights.dtype, device=weights.device)
-    return (weights * mask).sum(dim=-1).mean(dim=-1)
+@t.no_grad()
+def early_answers(model, states):
+    return model.readout(states).argmax(-1).numpy() + 1
 
 
 if MAIN:
-    tests.test_peer_attention_mass(peer_attention_mass)
+    tests.test_early_answers(early_answers)
 
 # %%
 
-def random_order_mass(weights, peer_mask, *, draws=32, seed=150):
+def trained_reader(fit_states, fit_boards, fit_answers, states):
+    """Fit one linear reader per state on the blanks of the fit boards. Return its digits for `states`."""
+    blank = t.as_tensor(fit_boards == 0)
+    target = F.one_hot(t.as_tensor(fit_answers)[blank] - 1, 4).float()
+    digits = []
+    for fit, state in zip(fit_states, states):
+        x = F.pad(fit[blank], (0, 1), value=1.0)
+        weight = t.linalg.solve(x.T @ x + 0.01 * t.eye(x.shape[1]), x.T @ target)
+        digits.append((F.pad(state, (0, 1), value=1.0) @ weight).argmax(-1) + 1)
+    return t.stack(digits).numpy()
+
+# %%
+
+if MAIN:
+    chains = find_chains(test_boards, test_answers)
+    val_says, val_states = run_with_states(model, val_boards)
+    lens = early_answers(model, states)
+    reader = trained_reader(val_states, val_boards, val_answers, states)
+    groups = {
+        "A (wave 1)": (dominoes[:, 0], dominoes[:, 1], "#c0563b"),
+        "B (wave 2, needs A)": (dominoes[:, 0], dominoes[:, 2], "#4268aa"),
+        "C (wave 3, needs B)": (chains[:, 0], chains[:, 3], "#2c8a78"),
+    }
+    fig, ax = plt.subplots(figsize=(7.6, 4.1), layout="constrained")
+    print("Right after block           0      1      2      3      4")
+    for name, (board, cell, color) in groups.items():
+        for digits, style, label in ((lens, "o-", name), (reader, "s:", None)):
+            right_share = (digits[:, board, cell] == test_answers[board, cell]).mean(-1)
+            ax.plot(range(5), 100 * right_share, style, color=color, label=label, alpha=1 if label else 0.6)
+            print(f"{name if label else '   trained reader':22s}", " ".join(f"{share:6.1%}" for share in right_share), f"  n = {len(board)}")
+    ax.plot([], [], "s:", color="#6e7681", label="Same blanks, trained reader")
+    ax.axhline(50, color="#6e7681", linestyle="--", linewidth=1, label="Coin between two candidates")
+    ax.set(xticks=range(5), xlabel="Blocks passed", ylabel="Blanks that would be right (%)", ylim=(0, 104),
+           title="When would each blank answer correctly?")
+    ax.legend(fontsize=8, loc="lower right")
+    plt.show()
+    taken_early = lens[2, chains[:, 0], chains[:, 3]] == chains[:, 4]
+    print(f"After block 2, C's cell would answer with the digit that B will take: {taken_early.mean():.0%}")
+
+# %%
+
+@t.no_grad()
+def run_held(model, boards, holds, *, after=None):
+    boards = t.as_tensor(boards)
+    state = model.digit(boards) + model.position.weight
+    rows = t.arange(len(boards))
+    for number, block in enumerate(model.blocks, start=1):
+        state = block(state)
+        if after is None or number in after:
+            for cells, states in holds:
+                state[rows, t.as_tensor(cells)] = states[number]
+    return model.readout(state)
+
+
+if MAIN:
+    tests.test_run_held(run_held, SudokuTransformer)
+
+# %%
+
+def four_changes(dominoes, wave, answers, seed=0):
     rng = np.random.default_rng(seed)
-    scores = []
-    for _ in range(draws):
-        order = rng.permutation(16)
-        scores.append(peer_attention_mass(weights, peer_mask[np.ix_(order, order)]))
-    return t.stack(scores).mean(0)
-
-# %%
-
-def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, lr=0.025, steps=180):
-    # Fit one independent affine four-bit probe per layer. Batch the fits in a single einsum.
-    x = acts[:, blanks]
-    y = targets[blanks].float()
-    if shuffle:
-        order = t.randperm(len(y), generator=t.Generator().manual_seed(seed))
-        y = y[order]
-    weight = t.zeros(acts.size(0), acts.size(-1), 4, requires_grad=True)
-    bias = t.zeros(acts.size(0), 4, requires_grad=True)
-    optimizer = t.optim.Adam([weight, bias], lr=lr)
-    for _ in range(steps):
-        optimizer.zero_grad(set_to_none=True)
-        logits = t.einsum("lnd,ldk->lnk", x, weight) + bias[:, None]
-        F.binary_cross_entropy_with_logits(logits, y.expand_as(logits)).backward()
-        optimizer.step()
-    return weight.detach(), bias.detach()
+    board, a, b, right, taken = dominoes.T
+    third = np.array([rng.choice([d for d in range(1, 5) if d not in pair]) for pair in zip(right, taken)], dtype=int)
+    allowed = (wave[board] == 1) & ~sudoku_peers()[b] & (answers[board] != right[:, None])
+    stranger = np.array([rng.choice(np.flatnonzero(row)) if row.any() else -1 for row in allowed], dtype=int)
+    return {"same": (a, taken), "right": (a, right), "third": (a, third), "stranger": (stranger, right)}
 
 
 if MAIN:
-    tests.test_candidate_probe(candidate_probe)
+    tests.test_four_changes(four_changes)
 
 # %%
 
-def probe_logits(acts, probe):
-    weight, bias = probe
-    return t.einsum("lbnd,ldk->lbnk", acts, weight) + bias[:, None, None]
+def donor_states(donors, cells, digits, seed=0):
+    """States (blocks + 1, n, width) of blanks at `cells` that the network worked out to be `digits` on other boards."""
+    boards, answers, says, states = donors
+    rng = np.random.default_rng(seed)
+    usable = (solve_in_waves(boards)[1] == 1) & (says == answers)
+    chosen = [rng.choice(np.flatnonzero(usable[:, cell] & (answers[:, cell] == digit))) for cell, digit in zip(cells, digits)]
+    return states[:, chosen, cells]
 
 
-def probe_scores(acts, probe, boards):
-    target = t.from_numpy(legal_candidates(boards))
-    blanks = t.from_numpy(boards == 0)
-    prediction = (probe_logits(acts, probe) > 0)[:, blanks]
-    truth = target[blanks]
-    sensitivity = prediction[:, truth].float().mean(-1)
-    specificity = (~prediction[:, ~truth]).float().mean(-1)
-    return (sensitivity + specificity) / 2, (prediction == truth).all(-1).float().mean(-1)
+def share_with_interval(hits, boards, per_grid=256, draws=1000):
+    """Share of hits in percent, and a 95% interval from drawing finished grids again."""
+    grid = np.unique(boards // per_grid, return_inverse=True)[1]
+    hit, count = np.bincount(grid, hits), np.bincount(grid)
+    picks = np.random.default_rng(0).integers(0, len(hit), (draws, len(hit)))
+    low, high = np.quantile(hit[picks].sum(1) / count[picks].sum(1), (0.025, 0.975))
+    return 100 * hits.mean(), 100 * low, 100 * high
+
+
+def ask_b(model, dominoes, says, donors):
+    """What B answers under each change: {name: (kept rows of dominoes, B's new digits)}."""
+    board, a, b, right, taken = dominoes.T
+    known = dominoes[(says[board, a] == taken) & (says[board, b] == right)]
+    results = {}
+    for name, (cells, digits) in four_changes(known, test_wave, test_answers).items():
+        rows, cells, digits = known[cells >= 0], cells[cells >= 0], digits[cells >= 0]
+        logits = run_held(model, test_boards[rows[:, 0]], [(cells, donor_states(donors, cells, digits))])
+        results[name] = rows, logits.argmax(-1).numpy()[np.arange(len(rows)), rows[:, 2]] + 1
+    return results
 
 # %%
 
 if MAIN:
-    fit_cache = cache_puzzles(model, probe_train)
-    dev_cache = cache_puzzles(model, dev_boards)
-    test_cache = cache_puzzles(model, test_boards)
-    dev_mass = peer_attention_mass(dev_cache[2], peer_mask)
-    dev_random = random_order_mass(dev_cache[2], peer_mask)
-    best_head = np.unravel_index(int((dev_mass - dev_random).argmax()), dev_mass.shape)
-    test_mass = peer_attention_mass(test_cache[2], peer_mask)
-    test_random = random_order_mass(test_cache[2], peer_mask)
-    probe_settings = {"lr": 0.025, "steps": 180}
-    probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, **probe_settings)
-    shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True, **probe_settings)
-    dev_balanced, _ = probe_scores(dev_cache[1], probe, dev_boards)
-    edit_layer = 1 + int(dev_balanced[1:4].argmax())
-    balanced, exact = probe_scores(test_cache[1], probe, test_boards)
-    shuffled_balanced, shuffled_exact = probe_scores(test_cache[1], shuffled_probe, test_boards)
-    print(f"Head chosen on validation: block {best_head[0] + 1}, head {best_head[1] + 1}")
-    print(f"Test attention on peers: {float(test_mass[best_head]):.2%}, shuffled positions: {float(test_random[best_head]):.2%}")
-    print("Edit state chosen on validation: after block", edit_layer)
-    print(f"Probe exact candidate sets at that state: {float(exact[edit_layer]):.2%}, shuffled labels: {float(shuffled_exact[edit_layer]):.2%}")
-    fig, ax = plt.subplots(figsize=(7.1, 3.6), layout="constrained")
-    ax.plot(range(5), balanced, "o-", color="#4268aa", label="Probe, balanced bit accuracy")
-    ax.plot(range(5), shuffled_balanced, "o--", color="#6e7681", label="Shuffled labels, balanced")
-    ax.plot(range(5), exact, "s-", color="#2c8a78", label="Probe, exact candidate set")
-    ax.plot(range(5), shuffled_exact, "s--", color="#a47c51", label="Shuffled labels, exact set")
-    ax.set(xticks=range(5), xlabel="Residual state (0 = embedding)", ylabel="Accuracy on test blanks",
-           ylim=(-.025, 1.025), title="Candidate information arrives after attention")
-    ax.legend(loc="center right", fontsize=8)
+    labels = {"same": "A says its\nown digit", "right": "A says\nB's digit", "third": "A says a\nthird digit",
+              "stranger": "a stranger says\nB's digit"}
+    donors = (val_boards, val_answers, val_says, val_states)
+    changed = ask_b(model, dominoes, says, donors)
+    switched = {}
+    print("Change      pairs   B switches to `taken`     B keeps its answer")
+    for name, (rows, new) in changed.items():
+        switched[name] = share_with_interval(new == rows[:, 4], rows[:, 0])
+        share, low, high = switched[name]
+        print(f"{name:10s}  {len(rows):5d}   {share:5.1f}%  [{low:4.1f}, {high:4.1f}]        {100 * (new == rows[:, 3]).mean():5.1f}%")
+    
+    fig, ax = plt.subplots(figsize=(7.4, 3.9), layout="constrained")
+    utils.bars(ax, [labels[name] for name in switched], list(switched.values()),
+               colors=["#8c929c", "#c0563b", "#d9a441", "#8c929c"])
+    ax.set(ylabel="B's that switch to the other digit (%)", ylim=(0, 104), title="We change one cell. What does B answer?")
     plt.show()
 
 # %%
 
-def control_cells(batch, cell):
-    destinations = 4 * ((cell // 4 + 2) % 4) + (cell % 4 + 2) % 4
-    peer_or_self = sudoku_peers() | np.eye(16, dtype=bool)
-    for board in batch.unique():
-        selected = batch == board
-        targets = cell[selected].tolist()
-        if len(targets) == 1:
-            continue
-        if len(targets) != 2 or targets[0] == targets[1]:
-            raise ValueError("Use one or two distinct target cells per board.")
-        # Every pair on a 4×4 board has at least two common non-peers.
-        free = np.flatnonzero(~peer_or_self[targets].any(axis=0))
-        destinations[selected] = cell.new_tensor(free[:2])
-    return destinations
-
-# %%
-
-def patch_candidate_state(state, weight, *, batch, cell, digit, strength=4.0, control="candidate", seed=152):
-    # Single or multiple sites, with digits indexed from 1. Sites are unique per puzzle.
-    direction = weight[:, digit - 1].T
-    direction = direction / direction.norm(dim=-1, keepdim=True).square().clamp(min=1e-12)
-    delta = -t.as_tensor(strength, device=state.device)[..., None] * direction
-    if control == "random":
-        rng = t.Generator().manual_seed(seed)
-        noise = t.randn(delta.shape, generator=rng).to(delta)
-        delta = F.normalize(noise, dim=-1) * delta.norm(dim=-1, keepdim=True)
-    if control == "nonpeer":
-        cell = control_cells(batch, cell)
-    patched = state.clone()
-    patched[batch, cell] += delta
-    return patched
-
-
-if MAIN:
-    tests.test_patch_candidate_state(patch_candidate_state)
-
-# %%
-
-def candidate_agreement(clean, edited, goal, local_candidates):
-    """The predicted change and local legality at each scored cell."""
-    changed_as_predicted = (edited == goal) & (edited != clean)
-    legal = local_candidates[t.arange(len(edited)), edited - 1]
-    return changed_as_predicted, legal
-
-
-if MAIN:
-    tests.test_candidate_agreement(candidate_agreement)
-
-# %%
-
-def edit_cases(boards, clean_logits, *, count=1):
-    """Return one or two matched two-candidate targets per puzzle."""
-    if count not in (1, 2):
-        raise ValueError("Choose one or two target cells per puzzle.")
-    local = t.from_numpy(legal_candidates(boards))
-    clean = clean_logits.argmax(-1) + 1
-    chosen_is_legal = local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
-    eligible = (local.sum(-1) == 2) & chosen_is_legal
-    enough = eligible.sum(-1, keepdim=True) >= count
-    first = eligible & (eligible.cumsum(-1) <= count) & enough
-    batch, cell = t.where(first)
-    old = clean[batch, cell]
-    candidates = local[batch, cell]
-    goal = (candidates * t.arange(1, 5)).sum(-1) - old
-    return batch, cell, old, goal, candidates
-
-
-if MAIN:
-    tests.test_edit_cases(edit_cases)
-
-# %%
-
-@t.no_grad()
-def resumed_targets(model, states, *, layer, batch, cell):
-    logits = t.cat([model.resume(chunk, layer=layer).cpu() for chunk in states.split(128)])
-    return logits[batch, cell]
-
-
-@t.no_grad()
-def run_edits(model, boards, cached, probe, *, layer, count=1, dose=1.0):
-    if dose <= 0:
-        raise ValueError("The edit multiplier must be positive.")
-    clean_logits, acts, _ = cached
-    batch, cell, old, goal, local = edit_cases(boards, clean_logits, count=count)
-    if not len(batch):
-        raise ValueError("This puzzle sample has no eligible edit sites.")
-    # Run only eligible boards, keeping simultaneous edits in the same forward pass.
-    keep, remap = t.unique(batch, sorted=True, return_inverse=True)
-    weight, bias = probe[0][layer], probe[1][layer]
-    target_state = acts[layer, batch, cell]
-    selected_weight = weight[:, old - 1].T
-    readout_before = (target_state * selected_weight).sum(-1) + bias[old - 1]
-    strength = dose * (readout_before + 2.0).clamp(min=4.0)
-    ratio = strength / selected_weight.norm(dim=-1).clamp_min(1e-12)
-    ratio = ratio / target_state.norm(dim=-1).clamp_min(1e-12)
-    residual = acts[layer, keep].to(model.position.weight.device)
-
-    index = t.arange(len(old))
-    before = (target_state @ weight + bias) > 0
-    before_exact = (before == local).all(-1)
-    only_goal = local.clone()
-    only_goal[index, old - 1] = False
-    other_digits = t.arange(1, 5) != old[:, None]
-    clean = clean_logits[batch, cell]
-    clean_margin = clean[index, old - 1] - clean[index, goal - 1]
-    outcomes = {}
-    for control in ("candidate", "random", "nonpeer"):
-        patched = patch_candidate_state(
-            residual, weight.to(residual), batch=remap, cell=cell, digit=old,
-            strength=strength, control=control,
-        )
-        after = (patched[remap, cell].cpu() @ weight + bias) > 0
-        transition = before_exact & (after == only_goal).all(-1)
-        collateral = ((after != before) & other_digits).any(-1)
-        logits = resumed_targets(model, patched, layer=layer, batch=remap, cell=cell)
-        margin = logits[index, old - 1] - logits[index, goal - 1]
-        reduction = clean_margin - margin
-        edited = logits.argmax(-1) + 1
-        flipped, legal = candidate_agreement(old, edited, goal, local)
-        outcomes[control] = {
-            "flip": float(flipped.float().mean()),
-            "legal": float(legal.float().mean()),
-            "flips": int(flipped.sum()),
-            "legal_count": int(legal.sum()),
-            "n": len(edited),
-            "puzzles": len(keep),
-            "norm_ratio": float(ratio.median()),
-            "clean_margin": float(clean_margin.median()),
-            "margin_drop": float(reduction.median()),
-            "narrowed": int((reduction > 1e-5).sum()),
-            "before_exact": int(before_exact.sum()),
-            "collateral": int(collateral.sum()),
-            "transitions": int(transition.sum()),
-            "transition_flips": int((transition & flipped).sum()),
-            "removed_bit_before": int(before[index, old - 1].sum()),
-            "removed_bit_after": int(after[index, old - 1].sum()),
-        }
-    return outcomes
-
-
-def matched_donor_indices(recipients, cells, digits, donor_boards, donor_logits):
-    """Pick a donor with that blank/digit, minimizing the number of differing clues."""
-    positions, target = cells.cpu().numpy(), digits.cpu().numpy()
-    prediction = donor_logits.argmax(-1).cpu().numpy() + 1
-    eligible = (donor_boards[:, positions].T == 0) & (prediction[:, positions].T == target[:, None])
-    differences = (recipients[:, None, :] != donor_boards[None, :, :]).sum(axis=-1)
-    nearest = np.where(eligible, differences, 17).argmin(axis=-1)
-    return t.from_numpy(np.where(eligible.any(axis=-1), nearest, -1))
-
-
-@t.no_grad()
-def run_donor_controls(model, boards, cached, donor_boards, donor_cache, *, layer):
-    clean, acts, _ = cached
-    donor_logits, donor_states, _ = donor_cache
-    batch, cell, old, goal, local = edit_cases(boards, clean)
-    other = matched_donor_indices(boards[batch.numpy()], cell, goal, donor_boards, donor_logits)
-    same = matched_donor_indices(boards[batch.numpy()], cell, old, donor_boards, donor_logits)
-    both = (other >= 0) & (same >= 0)
-    selected = acts[layer, batch[both]].to(model.position.weight.device)
-    site = cell[both]
-    rows = t.arange(len(site))
-    if not len(site):
-        raise ValueError("No sites have both kinds of validation donors.")
-    original = selected[rows, site].clone()
-    outcomes = {}
-    for condition, donors in (("alternative-digit donor", other), ("same-digit donor", same)):
-        donor = donor_states[layer, donors[both], site].to(selected)
-        state = selected.clone()
-        state[rows, site] = donor
-        logits = resumed_targets(model, state, layer=layer, batch=rows, cell=site)
-        hits, legal = candidate_agreement(old[both], logits.argmax(-1) + 1, goal[both], local[both])
-        ratio = (donor - original).norm(dim=-1) / original.norm(dim=-1).clamp_min(1e-12)
-        outcomes[condition] = {
-            "n": len(site), "flips": int(hits.sum()), "legal_count": int(legal.sum()),
-            "norm_ratio": float(ratio.median()),
-        }
-    return outcomes
+def detour_wave(boards, dominoes):
+    """Wave in which B would fall if A were never filled. 0 if it never falls."""
+    filled = boards[dominoes[:, 0]].copy()
+    index, found = np.arange(len(filled)), np.zeros(len(filled), dtype=int)
+    for number in range(1, 17):
+        candidates = legal_candidates(filled)
+        falls = candidates.sum(-1) == 1
+        falls[index, dominoes[:, 1]] = False
+        filled[falls] = candidates[falls].argmax(-1) + 1
+        found[(found == 0) & (filled[index, dominoes[:, 2]] != 0)] = number
+    return found
 
 # %%
 
 if MAIN:
-    doses = (1, 2, 4, 8, 16)
-    dose_runs = {
-        dose: run_edits(model, test_boards, test_cache, probe, layer=edit_layer, dose=dose)
-        for dose in doses
+    for change in ("right", "third"):
+        rows, new = changed[change]
+        detour = detour_wave(test_boards, rows)
+        print(f"Change: {change}")
+        for name, group in (("one wave later (wave 3)", detour == 3), ("later still, or never", detour != 3)):
+            share, low, high = share_with_interval((new == rows[:, 4])[group], rows[group, 0])
+            print(f"  Without A, B would fall {name:24s} n = {group.sum():4d}   switches: {share:4.1f}%  [{low:.1f}, {high:.1f}]")
+
+# %%
+
+def hold_the_middle(boards, chains, a_states, clean_states, seed=0):
+    rng = np.random.default_rng(seed)
+    board, a, b, c = chains[:, :4].T
+    index = np.arange(len(chains))
+    allowed = (boards[board] == 0) & sudoku_peers()[c]
+    allowed[index, a] = allowed[index, b] = False
+    other = np.array([rng.choice(np.flatnonzero(row)) for row in allowed])
+    change = (a, a_states)
+    return {
+        "A changed": [change],
+        "B held": [change, (b, clean_states[:, board, b])],
+        "other held": [change, (other, clean_states[:, board, other])],
     }
-    donors = run_donor_controls(model, test_boards, test_cache, dev_boards, dev_cache, layer=edit_layer)
-    print("Dose     Median |edit|/|state|    Predicted switches (target / random / nonpeer)    Locally legal (target)")
-    for dose, runs in dose_runs.items():
-        target = runs["candidate"]
-        counts = " / ".join(str(values["flips"]) for values in runs.values())
-        print(f"{dose:>2}×      {target['norm_ratio']:>7.2f}                {counts:>16} of {target['n']}"
-              f"                        {target['legal_count']}/{target['n']}")
-    base = dose_runs[1]["candidate"]
-    print(f"1×: clean median margin {base['clean_margin']:.2f} logits, target median reduction {base['margin_drop']:.2f}")
-    for name, run in dose_runs[1].items():
-        print(f"1× {name}: margin narrowed at {run['narrowed']}/{run['n']} sites")
-    print(f"1×: {base['before_exact']}/{base['n']} pre-edit sets exact, "
-          f"{base['removed_bit_before']} selected bits on before and {base['removed_bit_after']} after, "
-          f"{base['collateral']} edits with other bit changes")
-    print(f"1×: {base['transitions']} complete two-to-one transitions, "
-          f"{base['transition_flips']} predicted switches among them")
-    for name, run in donors.items():
-        print(f"{name}: {run['flips']}/{run['n']} switches, {run['legal_count']}/{run['n']} legal, "
-              f"median |edit|/|state| {run['norm_ratio']:.2f}")
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 4.25), layout="constrained")
-    x = np.arange(test_mass.numel())
-    left.bar(x - 0.18, test_mass.flatten(), 0.36, label="Sudoku peers", color="#4268aa")
-    left.bar(x + 0.18, test_random.flatten(), 0.36, label="Random grid order", color="#8c929c")
-    left.set(xticks=[1.5, 5.5, 9.5, 13.5], xticklabels=["Block 1", "Block 2", "Block 3", "Block 4"],
-             xlabel="Four heads per block", ylabel="Attention mass", ylim=(0, 0.88), title="Where each head reads")
-    left.legend(fontsize=8)
-    for key, label, color in (
-        ("candidate", "Candidate direction", "#276a5e"),
-        ("random", "Norm-matched random", "#7d6596"),
-        ("nonpeer", "Displaced edit", "#697381"),
-    ):
-        right.plot(doses, [100 * dose_runs[dose][key]["flip"] for dose in doses],
-                   "o-", color=color, label=label)
-    right.plot(doses, [100 * dose_runs[dose]["candidate"]["legal"] for dose in doses],
-               "s:", color="#9d593c", label="Candidate edit stays legal")
-    donor = donors["alternative-digit donor"]
-    right.axhline(100 * donor["flips"] / donor["n"], color="#b39758", linestyle="--",
-                  label="Alternative-digit donor")
-    right.set(xscale="log", xticks=doses, xticklabels=[f"{dose}×" for dose in doses], ylim=(-2, 105),
-              xlabel="Edit multiplier", ylabel="Share of sites (%)", title="How much push changes the move?")
-    right.minorticks_off()
-    right.legend(fontsize=7.8, loc="center left")
-    fig.suptitle("Rules it found itself")
+
+
+if MAIN:
+    tests.test_hold_the_middle(hold_the_middle)
+
+# %%
+
+def ask_b_and_c(model, chains, says, clean_states, donors):
+    """What B and C answer in each run: {name: (B's digits, C's digits)}, and the kept rows of chains."""
+    board, a, b, c, right, taken = chains.T
+    known = chains[(says[board, a] == taken) & (says[board, b] == right) & (says[board, c] == taken)]
+    board, a, b, c, right, taken = known.T
+    runs = {"same": [(a, donor_states(donors, a, taken))]}
+    runs |= hold_the_middle(test_boards, known, donor_states(donors, a, right), clean_states)
+    index, results = np.arange(len(known)), {}
+    for name, holds in runs.items():
+        new = run_held(model, test_boards[board], holds).argmax(-1).numpy() + 1
+        results[name] = new[index, b], new[index, c]
+    return known, results
+
+# %%
+
+if MAIN:
+    known, chain_runs = ask_b_and_c(model, chains, says, states, donors)
+    c_switched = {}
+    print(f"{len(known)} chains            B switches    C switches")
+    for name, (new_b, new_c) in chain_runs.items():
+        c_switched[name] = share_with_interval(new_c == known[:, 4], known[:, 0])
+        share, low, high = c_switched[name]
+        print(f"{name:18s}  {100 * (new_b == known[:, 5]).mean():8.1f}%   {share:8.1f}%  [{low:.1f}, {high:.1f}]")
+    
+    # The same four runs on the opening board
+    one = opening[None]
+    one_says, one_states = run_with_states(model, one)
+    row = np.array([[0, A, B, C, 1, 3]])
+    one_runs = {"Untouched": []}
+    one_runs |= hold_the_middle(one, row, donor_states(donors, [A], [1]), one_states)
+    titles = {"Untouched": "Untouched", "A changed": "A says 1", "B held": "A says 1, B held clean", "other held": "A says 1, D held clean"}
+    D = int(one_runs["other held"][1][0][0])
+    fig = plt.figure(figsize=(11, 7), layout="constrained")
+    top, bottom = fig.subfigures(2, 1, height_ratios=(1, 1.15))
+    for ax, (name, holds) in zip(top.subplots(1, 4), one_runs.items()):
+        new = run_held(model, one, holds).argmax(-1).numpy()[0] + 1
+        utils.draw_board(ax, opening, new, before=one_says[0], marks={"A": A, "B": B, "C": C} | ({"D": D} if name == "other held" else {}), title=titles[name])
+    ax = bottom.subplots()
+    utils.bars(ax, ["A says its\nown digit", "A says\nB's digit", "A says B's digit,\nB held clean", "A says B's digit,\nanother blank held clean"],
+               list(c_switched.values()), colors=["#8c929c", "#c0563b", "#2c8a78", "#8c929c"])
+    ax.set(ylabel="C's that switch (%)", ylim=(0, 104), title=f"The third domino, {len(known)} chains: C is no peer of A")
+    fig.suptitle("A digit nobody wrote", fontsize=14)
     plt.show()
 
 # %%
 
 if MAIN:
-    play_board = np.asarray(test_boards[0]).copy()  # Replace the argument to np.asarray with your own list.
-    play_cell = int(np.flatnonzero(play_board == 0)[0])
-    play_dose = 1.0
-    if play_board[play_cell] != 0:
-        raise ValueError("Choose a blank cell to inspect a move.")
-    play_logits, play_states, _ = cache_puzzles(model, play_board[None])
-    play_digit = int(play_logits[0, play_cell].argmax()) + 1
-    play_weight, play_bias = probe[0][edit_layer], probe[1][edit_layer]
-    play_before = play_states[edit_layer, 0, play_cell] @ play_weight + play_bias
-    play_after = patch_candidate_state(
-        play_states[edit_layer], play_weight, batch=t.tensor([0]), cell=t.tensor([play_cell]),
-        digit=t.tensor([play_digit]), strength=play_dose * max(4.0, float(play_before[play_digit-1]) + 2.0),
-    )
-    play_result = model.resume(play_after, edit_layer).argmax(-1)[0, play_cell].item() + 1
-    play_scores = play_after[0, play_cell] @ play_weight + play_bias
-    print("Board:\n", play_board.reshape(4, 4))
-    print("Candidates:", np.flatnonzero(legal_candidates(play_board)[play_cell]) + 1)
-    print(f"Digit {play_digit} probe score: {float(play_before[play_digit-1]):.2f} → {float(play_scores[play_digit-1]):.2f}")
-    print("Model move:", int(play_logits[0, play_cell].argmax()) + 1, "→", play_result)
+    second_model, _ = train_sudoku_transformer(train_boards, train_answers, seed=1)
+    second_says, second_states = run_with_states(second_model, test_boards)
+    second_donors = (val_boards, val_answers, *run_with_states(second_model, val_boards))
+    second_changed = ask_b(second_model, dominoes, second_says, second_donors)
+    second_known, second_runs = ask_b_and_c(second_model, chains, second_says, second_states, second_donors)
+    print("B switches            first network   second network")
+    for name in changed:
+        print(f"  {name:18s} {switched[name][0]:12.1f}% {100 * (second_changed[name][1] == second_changed[name][0][:, 4]).mean():14.1f}%")
+    print("C switches")
+    for name in chain_runs:
+        print(f"  {name:18s} {c_switched[name][0]:12.1f}% {100 * (second_runs[name][1] == second_known[:, 4]).mean():14.1f}%")
+
+# %%
+
+if MAIN:
+    my_board = opening.copy()
+    my_cells = [A]   # cells to change, 0 to 15 in reading order; they must be blank
+    my_digits = [1]  # what each of them should say
+    
+    before, _ = run_with_states(model, my_board[None])
+    my_holds = [([cell], donor_states(donors, [cell], [digit])) for cell, digit in zip(my_cells, my_digits)]
+    after = run_held(model, my_board[None], my_holds).argmax(-1).numpy() + 1
+    utils.print_boards(my_board, before[0], after[0])
 
 # %%
 
@@ -759,69 +595,101 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
+    from quiz import Interval, Quiz, Word
+    
     quiz = Quiz({
-        "Q1": Interval("c", points=2),
+        "Q1": Interval("a", points=2),
         "Q2": Interval("d", points=2),
-        "Q3": Ranking("ROW < COLUMN = BOX"),
+        "Q3": Word("B", points=2, choices=("B", "C", "both", "neither")),
         "Q4": Interval("e", points=3),
-        "Q5": Interval("a", points=3),
+        "Q5": Interval("b", points=3),
     })
     quiz.score(my_answers)
 
 # %%
 
 if MAIN:
-    try_boards, try_answers = sample_puzzles(test_grids, all_grids, clues=6, per_grid=8, seed=155)
-    print(score_boards(complete_plain(model, try_boards), try_boards, try_answers))
+    try_after = (2,)
+    board, a, b, c, right, taken = known.T
+    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, right))], after=try_after).argmax(-1).numpy() + 1
+    index = np.arange(len(known))
+    print(f"A overwritten after block {try_after}: B switches {np.mean(late[index, b] == taken):.0%}, C switches {np.mean(late[index, c] == right):.0%}")
 
 # %%
 
 if MAIN:
-    six_boards, six_answers = sample_puzzles(test_grids, all_grids, clues=6, per_grid=16, seed=154)
-    six_cache = cache_puzzles(model, six_boards)
-    q1 = score_boards(complete_plain(model, six_boards), six_boards, six_answers)["solve"]
-    q2, _ = probe_scores(six_cache[1], probe, six_boards)
-    q3 = dict(zip(("ROW", "COLUMN", "BOX"), [
-        float(peer_attention_mass(six_cache[2][best_head], mask)) for mask in peer_relations()
-    ]))
-    half_boards, half_answers = sample_puzzles(train_grids[:144], all_grids, per_grid=128, seed=147)
-    half_model, _ = train_sudoku_transformer(half_boards, half_answers, seed=146, device=device)
-    q4 = score_boards(complete_plain(half_model, test_boards), test_boards, test_answers)["solve"]
-    both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2, dose=1.0)
-    q5 = both["candidate"]["flip"]
-    print("Q5 switches by arm:", {arm: round(info["flip"] * info["n"]) for arm, info in both.items()})
-    print(f"Q1: {q1:.2%} ({round(q1 * len(six_boards))}/{len(six_boards)})")
-    print("Q2:", ", ".join(f"{float(value):.2%}" for value in q2))
-    print("Q3:", ", ".join(f"{label} {mass:.2%}" for label, mass in q3.items()))
-    print(f"Q4: {q4:.2%} ({round(q4 * len(test_boards))}/{len(test_boards)})")
-    print(f"Q5: {q5:.2%} ({round(q5 * both['candidate']['n'])}/{both['candidate']['n']})")
-    fig, axs = plt.subplots(1, 5, figsize=(13.5, 3.2), layout="constrained")
-    baseline_solve = score_boards(outputs["Plain transformer"], test_boards, test_answers)["solve"]
-    axs[0].bar(["8 clues", "6 clues"], [baseline_solve, q1], color=["#8c929c", "#4268aa"])
-    axs[0].set(title="Q1 · Clue count", ylabel="Exact solves", ylim=(0, 1.05))
-    axs[1].plot(range(5), q2, "o-", color="#4268aa", label="6 clues")
-    axs[1].plot(range(5), balanced, "o--", color="#8c929c", label="8 clues")
-    axs[1].set(title="Q2 · Probe depth", xlabel="Residual state", ylabel="Balanced accuracy", xticks=range(5), ylim=(0.45, 1.0))
-    axs[1].legend(fontsize=7)
-    axs[2].bar(list(q3), list(q3.values()), color="#4268aa")
-    axs[2].set(title="Q3 · Peer relation", ylabel="Attention mass", ylim=(0, 0.5))
-    axs[2].tick_params(axis="x", labelsize=7)
-    axs[3].bar(["192 grids", "144 grids"], [baseline_solve, q4], color=["#8c929c", "#4268aa"])
-    axs[3].set(title="Q4 · Training grids", ylabel="Exact solves", ylim=(0, 1.05))
-    axs[4].bar(["Candidate", "Random", "Non-peer"], [100 * value["flip"] for value in both.values()],
-               color=["#2c8a78", "#8c929c", "#8c929c"])
-    axs[4].set(title="Q5 · Two edits", ylabel="Predicted flips (%)")
-    axs[4].tick_params(axis="x", labelrotation=15, labelsize=8)
+    @t.no_grad()
+    def run_without_looking(model, boards, reader, hidden):
+        """A forward pass in which cell reader[i] of board i can't look at cell hidden[i]."""
+        boards = t.as_tensor(boards)
+        visible = t.ones(len(boards), 16, 16, dtype=t.bool)
+        visible[t.arange(len(boards)), t.as_tensor(reader), t.as_tensor(hidden)] = False
+        state = model.digit(boards) + model.position.weight
+        for block in model.blocks:
+            state = block(state, visible)
+        return model.readout(state)
+    
+    
+    def b_switches(rows, new):
+        return float(np.mean(new == rows[:, 4]))
+    
+    
+    two_informants = ask_b(model, find_dominoes(test_boards, test_answers, suppliers=2), says, donors)
+    q1 = b_switches(*two_informants["third"])
+    rows = changed["right"][0]
+    blind = run_without_looking(model, test_boards[rows[:, 0]], reader=rows[:, 2], hidden=rows[:, 1])
+    q2 = b_switches(rows, blind.argmax(-1).numpy()[np.arange(len(rows)), rows[:, 2]] + 1)
+    board, a, b, c, right, taken = known.T
+    index = np.arange(len(known))
+    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, right))], after=(3,)).argmax(-1).numpy() + 1
+    q3 = {"B": float(np.mean(late[index, b] == taken)), "C": float(np.mean(late[index, c] == right))}
+    proof = ask_b(model, with_second, says, donors)
+    q4 = b_switches(*proof["right"])
+    small_model, _ = train_sudoku_transformer(train_boards, train_answers, blocks=2)
+    small_says, _ = run_with_states(small_model, test_boards)
+    q5 = {name: float((small_says == test_answers)[board, cell].mean()) for name, (board, cell, _) in groups.items()}
+    
+    print(f"Q1: {q1:.1%} of {len(two_informants['third'][0])} B's switch (one informant: {switched['third'][0]:.1f}%)")
+    print(f"Q2: {q2:.1%} of {len(rows)} B's switch")
+    print(f"Q3: B {q3['B']:.1%}, C {q3['C']:.1%} of {len(known)} chains")
+    print(f"Q4: {q4:.1%} of {len(proof['right'][0])} B's switch (same digit: {b_switches(*proof['same']):.1%})")
+    print("Q5: right with two blocks:", ", ".join(f"{name} {value:.1%}" for name, value in q5.items()))
+    
+    fig, axs = plt.subplots(1, 5, figsize=(14, 3.5), layout="constrained", width_ratios=(1, 1, 1, 1, 1.3))
+    grey, blue = "#b8bec6", "#4268aa"
+    axs[0].bar(["one\ninformant", "two\ninformants"], [switched["third"][0], 100 * q1], color=[grey, blue])
+    axs[0].set(title="Q1 · A says a third digit", ylabel="Share (%)")
+    axs[1].bar(["A says a\nthird digit", "B can't\nlook at A"], [switched["third"][0], 100 * q2], color=[grey, blue])
+    axs[1].set(title="Q2 · B's that switch")
+    axs[2].bar(["B", "C"], [100 * q3["B"], 100 * q3["C"]], color=blue)
+    axs[2].set(title="Q3 · A changed after block 3")
+    axs[3].bar(["A only\nreason", "second\nreason"], [switched["right"][0], 100 * q4], color=[grey, blue])
+    axs[3].set(title="Q4 · A says B's digit")
+    final = {name: 100 * (says == test_answers)[board, cell].mean() for name, (board, cell, _) in groups.items()}
+    place = np.arange(3)
+    axs[4].bar(place - 0.2, list(final.values()), 0.4, color=grey, label="4 blocks")
+    axs[4].bar(place + 0.2, [100 * value for value in q5.values()], 0.4, color=blue, label="2 blocks")
+    axs[4].axhline(50, color="#6e7681", linestyle="--", linewidth=1)
+    axs[4].set(title="Q5 · Right answers", xticks=place, xticklabels=["A", "B", "C"])
+    axs[4].legend(fontsize=8, loc="upper center", ncols=2)
+    for ax in axs:
+        for group in ax.containers:
+            ax.bar_label(group, fmt="%.0f", fontsize=9, padding=1)
+        ax.set(ylim=(0, 124), yticks=range(0, 101, 20))
     plt.show()
-    def interval(value, edges):
+    
+    
+    def letter(value, edges):
         return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    reached = [name for name, value in q3.items() if value >= 0.2]
     for question, actual in {
-        "Q1": interval(q1, (0.45, 0.75, 0.93, 0.98)),
-        "Q2": "abcde"[int(q2.argmax())],
-        "Q3": Ranking.from_values(q3, eps=0.05).key_text,
-        "Q4": interval(q4, (0.60, 0.80, 0.90, 0.95)),
-        "Q5": interval(q5, (0.03, 0.08, 0.20, 0.40)),
+        "Q1": letter(q1, (0.08, 0.25, 0.50, 0.75)),
+        "Q2": letter(q2, (0.05, 0.20, 0.40, 0.70)),
+        "Q3": {0: "neither", 1: reached[0] if reached else "", 2: "both"}[len(reached)],
+        "Q4": letter(q4, (0.10, 0.25, 0.40, 0.60)),
+        "Q5": letter(q5["C (wave 3, needs B)"], (0.35, 0.60, 0.75, 0.90)),
     }.items():
         score, _ = quiz.questions[question].grade(actual)
         assert score == quiz.questions[question].out_of, f"{question}: key changed to {actual}"
@@ -829,8 +697,8 @@ if MAIN:
 # %%
 
 def lattice_units(n):
-    index = np.arange(n * n)
-    row, col = np.divmod(index, n)
+    """The rows, columns and boxes of an n×n board, as Boolean masks over its cells."""
+    row, col = np.divmod(np.arange(n * n), n)
     box = int(n ** 0.5)
     return [*(row == k for k in range(n)), *(col == k for k in range(n)),
             *((row // box == r) & (col // box == c) for r in range(box) for c in range(box))]
@@ -838,7 +706,6 @@ def lattice_units(n):
 # %%
 
 def lattice_deduction(board):
-    """Iterate simultaneous naked-single deductions on a 4×4 or 9×9 grid."""
     grid = np.array(board, copy=True)
     n = len(grid)
     if grid.shape != (n, n) or n not in (4, 9):
@@ -858,13 +725,13 @@ def lattice_deduction(board):
             for cell in unit:
                 if flat[cell] == 0:
                     allowed[cell].difference_update(shown)
-        if any(not bits for bits in allowed):
-            raise ValueError("Deduction reached an empty candidate set.")
+        if any(not options for options in allowed):
+            raise ValueError("A blank has no candidate left.")
         return allowed
 
     while True:
         allowed = candidates()
-        moves = [(cell, next(iter(bits))) for cell, bits in enumerate(allowed) if not grid.flat[cell] and len(bits) == 1]
+        moves = [(cell, next(iter(options))) for cell, options in enumerate(allowed) if not grid.flat[cell] and len(options) == 1]
         if not moves:
             return grid
         for cell, digit in moves:
@@ -887,10 +754,7 @@ if MAIN:
         [0,0,0,0,5,0,4,0,7], [0,0,8,0,0,0,3,0,0], [0,0,1,0,9,0,0,0,0],
         [3,0,0,4,0,0,2,0,0], [0,5,0,1,0,0,0,0,0], [0,0,0,8,0,6,0,0,0],
     ])
-    for name, board in (("4×4 test puzzle", puzzle), ("9×9 classic", classic), ("9×9 sparse", sparse)):
-        result = lattice_deduction(board)
-        print(f"{name}: {int((board == 0).sum())} → {int((result == 0).sum())} blanks")
-    print("4×4 peer model matches fixed point:", np.array_equal(outputs["Peer attention"][0].reshape(4,4),
-                                                                 lattice_deduction(puzzle)))
+    for name, puzzle in (("4×4 opening board", opening.reshape(4, 4)), ("9×9 classic", classic), ("9×9 with 17 digits", sparse)):
+        print(f"{name}: {(puzzle == 0).sum()} → {(lattice_deduction(puzzle) == 0).sum()} blanks")
 
 # %%

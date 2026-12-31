@@ -91,9 +91,13 @@ We'll train a small transformer that has to answer for every blank **at once**, 
 - **Everyone alone.** B's cell goes back to the printed digits and repeats A's reasoning by itself. What happens inside A's cell doesn't matter to B.
 - **Seen it before.** There are only 288 finished boards of this size. The network recognises the board from the printed digits, and all its blanks become clear together.
 
+The title calls this a *constraint world model*: does the network build its own picture of the board, in which a digit in one cell rules out digits in others? Or does it get by without one?
+
 **Place your bet before you read on.** Then think about how you would prove it. By the end of the lesson you'll reach into A's cell, make it stand for a digit that nobody wrote, and see what B and C answer.
 
-This is a small version of a question about language models. A model that completes "The capital of the state containing Dallas is" also answers in one pass, without writing "Texas" first ([1.4.2] SAE Circuits looks for that hidden middle step). With real text we have to guess what the middle step should be. In Sudoku we know exactly which blank needs which, for thousands of boards. In [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb) the interesting fact, a wall, was printed in the input. Here it isn't: A's digit exists only if the network works it out.
+This is a small version of a question about language models. A model that completes "The capital of the state containing Dallas is" also answers in one pass, without writing "Texas" first ([1.4.2] SAE Circuits looks for that hidden middle step).
+With real text we have to guess what the middle step should be. In Sudoku we know exactly which blank needs which, for thousands of boards.
+In [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb) the interesting fact, a wall, was printed in the input. Here it isn't: A's digit exists only if the network works it out.
 
 In this section you will:
 
@@ -183,7 +187,7 @@ Waves on 9×9 boards, open questions, and what this lesson doesn't show.
 r'''
 ## Setup code
 
-Everything runs on the processor; you don't need a graphics card or a download. The whole notebook takes about FILLTIME minutes, most of it for training four small networks. A different processor or thread count can change single answers, so expect small differences from the numbers on this page.
+Everything runs on the processor; you don't need a graphics card or a download. The whole notebook ran in about one minute on a laptop with two threads, most of it for training three small networks. A different processor or thread count can change single answers, so expect small differences from the numbers on this page.
 '''
 
 # ! CELL TYPE: code
@@ -375,7 +379,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_CANDIDATES</pre>
+<pre style="font-size: 13px; overflow-x: auto;">A: the printed digits allow [3]
+B: the printed digits allow [1, 3]
+C: the printed digits allow [1, 3]</pre>
 
 </details>
 '''
@@ -388,7 +394,13 @@ r'''
 One candidate is left at A, so A is solved. B and C still have two each. The printed digits alone don't decide them, at least not with this simple rule.
 
 A blank with one candidate is called a **naked single**. Fill in *all* naked singles of the board at the same time and call that **wave 1**. The new digits rule out more candidates, so new naked singles appear. Fill those: wave 2. Go on until nothing changes.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `solve_in_waves`
 
 > ```yaml
@@ -456,7 +468,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_WAVES</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Filled board:
+ [[4 1 2 3]
+ [3 2 4 1]
+ [1 4 3 2]
+ [2 3 1 4]]
+Wave of each cell (0 = printed):
+ [[0 0 0 1]
+ [1 0 0 2]
+ [2 4 3 0]
+ [3 4 4 3]]</pre>
 
 </details>
 '''
@@ -468,7 +489,8 @@ r'''
 r'''
 A falls in wave 1, B in wave 2 and C in wave 3, as you worked out by hand.
 
-Now we need many boards. There are only 288 finished 4×4 grids, so we can list them all. A puzzle is a finished grid with ten of its sixteen digits hidden, and we keep it only if exactly one of the 288 grids fits the six digits that are left. We split the *finished grids* into training, validation and test grids before we hide anything, so no test solution appears in training.
+Now we need many boards. There are only 288 finished 4×4 grids, so we can list them all. A puzzle is a finished grid with ten of its sixteen digits hidden, and we keep it only if exactly one of the 288 grids fits the six digits that are left.
+We split the *finished grids* into training, validation and test grids before we hide anything, so no test solution appears in training.
 
 One warning about "unseen": if you may rename the digits, the 288 grids are only 12 different patterns, and every test grid has a renamed relative in the training set. Keep the third idea, "seen it before", in mind.
 '''
@@ -549,7 +571,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_DATA</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Training, validation and test boards: 24576 6144 12288
+The opening board's solution is a test grid: True
+Test boards the wave solver completes correctly: 12288
+Blanks per wave: {1: 49443, 2: 53755, 3: 16099, 4: 3436, 5: 147}</pre>
 
 </details>
 '''
@@ -563,7 +588,8 @@ This simple solver finishes every board. It has no trained parts at all, so it's
 
 ### Who is B's only reason?
 
-We want pairs like A and B from the opening board, where B really can't know its digit without A. That takes some care, because Sudoku has a second way to solve a cell. Suppose B could be 1 or 3, and 1 fits *nowhere else* in B's row. Then B must be 1, and you don't need A. Players call this a hidden single. A network could use such a **second reason** as well, and then it would look as if B ignores A. The function below marks those blanks.
+We want pairs like A and B from the opening board, where B really can't know its digit without A. That takes some care, because Sudoku has a second way to solve a cell. Suppose B could be 1 or 3, and 1 fits *nowhere else* in B's row. Then B must be 1, and you don't need A.
+Players call this a hidden single. A network could use such a **second reason** as well, and then it would look as if B ignores A. The function below marks those blanks.
 '''
 
 # ! CELL TYPE: code
@@ -671,7 +697,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_DOMINOES</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Pairs on the opening board (board, A, B, right, taken):
+[[0 4 8 1 3]]
+Test pairs where A is the only reason: 5023
+Test pairs where B also has a second reason: 20855</pre>
 
 </details>
 '''
@@ -703,7 +732,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Our transformer gets a sequence of sixteen tokens, one per cell. A token is a digit or "blank". Each cell starts as the sum of two learned vectors, one for its token and one for its position. Then come four blocks. In each block every cell can look at every other cell (there's no causal mask, because a board has no direction), and an MLP updates each cell by itself. At the end, one linear readout turns the state of every cell into four scores, one per digit.
+Our transformer gets a sequence of sixteen tokens, one per cell. A token is a digit or "blank". Each cell starts as the sum of two learned vectors, one for its token and one for its position. Then come four blocks.
+In each block every cell can look at every other cell (there's no causal mask, because a board has no direction), and an MLP updates each cell by itself. At the end, one linear readout turns the state of every cell into four scores, one per digit.
 
 Two things follow, and we'll use both later:
 
@@ -911,9 +941,9 @@ left.legend()
 for shift, (name, color) in zip((-0.2, 0.2), (("Transformer", "#4268aa"), ("Untrained transformer", "#b8bec6"))):
     right.bar(np.array(waves) + shift, 100 * np.array(by_wave[name]), 0.4, color=color, label=name)
 right.axhline(100, color="#2c8a78", linestyle="--", label="Wave solver")
-right.set(xticks=waves, xlabel="Wave in which the rule fills the blank", ylabel="Blanks answered correctly (%)",
-          ylim=(0, 135), title="Unseen boards")
-right.legend(fontsize=8, loc="upper right", ncols=2)
+right.set(xticks=waves, yticks=range(0, 101, 20), xlabel="Wave in which the rule fills the blank",
+          ylabel="Blanks answered correctly (%)", ylim=(0, 128), title="Unseen boards")
+right.legend(fontsize=8, loc="upper center", ncols=3)
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -932,7 +962,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_TRAINING</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Test boards with every blank right: 11726 of 12288 (95.4%)
+Transformer            wave 1: 100.0%  wave 2:  99.9%  wave 3:  98.1%  wave 4:  89.6%
+Untrained transformer  wave 1:  26.5%  wave 2:  26.7%  wave 3:  26.0%  wave 4:  24.6%</pre>
 
 </details>
 '''
@@ -1116,7 +1148,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_LENS</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Right after block           0      1      2      3      4
+A (wave 1)              27.1%  92.2%  98.4%  99.3% 100.0%   n = 5023
+   trained reader       22.2%  95.1%  99.4%  99.7% 100.0%   n = 5023
+B (wave 2, needs A)     26.0%  42.6%  68.2%  96.4%  99.6%   n = 5023
+   trained reader       23.1%  41.8%  70.3%  97.0%  99.6%   n = 5023
+C (wave 3, needs B)     29.3%  69.8%  28.0%  62.5%  95.3%   n = 232
+   trained reader       23.7%  76.3%  22.0%  65.5%  93.5%   n = 232
+After block 2, C's cell would answer with the digit that B will take: 72%</pre>
 
 </details>
 '''
@@ -1131,13 +1170,19 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILLANSWER3
+It speaks against "seen it before". If the network recognised the whole board, all blanks should become clear together. But A is right in 92% of the cases after one block. B gets to that level only after block 3 (96%), and C only at the very end (95%).
+The trained reader shows the same order, so it isn't the readout that comes too late.
+
+"Everyone alone" survives. If B's cell repeats A's reasoning by itself, it has more work to do than A, and more work may need more blocks. Then the order would be the same, although nobody reads anybody. To decide this we have to interfere.
+
+One thing is odd. C starts well (70% after block 1), then turns to the wrong digit (28% right after block 2) and comes back. None of the three ideas predicts this. We come back to it in the Bonus.
 
 </details>
 
 ## Summary of 3️⃣
 
-FILLSUMMARY3
+- The answers become reliable in the order of the waves: first A, then B, then C. C takes a wrong turn on the way.
+- The order of events doesn't tell us who reads whom.
 '''
 
 # ! CELL TYPE: markdown
@@ -1155,12 +1200,19 @@ r'''
 r'''
 We know *when* the digits appear. We don't know whether B's cell *uses* what is in A's cell. To find out, we change A and nothing else.
 
-The printed digits must stay as they are. If we wrote a different digit on the board, every cell could see it. Instead we change what A's cell stands for **inside** the network. The trick is a donor. Say we want A to say 1 instead of 3. We look for another board where the same cell is blank, falls in wave 1 and is answered with 1. We run the network on that board and copy the state of this one cell after every block. Then we run our own board again, and after every block we overwrite A's state with the donor's.
+The printed digits must stay as they are. If we wrote a different digit on the board, every cell could see it. Instead we change what A's cell stands for **inside** the network. The trick is a donor. Say we want A to say 1 instead of 3.
+We look for another board where the same cell is blank, falls in wave 1 and is answered with 1. We run the network on that board and copy the state of this one cell after every block. Then we run our own board again, and after every block we overwrite A's state with the donor's.
 
 So A's cell now behaves, from start to end, like a cell that has worked out a 1. All other cells are free. They see the same printed digits as before, and they may ignore A if they like.
 
 You've met this kind of swap as activation patching in [1.4.1] Indirect Object Identification. Here we swap one cell in all layers at once.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - what does each idea predict?
 
 > ```yaml
@@ -1411,7 +1463,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_CHANGES</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Change      pairs   B switches to `taken`     B keeps its answer
+same         5004     0.6%  [ 0.4,  0.8]         99.1%
+right        5004    81.2%  [77.8, 84.1]         18.1%
+third        5004    50.2%  [45.8, 54.1]         49.8%
+stranger     4445     2.5%  [ 2.0,  3.1]         97.1%</pre>
 
 </details>
 '''
@@ -1426,7 +1482,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILLANSWER4
+Only the dominoes are left.
+
+- **"Same" against "right".** We change the same cell in the same way, and only the digit is different. The switches go from 0.6% to 81.2%. A B that works alone wouldn't care, and a network that is simply confused would make as many errors in both cases.
+- **"Right" against "stranger".** The message is the same, but it comes from a cell outside B's row, column and box: 2.5%. The network was never told these relations, and yet B knows whom to listen to.
+- **"Third".** B has lost its reason. The rule can't decide any more, and about half of the B's switch (50.2%).
+
+A perfect rule follower would score 0, 100, "undecided" and 0. Our network comes close, but 18% of the B's keep their answer although A says it's taken. Let's look at them.
 
 </details>
 '''
@@ -1438,7 +1500,8 @@ FILLANSWER4
 r'''
 ### The ones that didn't follow
 
-FILLFOLLOW A solid result is a good moment to look at the exceptions. A was the only reason to rule out `taken` *in wave 2*. But the solver doesn't stop there. If A stayed empty, other blanks would go on falling, and one of them might settle B a little later. Let's call that a **detour** around A. The function bars A and counts in which wave B falls then (0 means never).
+Almost one B in five keeps its answer. A was the only reason to rule out `taken` *in wave 2*. But the solver doesn't stop there. If A stayed empty, other blanks would go on falling, and one of them might settle B a little later. Let's call that a **detour** around A.
+The function bars A and counts in which wave B falls then (0 means never).
 
 **Make a prediction first:** Split the B's into those with a detour that takes only one wave more, and those where it takes longer or doesn't exist. Which group follows A more often?
 '''
@@ -1463,11 +1526,13 @@ def detour_wave(boards, dominoes):
 # ! FILTERS: []
 # ! TAGS: [main]
 
-rows, new = changed["right"]
-detour = detour_wave(test_boards, rows)
-for name, group in (("one wave later (wave 3)", detour == 3), ("later still, or never", detour != 3)):
-    share, low, high = share_with_interval((new == rows[:, 4])[group], rows[group, 0])
-    print(f"Without A, B would fall {name:24s} n = {group.sum():4d}   switches: {share:4.1f}%  [{low:.1f}, {high:.1f}]")
+for change in ("right", "third"):
+    rows, new = changed[change]
+    detour = detour_wave(test_boards, rows)
+    print(f"Change: {change}")
+    for name, group in (("one wave later (wave 3)", detour == 3), ("later still, or never", detour != 3)):
+        share, low, high = share_with_interval((new == rows[:, 4])[group], rows[group, 0])
+        print(f"  Without A, B would fall {name:24s} n = {group.sum():4d}   switches: {share:4.1f}%  [{low:.1f}, {high:.1f}]")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1477,7 +1542,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_DETOUR</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Change: right
+  Without A, B would fall one wave later (wave 3)  n = 2138   switches: 62.8%  [59.3, 66.4]
+  Without A, B would fall later still, or never    n = 2866   switches: 94.9%  [93.8, 95.7]
+Change: third
+  Without A, B would fall one wave later (wave 3)  n = 2138   switches: 23.5%  [20.5, 26.9]
+  Without A, B would fall later still, or never    n = 2866   switches: 70.0%  [68.4, 71.6]</pre>
 
 </details>
 '''
@@ -1487,11 +1557,17 @@ r'''
 # ! TAGS: []
 
 r'''
-FILLDETOURTEXT
+The exceptions have a pattern. Where B has a short detour, 63% follow A. Where it has none or only a long one, 95% do. So B doesn't simply obey A. If other cells soon tell B something else, B often believes them.
+
+The change "third" shows the same split, and a warning. Its total of 50% looks like a coin on every board, but it's a mixture: with a short detour few B's switch, otherwise most do. An average can hide two different groups.
+
+One caution: here we compared different boards. We didn't *change* the detours. The two groups may differ in other ways, too.
 
 ## Summary of 4️⃣
 
-FILLSUMMARY4
+- B reads A's digit from A's cell, although nobody ever wrote it down. If A says another digit, B's answer follows.
+- It matters which digit is said and who says it. Equally foreign states with the old digit, or from a cell that isn't a peer, change very little.
+- Most of the exceptions are blanks that can soon be solved without A.
 '''
 
 # ! CELL TYPE: markdown
@@ -1517,7 +1593,13 @@ Suppose C does change. Then there are still two ways to explain it:
 You can separate them with the tool you already have. Change A, and at the same time hold B at the states it had in the *untouched* run. B's cell now carries on as if nothing had happened, although A still says the wrong digit. If the news travels through B, this should save C.
 
 And the control? Holding any cell at its clean states removes some of the disturbance. So hold another blank peer of C instead of B, and see if that saves C as well.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `hold_the_middle`
 
 > ```yaml
@@ -1621,14 +1703,15 @@ one_says, one_states = run_with_states(model, one)
 row = np.array([[0, A, B, C, 1, 3]])
 one_runs = {"Untouched": []}
 one_runs |= hold_the_middle(one, row, donor_states(donors, [A], [1]), one_states)
-titles = {"Untouched": "Untouched", "A changed": "A says 1", "B held": "A says 1, B held", "other held": "A says 1, other cell held"}
+titles = {"Untouched": "Untouched", "A changed": "A says 1", "B held": "A says 1, B held clean", "other held": "A says 1, D held clean"}
+D = int(one_runs["other held"][1][0][0])
 fig = plt.figure(figsize=(11, 7), layout="constrained")
 top, bottom = fig.subfigures(2, 1, height_ratios=(1, 1.15))
 for ax, (name, holds) in zip(top.subplots(1, 4), one_runs.items()):
     new = run_held(model, one, holds).argmax(-1).numpy()[0] + 1
-    utils.draw_board(ax, opening, new, before=one_says[0], marks={"A": A, "B": B, "C": C}, title=titles[name])
+    utils.draw_board(ax, opening, new, before=one_says[0], marks={"A": A, "B": B, "C": C} | ({"D": D} if name == "other held" else {}), title=titles[name])
 ax = bottom.subplots()
-utils.bars(ax, ["A says its\nown digit", "A says\nB's digit", "A says B's digit,\nB held clean", "A says B's digit,\nother blank held clean"],
+utils.bars(ax, ["A says its\nown digit", "A says\nB's digit", "A says B's digit,\nB held clean", "A says B's digit,\nanother blank held clean"],
            list(c_switched.values()), colors=["#8c929c", "#c0563b", "#2c8a78", "#8c929c"])
 ax.set(ylabel="C's that switch (%)", ylim=(0, 104), title=f"The third domino, {len(known)} chains: C is no peer of A")
 fig.suptitle("A digit nobody wrote", fontsize=14)
@@ -1650,16 +1733,22 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_CHAIN</pre>
+<pre style="font-size: 13px; overflow-x: auto;">221 chains            B switches    C switches
+same                     0.9%        4.1%  [1.8, 7.2]
+A changed               87.3%       73.8%  [66.7, 79.6]
+B held                   0.0%        0.0%  [0.0, 0.0]
+other held              87.3%       75.6%  [69.0, 81.6]</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Top: the opening board. Black digits are printed. Blue digits are the network's answers, and red ones are answers that differ from the untouched run. A's own answer is red wherever we changed A; that's our doing, not a result. In the third board, B can't change because we hold it. What you should look at is C.
+Top: the opening board. Black digits are printed. Blue digits are the network's answers, and red ones are answers that differ from the untouched run. A's own answer is red wherever we changed A; that's our doing, not a result. In the third board, B can't change because we hold it.
+What you should look at is C. D, in the last board, is the other blank peer of C that we hold instead of B.
 
-Bottom: the share of C's that switch, over all chains. The thin lines are 95% intervals from drawing finished grids again. The opening board is a clear case that we picked for the introduction; the bars tell you how often it goes like that.
+Bottom: the share of C's that switch, over all chains. The thin lines are 95% intervals from drawing finished grids again. For the bar at zero this method gives [0, 0], because it can only repeat what it saw: no case in 221 chains. A true rate of about 1% could still hide there.
+The opening board is a clear case that we picked for the introduction; the bars tell you how often it goes like that.
 
 </details>
 '''
@@ -1674,7 +1763,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILLANSWER5
+The news reaches C through B. When only A is changed, 74% of the C's switch, although A isn't a peer of C. As soon as B's cell stays as it was, not one of the 221 C's switches. A still says the wrong digit, and it still has its chance to disturb all the other blanks, but C doesn't notice.
+
+The control rules out the easy explanation that holding *any* cell protects C: with another peer of C held, 76% switch, as many as without it.
+
+Some news gets lost on the way: 87% of the B's switch, but only 74% of the C's.
 
 </details>
 '''
@@ -1713,7 +1806,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_SECOND</pre>
+<pre style="font-size: 13px; overflow-x: auto;">B switches            first network   second network
+  same                        0.6%            0.5%
+  right                      81.2%           80.8%
+  third                      50.2%           50.0%
+  stranger                    2.5%            2.0%
+C switches
+  same                        4.1%            2.4%
+  A changed                  73.8%           87.2%
+  B held                      0.0%            0.0%
+  other held                 75.6%           83.4%</pre>
 
 </details>
 '''
@@ -1749,7 +1851,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_TRY</pre>
+<pre style="font-size: 13px; overflow-x: auto;">puzzle        untouched     changed     (* = different answer)
+4 1 2 .       4 1 2 3       4  1  2  3
+. 2 4 .       3 2 4 1       1* 2  4  1
+. . . 2       1 4 3 2       3* 4  1* 2
+. . . .       2 3 1 4       2  3  3* 4</pre>
 
 </details>
 '''
@@ -1761,21 +1867,25 @@ r'''
 r'''
 ## Summary of 5️⃣
 
-FILLSUMMARY5
+- A change of A's unwritten digit travels to C, two dominoes away.
+- It goes through B: hold B still, and C is safe. Holding another peer of C doesn't help.
+- A second network does the same. The size differs a little (74% and 87% of the C's switch), the pattern doesn't.
 
 ## What we can claim
 
 | Claim | Experiment | What could have gone the other way |
 |---|---|---|
-| Blanks settle in the order of the waves | Part 3, reading each state early | A second, trained reader; coin level for two candidates |
-| B uses the digit inside A's cell | Part 4, "right" | "same" and "stranger": just as foreign, and hardly any switches |
-| It follows the rules of the board without being told them | Part 4, "stranger" against "right" | The same message from a cell that isn't a peer |
-| The news reaches C through B | Part 5, B held | Another blank peer of C held: C isn't saved |
-| It isn't a quirk of one network | Part 5, second network | Another seed |
+| Answers become reliable in the order of the waves | Part 3, reading each state early | A trained reader could have shown another order |
+| B uses the digit inside A's cell | Part 4, "right" | "Same" could have caused as many switches as "right" |
+| It follows the rules of the board without being told them | Part 4, "stranger" against "right" | The stranger's message could have worked as well |
+| The news reaches C through B | Part 5, B held | C could still have switched; holding any other cell could have saved it, too |
+| It isn't a quirk of one network | Part 5, second network | The second network could have disagreed |
 
-This is what the title means by a **constraint world model**. Nobody gave the network a table of rows, columns and boxes, or a list of what each blank must be. It built cells that stand for digits, and connections that let those digits rule each other out.
+This is the **constraint world model** of the title. Nobody gave the network a table of rows, columns and boxes, or a list of what each blank must be. It learned to let a cell stand for a digit, and to let that digit rule out others in the right places.
 
-The same swap has been done in a real language model. Lindsey et al. ([On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html), 2025) asked for the capital of the state containing Dallas, replaced the inner "Texas" features by those of California, and the answer changed from Austin to Sacramento. Biran et al. ([Hopping Too Late](https://arxiv.org/abs/2406.12775), 2024) found that the middle step is worked out in early layers and the second step in later ones, and that some failures come from running out of layers. Keep that last point for the quiz.
+The same swap has been done in a real language model.
+Lindsey et al. ([On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html), 2025) asked for the capital of the state containing Dallas, replaced the inner "Texas" features by those of California, and the answer changed from Austin to Sacramento.
+Biran et al. ([Hopping Too Late](https://arxiv.org/abs/2406.12775), 2024) found that the middle step is worked out in early layers and the second step in later ones, as in our Part 3.
 '''
 
 # ! CELL TYPE: markdown
@@ -1793,7 +1903,7 @@ r'''
 r'''
 Take about 25 minutes. Each question changes one thing about an experiment you ran. Pick an answer, and write one sentence that names the result it follows from. All networks and boards are the ones from the lesson unless the question says otherwise.
 
-### Q1 · Easy · 2 points: two informants
+## Q1. Two informants · Easy · 2 points
 
 *From the lesson:* A was the only blank that ruled out `taken` for B. When A said a third digit, B lost its reason.
 
@@ -1806,7 +1916,7 @@ Take about 25 minutes. Each question changes one thing about an experiment you r
 
 What share of the B's switches to `taken`? (a) below 8%, (b) 8–25%, (c) 25–50%, (d) 50–75%, (e) 75% or above.
 
-### Q2 · Medium · 2 points: close B's eyes
+## Q2. Close B's eyes · Medium · 2 points
 
 *From the lesson:* We changed what A says. B could still look at A.
 
@@ -1819,7 +1929,7 @@ What share of the B's switches to `taken`? (a) below 8%, (b) 8–25%, (c) 25–5
 
 What share of the B's (A is the only reason) switches to `taken`? (a) below 5%, (b) 5–20%, (c) 20–40%, (d) 40–70%, (e) 70% or above.
 
-### Q3 · Medium · 2 points: a late change
+## Q3. A late change · Medium · 2 points
 
 *From the lesson:* We overwrote A's state after every block, and both B and C changed.
 
@@ -1832,7 +1942,7 @@ What share of the B's (A is the only reason) switches to `taken`? (a) below 5%, 
 
 In which cells do at least a fifth of the answers switch? Write `B`, `C`, `both` or `neither`.
 
-### Q4 · Hard · 3 points: B has its own proof
+## Q4. B has its own proof · Hard · 3 points
 
 *From the lesson:* We left out all B's with a second reason: their digit fits nowhere else in some row, column or box, so the printed digits alone prove it.
 
@@ -1845,7 +1955,7 @@ In which cells do at least a fifth of the answers switch? Write `B`, `C`, `both`
 
 What share of these B's switches to `taken`, against the printed proof? (a) below 10%, (b) 10–25%, (c) 25–40%, (d) 40–60%, (e) 60% or above.
 
-### Q5 · Hard · 3 points: a network with two blocks
+## Q5. A network with two blocks · Hard · 3 points
 
 *From the lesson:* Four blocks, and the chains A → B → C.
 
@@ -1907,7 +2017,67 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-FILLREVEAL
+<details>
+<summary>Q1: two informants</summary>
+
+**Answer a.** 3.2% of 2,534 B's switch. With only one informant it was 50.2%.
+
+**Mental model.** One informant is enough. When A stops saying `taken`, the other blank still says it, so B still has a reason. That is how the *rule* works, and the network behaves in the same way.
+
+If you chose c or d, you carried over the result for "third" from Part 4. There, A was B's only reason.
+
+</details>
+
+<details>
+<summary>Q2: close B's eyes</summary>
+
+**Answer d.** 55.4% of 5,004 B's switch.
+
+**Mental model.** If B can't see A, it has lost its reason, just like in the change "third" (50.2%). Two very different operations, a foreign state in A or a blocked view of A, lead to almost the same number. This cut changes nothing about A's state, so it also answers the worry that the foreign states did the damage.
+
+If you chose a or b, you expected B to find A's digit by another way. If you chose e, you mixed up "no message" with "the wrong message".
+
+</details>
+
+<details>
+<summary>Q3: a late change</summary>
+
+**Answer B.** 33.5% of the B's switch, and none of the 221 C's.
+
+**Mental model.** The news needs one block per domino. In block 4, B can still read the changed A. For C it's too late: C reads B in the same block, and B's state at that moment is still the old one. C could only have reacted by reading A directly, and it doesn't.
+
+If you chose "both", count the blocks: A → B takes one, B → C takes another one.
+
+</details>
+
+<details>
+<summary>Q4: B has its own proof</summary>
+
+**Answer e.** 71.1% of 20,827 B's switch, although the printed digits alone prove that A's message is wrong. With "same" it's 0.1%.
+
+**Mental model.** The network can use the second reason only if it has learned it and gives it more weight than A's message. In training, the two never contradict each other, so nothing teaches the network what to do when they do.
+The share is lower than for B's without a second reason (81.2%), so the proof may count for something, but A's word counts for more.
+
+If you chose a, you expected the network to check the message against the printed digits. A careful human would.
+
+</details>
+
+<details>
+<summary>Q5: a network with two blocks</summary>
+
+**Answer b.** 49.1% of the C's are right: a coin between two candidates. The same network gets 100.0% of the A's and 96.2% of the B's right.
+
+**Mental model.** Two blocks are enough for A → B, but B's digit comes too late for C. In Part 3, C was the last to become reliable, and Q3 showed that every domino needs a block. This is the small version of "hopping too late" in language models.
+
+If you chose e, you took the high accuracy on wave 3 in Part 2 as a sign that these blanks are easy. They're easy only if there are enough blocks.
+
+</details>
+
+### What this quiz tested
+
+- What B does with no reason, one reason and two reasons.
+- How many blocks the news needs per domino.
+- What a network does when two sources disagree, which never happened in training.
 '''
 
 # ! CELL TYPE: markdown
@@ -1917,7 +2087,7 @@ FILLREVEAL
 r'''
 ### Try it yourself - reproduce one result
 
-Change Q3: overwrite A's state only after block 1, or only after block 2. When does the news still reach C?
+Change Q3: overwrite A's state only after block 1, or only after block 2. When does the news still reach C? With block 2 you may find *more* switches at C than at B. How can that be? (Think about what A's cell does in the blocks after your change, and when B and C read for the last time.)
 '''
 
 # ! CELL TYPE: code
@@ -2000,9 +2170,11 @@ axs[4].bar(place - 0.2, list(final.values()), 0.4, color=grey, label="4 blocks")
 axs[4].bar(place + 0.2, [100 * value for value in q5.values()], 0.4, color=blue, label="2 blocks")
 axs[4].axhline(50, color="#6e7681", linestyle="--", linewidth=1)
 axs[4].set(title="Q5 · Right answers", xticks=place, xticklabels=["A", "B", "C"])
-axs[4].legend(fontsize=8, loc="lower left")
+axs[4].legend(fontsize=8, loc="upper center", ncols=2)
 for ax in axs:
-    ax.set_ylim(0, 105)
+    for group in ax.containers:
+        ax.bar_label(group, fmt="%.0f", fontsize=9, padding=1)
+    ax.set(ylim=(0, 124), yticks=range(0, 101, 20))
 plt.show()
 
 
@@ -2160,7 +2332,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">FILL_LATTICE</pre>
+<pre style="font-size: 13px; overflow-x: auto;">4×4 opening board: 10 → 0 blanks
+9×9 classic: 51 → 0 blanks
+9×9 with 17 digits: 64 → 63 blanks</pre>
 
 </details>
 
@@ -2174,8 +2348,10 @@ On the last puzzle the waves stop almost at once, although it has exactly one so
 r'''
 ## Open questions
 
-- **Does an undecided cell say "1 or 3"?** All our messages come from cells that are down to one digit. For such a cell, "my digit is 3" and "3 is my only candidate" are the same thing, so we can't tell which of the two its state carries. Take a blank with two candidates, copy its state from boards where the pair is a different one, and see whether its peers react.
-- **Why is C's early guess worse than a coin?** In Part 3, C's cell leans towards the digit that B will take before it turns around. We haven't explained that. Does it happen for all blanks with two candidates? Is there a simple count on the printed digits that makes the same mistake?
+- **Does an undecided cell say "1 or 3"?** All our messages come from cells that are down to one digit. For such a cell, "my digit is 3" and "3 is my only candidate" are the same thing, so we can't tell which of the two its state carries.
+  Take a blank with two candidates, copy its state from boards where the pair is a different one, and see whether its peers react.
+- **Does C believe B too early?** In Part 3, C's cell is on the right track after block 1, turns to the wrong digit after block 2, and comes back. Look at B at the same time: after block 1 it's still wrong more often than right.
+  Perhaps C listens to B before B has made up its mind. You can test this. Overwrite B's state after block 1 only, with a donor that says `right` or one that says `taken`, and read C with `early_answers` after block 2.
 - **Chains that end in a tie.** We only kept chains where B's other digit is C's answer. In the remaining chains the rule leaves C undecided when B switches. Change `find_chains` and look at what the network does.
 - **More blocks than waves.** Train networks with one, three and six blocks. Which wave does each of them still get right? What does a deep network do with the spare blocks?
 - **Hopping in a language model.** Pick a two-step question from [Hopping Too Late](https://arxiv.org/abs/2406.12775) and repeat Part 4: copy the state of the middle word from another prompt. Which controls would play the roles of "same", "third" and "stranger"?

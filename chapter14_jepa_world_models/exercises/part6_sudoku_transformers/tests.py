@@ -9,7 +9,7 @@ ONE_BLANK[0, 1] = 0
 # The board of the introduction. A = 4, B = 8, C = 10.
 OPENING = np.array([4, 1, 2, 0, 0, 2, 4, 0, 0, 0, 0, 2, 0, 0, 0, 0])
 OPENING_ANSWER = np.array([4, 1, 2, 3, 3, 2, 4, 1, 1, 4, 3, 2, 2, 3, 1, 4])
-OPENING_WAVE = np.array([0, 0, 0, 1, 1, 0, 0, 1, 2, 2, 3, 0, 3, 2, 3, 3])
+OPENING_WAVE = np.array([0, 0, 0, 1, 1, 0, 0, 2, 2, 4, 3, 0, 3, 4, 4, 3])
 
 
 def passed(name):
@@ -206,7 +206,7 @@ def test_run_held(fn, cls):
 
 
 def test_four_changes(fn):
-    boards, answers = random_boards(400, seed=4)
+    boards, answers = random_boards(1200, seed=4)
     dominoes = slow_dominoes(boards, answers, 1, False)
     wave = np.zeros_like(boards)
     for n, board in enumerate(boards):
