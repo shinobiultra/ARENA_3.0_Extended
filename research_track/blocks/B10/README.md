@@ -706,6 +706,8 @@ Try `python -m research_track.labs.crossing reveal`. Keep the very same winning 
 
 For each success, find random directions matched on initial margin, step length, source and target, starting winner and target success. Only call it a crossing if the winner changed. Subtract the matched mean correlation. Compare raw and adjusted gaps on the same supported trials. Average within class pair, then equally over represented pairs within seed, then over seeds. Report unmatched cases by width. Resample training seeds and images, keeping shared images together across fits. Sparse matches leave the full comparison open.
 
+**Takeaway.** Plot the attempts you left out as well as the ones you kept. A rival that explains a high correlation still has to explain why the curve changes with width.
+
 </details>
 
 ## W50 · Teach it what to ignore
