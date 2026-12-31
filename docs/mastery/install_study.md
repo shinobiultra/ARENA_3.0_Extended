@@ -1,63 +1,78 @@
 # Install the study reader
 
-Use a reviewed copy of this repository. The current working checkout contains
-unpublished materials; its `main` Colab links can precede the local lessons. A
-published v1.0 must identify its exact release snapshot. These instructions do
-not publish it or turn historical model results into fresh execution.
+Start in the root of your ARENA Extended checkout with
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installed. Choose one
+environment for the reader.
 
-## A separate environment for studying
+- **Read lessons and download notebooks.** The small environment below includes Jupyter,
+  NumPy and plotting tools. Reading and the optional optimizer lab need no GPU, model
+  weights or account.
+- **Run course notebooks.** Use the [full course environment](../local_gpu_setup.md).
+  Even a CPU lesson can require PyTorch or other packages beyond the small install.
 
-From the repository root, with [uv](https://docs.astral.sh/uv/getting-started/installation/)
-available:
+## Small reader environment
+
+On Linux x86_64 or WSL2, create a separate environment once. The install downloads
+packages into `.venv-study` and leaves the course environment in `.venv` alone.
 
 ```bash
 uv venv --python 3.14 .venv-study
 uv pip install --python .venv-study/bin/python -r mastery_hub/requirements-reader.txt
+```
+
+Launch the reader from the repository root.
+
+```bash
 .venv-study/bin/python -m streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505 --server.headless=true --browser.gatherUsageStats=false
 ```
 
-Open [the reader](http://127.0.0.1:18505/). This Linux profile installs the reader,
-optimizer, Jupyter and basic NumPy/plotting tools. It requires no account, model
-weights, CUDA installation, root access or cloud service. The dependency download
-happens during installation; reading and the quadratic optimizer then work locally.
-It leaves the existing `.venv`, root `uv.lock` and historical model environment
-unchanged.
+## Full course environment
 
-For the optional optimizer, use the same environment on a different port:
+If you already installed the course, use the second line to start the reader.
+The first line installs the locked default environment for a new checkout.
+
+```bash
+uv sync --locked
+uv run --no-sync streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505 --server.headless=true --browser.gatherUsageStats=false
+```
+
+## Open your first notebook
+
+1. Open [the reader](http://127.0.0.1:18505/) and choose a lesson. Read **Setup** before
+   running any cells. It lists the hardware, downloads and model access you may need.
+2. Expand **Open your notebook in Jupyter**. The exercises notebook is already in the
+   directory shown there. Save your own copy beside it under another name. If you use
+   **Download exercises notebook**, move the downloaded copy there too. The tests and
+   data rely on that location.
+3. In a second terminal, follow the reader's commands to register the kernel once
+   and launch JupyterLab. The commands use the Python interpreter running the reader.
+   If you switch from the small environment to the full one, restart the reader with
+   the full environment and repeat the registration.
+4. Choose **Kernel → Change Kernel → ARENA Extended (study kernel)**. In a new cell,
+   run the following check. For the full course the path should end in
+   `.venv/bin/python`. For the small environment it should end in `.venv-study/bin/python`.
+
+   ```python
+   import sys
+   print(sys.executable)
+   ```
+
+Use **Download solutions notebook** to compare your result with the worked answer
+or read the saved outputs for an experiment you cannot run locally.
+
+## Optional optimizer lab
+
+Start the lab in another terminal and open [the optimizer](http://127.0.0.1:18506/).
+Use the command for your chosen environment.
+
+With the small reader install, run
 
 ```bash
 .venv-study/bin/python -m streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false
 ```
 
-## Work in a notebook
+With the full course install, run
 
-Choose one lesson. When offered, **Study Practice** includes the reviewed teaching
-corrections. Save the notebook beside the original exercise in the exact directory
-shown by the reader. Its imports, data and assets depend on that location. Original
-notebooks and previous blank copies remain separate downloads.
-
-Expand **Open your notebook in Jupyter**. Its command uses the interpreter actually
-running the reader. Register that named kernel, open Jupyter, and confirm it with
-`import sys; print(sys.executable)` before running setup. Keep your personal filled
-copy; generators refuse to overwrite saved work.
-
-The small reader profile is not the full scientific environment. Many notebooks
-also require PyTorch or specialized packages, weights, data, hardware or access
-approval. Follow their stated prerequisites. In the revised 5.3/5.4/5.8/6.2
-Practice routes, optional native bridge calls are disabled initially while the
-CPU numerical exercises remain available. Enabling a bridge requires its actual
-dependencies and resource allowance. Preserved references retain their original
-setup and historical outputs.
-
-## Existing full checkout
-
-If this checkout already has its qualified full environment, retain the documented
-`uv run --no-sync --offline` launch commands. They deliberately reuse that environment;
-they do not install missing dependencies. The current `install.sh` is a separate
-RunPod/VastAI-oriented **full CUDA extension installer** and can install system
-packages. It is not needed for the reader profile above.
-
-Original ARENA's dependency snapshot is `requirements-original.txt`; the legacy RL
-stack is separately recorded in `requirements-legacy-rl.txt`. Native reproduction
-uses the relevant recorded protocol and runtime, rather than treating any
-same-version package installation as identical execution evidence.
+```bash
+uv run --no-sync streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false
+```
