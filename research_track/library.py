@@ -12,6 +12,7 @@ from pathlib import Path
 
 from research_track.course import ROOT, WEEKS, Course
 
+PUBLIC = ROOT.parent / "studio"
 LOCAL = ROOT.parent / ".arena-studio"
 PILOTS = {
     "u01": ("W03", "W06"),
@@ -41,18 +42,28 @@ class Card:
     steps: tuple[tuple[str, str], ...] = ()
     related: tuple[str, ...] = ()
     notebook: str = ""
+    # Keep a card tied to its source, including when a broken override falls back
+    # to the public library. Never take this flag from the JSON or URL.
+    local: bool = False
 
     def __post_init__(self):
-        if not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", self.key) or self.key in {"browse", "all"}:
+        if (
+            not isinstance(self.key, str)
+            or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", self.key)
+            or self.key in {"browse", "all"}
+        ):
             raise ValueError("Invalid practice key")
-        if not self.weeks or not set(self.weeks) <= set(WEEKS):
+        if not self.weeks or any(week not in WEEKS for week in self.weeks):
             raise ValueError("Unknown practice week")
+        if not all(_display_text(key) for key in self.related):
+            raise ValueError("Invalid linked practice")
         if not all(_display_text(s) for s in (self.group, self.title, self.prompt)):
             raise ValueError("Practice needs a topic, title and prompt")
         if any(len(step) != 2 or not all(_display_text(s) for s in step) for step in self.steps):
             raise ValueError("A worked step needs a label and text")
-        if self.notebook and not re.fullmatch(
-            r"Studio/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.ipynb", self.notebook
+        if not isinstance(self.notebook, str) or (
+            self.notebook
+            and not re.fullmatch(r"Studio/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.ipynb", self.notebook)
         ):
             raise ValueError("Expected a Studio notebook")
 
@@ -65,7 +76,7 @@ def assignments(course: Course) -> dict[str, tuple[str, ...]]:
     return {code: tuple(weeks) for code, weeks in result.items()}
 
 
-def public_cards(course: Course) -> dict[str, Card]:
+def _course_cards(course: Course) -> dict[str, Card]:
     cards = {}
     from research_track.math_comparisons import cards as math_cards
 
@@ -118,14 +129,25 @@ def public_cards(course: Course) -> dict[str, Card]:
 
 @lru_cache(maxsize=2)
 def _load(path: Path, signature: tuple[int, ...]) -> tuple[Card, ...]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data["version"] != 1:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError as exc:
+        raise ValueError("Invalid practice library") from exc
+    if (
+        not isinstance(data, dict)
+        or type(data.get("version")) is not int
+        or data["version"] != 1
+        or not isinstance(data.get("cards"), list)
+    ):
         raise ValueError("Unknown practice library format")
     result = []
     for row in data["cards"]:
         if (
-            not isinstance(row["weeks"], list)
+            not isinstance(row, dict)
+            or not {"key", "title", "group", "prompt"} <= row.keys()
+            or not isinstance(row.get("weeks"), list)
             or not isinstance(row.get("related", []), list)
+            or not isinstance(row.get("steps", []), list)
             or any(not isinstance(pair, list) for pair in row.get("steps", []))
         ):
             raise ValueError("Invalid practice record")
@@ -139,6 +161,7 @@ def _load(path: Path, signature: tuple[int, ...]) -> tuple[Card, ...]:
                 steps=tuple(tuple(pair) for pair in row.get("steps", [])),
                 related=tuple(row.get("related", [])),
                 notebook=row.get("notebook", ""),
+                local=path.parent == LOCAL,
             )
         )
     return tuple(result)
@@ -152,16 +175,20 @@ def local_enabled() -> bool:
     return get_option("server.address") in ("127.0.0.1", "::1")
 
 
-def library(course: Course) -> dict[str, Card]:
-    cards = public_cards(course)
-    if not local_enabled():
-        return cards
-    path = LOCAL / "library.json"
+def _manifest(root: Path) -> tuple[Card, ...]:
+    if root != PUBLIC and (root != LOCAL or not local_enabled()):
+        raise ValueError("Unknown or disabled Studio library")
+    path = root / "library.json"
     info = path.stat(follow_symlinks=False)
-    if LOCAL.is_symlink() or not stat.S_ISREG(info.st_mode):
-        raise ValueError("Expected a local practice library")
+    if path.resolve() != path or not stat.S_ISREG(info.st_mode):
+        raise ValueError("Expected a regular practice library")
     # A replacement pack can preserve the previous manifest's timestamp.
-    extra = _load(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return _load(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+
+
+def _combine(course: Course, root: Path) -> dict[str, Card]:
+    cards = _course_cards(course)
+    extra = _manifest(root)
     if len({c.key for c in extra}) != len(extra):
         raise ValueError("Duplicate practice key")
     for card in extra:
@@ -172,7 +199,7 @@ def library(course: Course) -> dict[str, Card]:
         ):
             raise ValueError("Practice content does not match the weekly syllabus")
         if card.notebook:
-            notebook = LOCAL / "ARENA-V" / card.notebook
+            notebook = root / "ARENA-V" / card.notebook
             if not notebook.is_file() or notebook.resolve() != notebook:
                 raise ValueError("Missing or linked notebook")
         if card.key in PILOTS and card.weeks != PILOTS[card.key]:
@@ -183,28 +210,60 @@ def library(course: Course) -> dict[str, Card]:
     return cards
 
 
+def public_cards(course: Course) -> dict[str, Card]:
+    """Include the published Studio, regardless of the reader's bind address."""
+    return _combine(course, PUBLIC)
+
+
+def library(course: Course) -> dict[str, Card]:
+    """A trusted, explicitly enabled local pack replaces the published pack."""
+    return _combine(course, LOCAL) if local_enabled() else public_cards(course)
+
+
+def available_cards(course: Course) -> tuple[dict[str, Card], str]:
+    """Use the same fallback in the practice browser and the Alchemy links."""
+    warning = ""
+    if local_enabled():
+        try:
+            return library(course), ""
+        except OSError, ValueError, TypeError, KeyError:
+            warning = (
+                "The local practice library could not be loaded. Showing the published Studio."
+            )
+    try:
+        return public_cards(course), warning
+    except OSError, ValueError, TypeError, KeyError:
+        return _course_cards(course), "Studio is unavailable. Showing the weekly course activities."
+
+
 def pilot_available(unit: str) -> bool:
-    if unit not in PILOTS or not local_enabled():
+    if unit not in PILOTS:
         return False
     try:
         from research_track.course import load
 
-        return unit in library(load())
+        cards, _ = available_cards(load())
+        return unit in cards
     except OSError, ValueError, TypeError, KeyError:
         return False
 
 
 def pilot_starter(card: Card) -> Path | None:
     """Only fall back to a legacy script if the starter is absent and unadvertised."""
-    if card.key not in PILOTS or not local_enabled():
+    if card.key not in PILOTS or (card.local and not local_enabled()):
         return None
-    path = LOCAL / "pilots" / f"{card.key}_exercise.py"
+    root = LOCAL if card.local else PUBLIC
+    path = root / "pilots" / f"{card.key}_exercise.py"
     try:
         info = path.stat(follow_symlinks=False)
     except FileNotFoundError:
         # A partial install must not make a worked solution the first download.
         advertised = path.name in card.prompt or path.name in card.title
-        if advertised or any(path.name in text for step in card.steps for text in step):
+        if (
+            not card.local
+            or advertised
+            or any(path.name in text for step in card.steps for text in step)
+        ):
             raise
         return None
     if not stat.S_ISREG(info.st_mode) or path.resolve() != path:
@@ -213,18 +272,36 @@ def pilot_starter(card: Card) -> Path | None:
 
 
 def asset(card: Card) -> Path | None:
-    """Only serve known pilot scripts and math pages from a trusted local install."""
-    if not local_enabled():
+    """Only serve known pilot scripts and math pages from the card's own pack."""
+    if card.local and not local_enabled():
         return None
+    root = LOCAL if card.local else PUBLIC
     if card.key in PILOTS:
-        path = LOCAL / "pilots" / (card.key + ".py")
+        path = root / "pilots" / (card.key + ".py")
     elif re.fullmatch(r"math-[a-z]+", card.key):
-        path = LOCAL / "math" / (card.key[5:] + ".html")
+        path = root / "math" / (card.key[5:] + ".html")
     else:
         return None
     if path.resolve() != path or not path.is_file():
         return None
     return path
+
+
+def check_download(path: Path) -> None:
+    """Revalidate the selected file against an enabled manifest at download time."""
+    if path.suffix == ".html":
+        key = "math-" + path.stem
+    elif path.suffix == ".py" and path.stem.removesuffix("_exercise") in PILOTS:
+        key = path.stem.removesuffix("_exercise")
+    else:
+        raise ValueError("Expected a Studio exercise")
+    for card in _manifest(path.parent.parent):
+        if card.key == key:
+            expected = pilot_starter(card) if path.name.endswith("_exercise.py") else asset(card)
+            if expected == path:
+                return
+            break
+    raise ValueError("Unknown or unavailable Studio exercise")
 
 
 def search(cards: dict[str, Card], week: str | None, group: str | None, words: str) -> list[Card]:
@@ -239,11 +316,17 @@ def search(cards: dict[str, Card], week: str | None, group: str | None, words: s
                 if (not week or week in card.weeks) and (not group or group == card.group)
                 else []
             )
+    # Track names are absent from most reading titles. Keep literal matches
+    # elsewhere (e.g. thematic essays) and never index the worked steps.
+    prefix = {"anthropic": "A", "goodfire": "G"}.get(words.casefold())
     terms = words.casefold().split()
     return [
         card
         for card in cards.values()
         if (not week or week in card.weeks)
         and (not group or group == card.group)
-        and all(term in f"{card.key} {card.title} {card.prompt}".casefold() for term in terms)
+        and (
+            (prefix and card.group == "Reading" and re.fullmatch(rf"{prefix}[1-9]\d*", card.key))
+            or all(term in f"{card.key} {card.title} {card.prompt}".casefold() for term in terms)
+        )
     ]

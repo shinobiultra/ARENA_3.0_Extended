@@ -41,6 +41,7 @@ STUDY_DELIVERY_TARGETS = [
     "tests/mastery/test_alchemy.py",
     "tests/mastery/test_catalog.py",
     "tests/mastery/test_math_studio_reader.py",
+    "tests/mastery/test_gallery.py",
     "tests/mastery/test_practice_library.py",
     "tests/mastery/test_practice_download.py",
     "tests/mastery/test_practice_math.py",
@@ -91,6 +92,9 @@ def run_local_unit() -> None:
 
 
 def run_study_delivery() -> None:
+    # Validate the offline release without executing lesson code or loading model weights.
+    run(python_command("studio/ARENA-V/Studio/preflight.py", "--files"))
+    run(python_command("studio/ARENA-V/Studio/verify.py", "--notebooks-only"))
     run([sys.executable, "-m", "pytest", "-q", *STUDY_DELIVERY_TARGETS])
     run([sys.executable, "-m", "research_track.experiments.examples.checks", "--test"])
     run(python_command("scripts/build_mastery_notebooks.py", "--check"))

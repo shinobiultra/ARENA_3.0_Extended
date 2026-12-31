@@ -1,0 +1,38 @@
+const book=document.querySelector('#articleView'),past=[];
+let essayPath='';
+function readEssay(href,restore){
+  const [path,frag]=href.split('#'),a=D.essays[path];
+  if(!a)return;
+  if(book.open){
+    if(!restore&&essayPath!==path)past.push([essayPath,book.scrollTop,Array.from(book.querySelectorAll('details'),d=>d.open)]);
+  } else past.length=0;
+  essayPath=path;
+  const group=path.split('/').slice(1,-1).join(' · ')||'Studio';
+  book.innerHTML=`<div class="topline">${past.length?'<button onclick="prevEssay()" aria-label="Previous page">←</button>':''}<span class="tag">${esc(group)}</span><button style="margin-left:auto" onclick="book.close()">Close ✕</button></div><div class="prose">${a.body}</div><div class="item muted">Return to <a href="Studio/README.md">the course guide</a>. Source papers open online. Open notebooks in Jupyter from their course folders so the data and scripts stay together.</div>`;
+  if(!book.open)book.showModal();
+  if(restore)Array.from(book.querySelectorAll('details')).forEach((d,i)=>d.open=!!restore[2][i]);
+  const start=book.querySelector('h1,h2')||book;
+  start.setAttribute('tabindex','-1');start.focus({preventScroll:true});
+  book.scrollTop=restore?.[1]||0;
+  if(frag)book.querySelector('#'+CSS.escape(decodeURIComponent(frag)))?.scrollIntoView();
+}
+function prevEssay(){
+  const target=past.pop();if(target)readEssay(target[0],target)
+}
+document.addEventListener('click',e=>{
+  let link=e.target.closest('a[href]');if(!link||e.defaultPrevented||e.button!==0||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey)return;
+  let href=link.getAttribute('href');
+  if(href==='STUDY.html'){
+    e.preventDefault();
+    book.close();
+    if(guideDialog.open)guideDialog.close();
+    // Generic study desk links return to the current view. Named tabs are destinations.
+    const label=link.textContent.trim().toLowerCase();
+    const names={'open syllabus in the study desk':'syllabus','research notebook':'notebook'};
+    const dest=tabs.findIndex(name=>name.toLowerCase()===(names[label]||label));
+    if(dest>=0&&(dest!==tab||previewWeek))go(dest);
+    return
+  }
+  if(!Object.prototype.hasOwnProperty.call(D.essays,href.split('#')[0]))return;
+  e.preventDefault();readEssay(href)
+});

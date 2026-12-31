@@ -1,0 +1,8 @@
+id,document,note,sha256
+A44,https://arxiv.org/pdf/2308.03296v1,Paper linked from short release,74cc21aa67ba7f4309982321f1ef76b26e60c3b9359832696bef918df4cff66e
+A72,https://arxiv.org/pdf/2307.13702v1,Paper behind release,98bd5d514a25af073c382e87e9b230d81c74f024db5c8b5388769dc8e4dcca2c
+L2,https://raw.githubusercontent.com/mlresearch/v306/main/assets/krojer26a/krojer26a.pdf,Proceedings full text,699d10d7af30b7b7942dcceb405fa6e423f5829c8b9709a1d537952aea607066
+L22,https://aclanthology.org/2026.emnlp-main.520.pdf,Proceedings full text,783fb56e4dbc4ce6d766b32f8f21cfbb7a285775353af47a07f1cf078417ebca
+L25,https://raw.githubusercontent.com/safety-research/nla-release/main/README.md,Raw README after repository landing page returned 503,0c0327145fd926e5996bd9bdbd728ef809cd9bbb013011d3da8e0f00bb32cadf
+G8,https://static.goodfire.ai/neuron-atlas/2026-11-09-082204/label_atlas_data/experts/L4_E204.json,"Public map data for expert 204, checked both automated labels for neuron 409",28dd79bce10b05c7030dd3223687c0cde55bdb86af7a117d5d3aa8366a5a3ebf
+G10,https://www.neuronpedia.org/graph/info,"Content outside the first extractor’s main element, checked article body separately",b6504a2c506889227f574fc5f63a874e751a26414890dee91034fc49be66f0cf

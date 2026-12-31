@@ -1,7 +1,7 @@
 """Package a trusted, standalone math page selected by research_track.library.asset.
 
-Only fixed sibling names can enter the ZIP. The reader selects trusted local
-course material. This module does not sandbox arbitrary HTML or Python.
+Only fixed sibling names can enter the ZIP. The reader selects published course
+material or an explicitly enabled pack. It does not sandbox arbitrary HTML or Python.
 """
 
 from __future__ import annotations
@@ -129,8 +129,9 @@ External readings require an internet connection.</p>
 
 def bundle(path: Path) -> bytes:
     """Return a deterministic ZIP without executing the companion or fetching links."""
-    if path.parent != library.LOCAL / "math" or not re.fullmatch(r"[a-z]+\.html", path.name):
-        raise ValueError("Expected a local math exercise.")
+    if path.suffix != ".html":
+        raise ValueError("Expected a Studio math exercise.")
+    library.check_download(path)
     page = _Page(path)
     # Keep the original module and page together. A companion may check the
     # bytes of its sibling HTML against data it regenerates locally.

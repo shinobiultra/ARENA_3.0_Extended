@@ -1,0 +1,660 @@
+﻿id,file,line,section,locator,direct_link
+S001,Frontier/Equivalence.md,48,Read the post and the papers against one another,"Kobayashi et al., EMNLP 2020, §§2.2–3, Eq. 3",https://aclanthology.org/2020.emnlp-main.574.pdf#page=3
+S002,Evidence/SOURCES.md,48,"Third edition · what to trust, and how far",Hewitt et al.,https://aclanthology.org/2021.emnlp-main.122.pdf#page=5
+S002,Frontier/Information.md,33,Read the table backwards,"Hewitt et al., EMNLP 2021, §2.6 and Table 1",https://aclanthology.org/2021.emnlp-main.122.pdf#page=5
+S002,Frontier/Route.md,28,1 · What did the probe measure?,"Hewitt et al., EMNLP 2021, §2.6 and Table 1",https://aclanthology.org/2021.emnlp-main.122.pdf#page=5
+S003,Practice/05-Diagnosis.md,88,C · Reconstruct a published comparison,"Huang et al., ACL 2024",https://aclanthology.org/2024.acl-long.470/
+S004,Notes/15-Alternatives.md,48,W43 and 6.3 · Does a second answer indicate a second belief?,"“My Answer is C”, ACL Findings 2024, Table 3, p. 4 of the PDF",https://aclanthology.org/2024.findings-acl.441.pdf#page=4
+S005,Evidence/SOURCES.md,13,Evidence needed for the first decisions,Crosbie & Shutova,https://aclanthology.org/2025.findings-naacl.283.pdf#page=4
+S005,Notes/02-ICL.md,76,Independent study · Which gap shrinks?,"Crosbie & Shutova §4.3, p. 5052",https://aclanthology.org/2025.findings-naacl.283.pdf#page=4
+S005,Notes/02-ICL.md,82,Independent study · Which gap shrinks?,"Table 1, Llama-3-8B WordSeq 1 binary, 1%, p. 5054",https://aclanthology.org/2025.findings-naacl.283.pdf#page=6
+S005,Notes/02-ICL.md,94,Can a reversal tell us what changed?,"Crosbie & Shutova, Table 1, Llama-3-8B, WordSeq 1 binary",https://aclanthology.org/2025.findings-naacl.283.pdf#page=6
+S005,Notes/02-ICL.md,94,Can a reversal tell us what changed?,"§4.2, footnote 2",https://aclanthology.org/2025.findings-naacl.283.pdf#page=4
+S005,Notes/02-ICL.md,111,Can a reversal tell us what changed?,§5,https://aclanthology.org/2025.findings-naacl.283.pdf#page=5
+S005,Notes/02-ICL.md,125,All forty contrasts,"Crosbie & Shutova, Findings of NAACL 2025, Table 1, p. 5054",https://aclanthology.org/2025.findings-naacl.283.pdf#page=6
+S005,Notes/02-ICL.md,140,A complete check of the pattern,"Table 4, zero replacement",https://aclanthology.org/2025.findings-naacl.283.pdf#page=24
+S005,Notes/02-ICL.md,173,Which conclusions are independent of the scale?,Crosbie & Shutova Table 1,https://aclanthology.org/2025.findings-naacl.283.pdf#page=6
+S005,Notes/02-ICL.md,173,Which conclusions are independent of the scale?,Table 4,https://aclanthology.org/2025.findings-naacl.283.pdf#page=24
+S005,Notes/02-ICL.md,173,Which conclusions are independent of the scale?,Section 4.3,https://aclanthology.org/2025.findings-naacl.283.pdf#page=4
+S005,Notes/02-ICL.md,200,A second discrepancy and a rival control,two published pages,https://aclanthology.org/2025.findings-naacl.283.pdf#page=24
+S006,Evidence/SOURCES.md,49,"Third edition · what to trust, and how far",Şahin et al.,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=29
+S006,Frontier/Dynamics.md,11,The scientific disagreement,"Şahin et al., EMNLP 2026",https://aclanthology.org/2026.emnlp-main.2286.pdf#page=4
+S006,Frontier/Dynamics.md,22,The scientific disagreement,Table 1,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=5
+S006,Frontier/Dynamics.md,22,The scientific disagreement,A2,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=15
+S006,Frontier/Dynamics.md,22,The scientific disagreement,A6,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=16
+S006,Frontier/Dynamics.md,26,The scientific disagreement,"H10–H12, pp. 28–29",https://aclanthology.org/2026.emnlp-main.2286.pdf#page=29
+S006,Frontier/Dynamics.md,28,The scientific disagreement,Limitations,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=9
+S006,Frontier/Dynamics.md,57,Why the intervention can teach avoidance,Eq. 4,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=2
+S006,Frontier/Dynamics.md,66,Why the intervention can teach avoidance,§6 and Appendix A.2,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=6
+S006,Frontier/Dynamics.md,78,Why the intervention can teach avoidance,Figure D28,https://aclanthology.org/2026.emnlp-main.2286.pdf#page=23
+S006,Frontier/Route.md,53,3 · What generalizes?,"Şahin et al., EMNLP 2026, A2/A6 and H11/H12",https://aclanthology.org/2026.emnlp-main.2286.pdf#page=15
+S007,Notes/14-Architectures.md,45,2 · External check for 5.7. The same paper offers a tougher transfer task,"Afendulev et al., Findings EMNLP 2026, Appendix B, printed p. 43894",https://aclanthology.org/2026.findings-emnlp.2061.pdf#page=7
+S007,Notes/14-Architectures.md,49,2 · External check for 5.7. The same paper offers a tougher transfer task,Tables 2–3,https://aclanthology.org/2026.findings-emnlp.2061.pdf#page=9
+S007,Notes/14-Architectures.md,49,2 · External check for 5.7. The same paper offers a tougher transfer task,Tables 4–5,https://aclanthology.org/2026.findings-emnlp.2061.pdf#page=11
+S007,Notes/14-Architectures.md,51,2 · External check for 5.7. The same paper offers a tougher transfer task,Table 7 and Appendix H,https://aclanthology.org/2026.findings-emnlp.2061.pdf#page=13
+S008,Frontier/Pairing.md,51,A paper worth challenging carefully,"Eldagla, ElShafei & Anter, v2, 21 November 2026",https://arxiv.cnoctave.top/abs/2611.10297
+S009,Practice/07-Dispute.md,71,3 · Test the strongest remaining rival,"Tanyel & Ayvaz, Whose Effect Is It?, v2 dated Dec 20, §2 and Fig. 2",https://arxiv.cnoctave.top/pdf/2611.05033#page=5
+S009,Practice/07-Dispute.md,71,3 · Test the strongest remaining rival,Table 1,https://arxiv.cnoctave.top/pdf/2611.05033#page=18
+S009,Practice/07-Dispute.md,71,3 · Test the strongest remaining rival,Table 3 and Fig. 6,https://arxiv.cnoctave.top/pdf/2611.05033#page=22
+S010,Notes/08-Monitors.md,184,W42 and W45 · What exactly was frozen?,preprint,https://arxiv.org/abs/1608.03109
+S011,Notes/14-Architectures.md,178,15.1 · Truncating a learned change and learning a small change,low-rank update,https://arxiv.org/abs/2106.09685
+S012,Notes/13-Judge.md,270,German bonus · Check the obligation before the answer,original MGSM paper,https://arxiv.org/abs/2210.03057
+S013,Notes/10-Vision.md,85,3 · W50 · Which part of hue survived?,"Assigned I-JEPA, abstract",https://arxiv.org/abs/2301.08243
+S014,Notes/08-Monitors.md,166,W40 · The other runs can answer a different question,"Austin, Pe'er & Korem, abstract",https://arxiv.org/abs/2406.01652
+S015,Notes/14-Architectures.md,180,15.1 · Truncating a learned change and learning a small change,"LoRA vs Full Fine-tuning, abstract and intervention study",https://arxiv.org/abs/2410.21228
+S016,Notes/02-ICL.md,198,A second discrepancy and a rival control,Bajaj et al. abstract,https://arxiv.org/abs/2604.01094
+S017,Notes/18-Submission.md,31,"A protocol worth defending, if run later",Choi et al. v4,https://arxiv.org/abs/2604.03316
+S018,Practice/08-Format.md,47,"Examiner key, source ledger and remediation","Nelson, Karaletsos & Locatello, Toward Identifiable Sparse Autoencoders, ICML 2026, v2 dated Nov 3",https://arxiv.org/abs/2605.31245v2
+S019,Notes/17-Mirror.md,49,2 · The public record does not support a clean leaderboard,"Gong et al., v3 abstract page",https://arxiv.org/abs/2607.01940v3
+S020,Notes/01-Changes.md,127,Unresolved evidence,Decoder-Preserving Sparse Autoencoders,https://arxiv.org/abs/2607.17425
+S021,Notes/09-Witness.md,120,One question in the optional replay,"Zhao et al., CoRun, 14 August 2026",https://arxiv.org/abs/2608.14376
+S022,Notes/09-Witness.md,120,One question in the optional replay,"Vosti, abstract and specification",https://arxiv.org/abs/2609.38981
+S023,Notes/17-Mirror.md,28,1 · A referee's test of a mechanism claim,"Ahmad, Seth & Sankarapu, v1",https://arxiv.org/abs/2610.02173v1
+S024,Notes/17-Mirror.md,27,1 · A referee's test of a mechanism claim,"Vaidyanathan, Urbaniak et al., v2",https://arxiv.org/abs/2610.04017v2
+S025,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,"Dengjia Zhang et al., Attention Sinks in VLMs Are Borrowed, Not Seen, v2, Oct 19",https://arxiv.org/abs/2610.15855v2
+S025,Notes/16-Crops.md,39,V* · Which extra assumption buys a positive sign?,"Zhang et al., v2 preprint",https://arxiv.org/abs/2610.15855v2
+S025,Practice/02-Worked.md,35,A real paper under independent criticism,"Zhang et al., preprint v2",https://arxiv.org/abs/2610.15855v2
+S026,Practice/07-Dispute.md,71,3 · Test the strongest remaining rival,canonical version link,https://arxiv.org/abs/2611.05033v2
+S027,Notes/15-Alternatives.md,19,W43 · When both correct is the wrong endpoint,"Sion Israel Sion, Before the Choice, Nov 18 preprint, §§5–6.2 and Fig. 5",https://arxiv.org/abs/2611.25170
+S028,Notes/17-Mirror.md,88,4 · When a counterweight makes damage worse,"Bal, v1, Dec 15",https://arxiv.org/abs/2612.25014v1
+S029,Practice/07-Dispute.md,17,1 · Commit to a prediction before reading the reply,"Makelov, Lange & Nanda, arXiv v2, Dec 6 2023, §§3.3–3.4 and Fig. 2",https://arxiv.org/html/2311.17030v2
+S029,Practice/07-Dispute.md,31,1 · Commit to a prediction before reading the reply,The earlier §3.4,https://arxiv.org/html/2311.17030v2#S3.SS4
+S029,Practice/07-Dispute.md,53,2 · Check whether the revision settles the empirical dispute,Makelov et al. v2 §4.3 Eq. 4 and Table 1,https://arxiv.org/html/2311.17030v2#S4.SS3
+S030,Practice/07-Dispute.md,55,2 · Check whether the revision settles the empirical dispute,"Wu et al. §§4.2, 5.2, Appendix B",https://arxiv.org/html/2401.12631v1
+S031,Notes/14-Architectures.md,41,Q2. A short buffer can leave a long trace,"Griffin v1 §2.3, Fig. 2c",https://arxiv.org/html/2402.19427v1#S2.SS3
+S032,Notes/06-Features.md,30,The exact diagnostic,"Decomposing the Dark Matter of Sparse Autoencoders, Fig. 2 and §A.1",https://arxiv.org/html/2410.14670v2
+S033,Notes/10-Vision.md,99,Read the approximation in the appendix,"June v2, §4.1 and Appendix B",https://arxiv.org/html/2510.11709v2#S3
+S034,Notes/10-Vision.md,131,6 · When a label policy changes the direction of a scaling result,"Hong and Quan, v6, 16 December, Tables 3 and 7, §§5.3–5.4",https://arxiv.org/html/2603.18373v6
+S034,Notes/10-Vision.md,137,6 · When a label policy changes the direction of a scaling result,§3.3 and Appendix C,https://arxiv.org/html/2603.18373v6#A3
+S035,Practice/06-Tiles.md,133,Examiner's key,"Choi et al., When Sinks Help or Hurt, v4, July 26 2026",https://arxiv.org/html/2604.03316v4
+S036,Notes/07-Upstream.md,47,One word and two prefixes,"Marek & Ryabinin, Eq. 3 and the paragraph on group centering",https://arxiv.org/html/2609.20807v1
+S037,Practice/08-Format.md,23,"Examiner key, source ledger and remediation","Jiang et al., Statistical Ranking and Combinatorial Hodge Theory v2, Definition 2.1, Eq. 6, p. 8",https://arxiv.org/pdf/0811.1067#page=8
+S038,Frontier/Crossed.md,36,"2 · Pair first, then count what was sampled","Owen & Eckles, 2012, §2.2, Theorem 1, Eq. 5",https://arxiv.org/pdf/1106.2125#page=6
+S038,Frontier/Route.md,54,3 · What generalizes?,"Owen & Eckles, §2.2 Theorem 1",https://arxiv.org/pdf/1106.2125#page=6
+S039,Frontier/Information.md,33,Read the table backwards,"Xu et al., ICLR 2020, §§2–3",https://arxiv.org/pdf/2002.10689#page=3
+S039,Frontier/Route.md,27,1 · What did the probe measure?,"Xu et al., ICLR 2020, §§2–3",https://arxiv.org/pdf/2002.10689#page=3
+S040,Notes/17-Mirror.md,47,2 · The public record does not support a clean leaderboard,"Wang et al. v1, Fig. 2",https://arxiv.org/pdf/2211.00593#page=4
+S040,Notes/17-Mirror.md,47,2 · The public record does not support a clean leaderboard,p. 19 before Fig. 15,https://arxiv.org/pdf/2211.00593#page=19
+S041,Notes/18-Submission.md,17,Submission review · A controlled visual intervention,"Clean invariance, Namazifar, Hazarika & Hakkani-Tür, v1, pp. 2–3",https://arxiv.org/pdf/2302.08626#page=2
+S042,Notes/07-Upstream.md,30,A second test for the teaching code,"Rafailov et al., Eq. 7 and the gradient on p. 5",https://arxiv.org/pdf/2305.18290#page=5
+S043,Notes/07-Upstream.md,123,W39 A72 · Does the third line follow the name or the required number?,"Lanham et al., §§2.4 and 2.6, Appendix A",https://arxiv.org/pdf/2307.13702#page=6
+S044,Frontier/Route.md,40,2 · What did the intervention change?,"Zhang & Nanda, ICLR 2024, Table 1",https://arxiv.org/pdf/2309.16042#page=5
+S044,Frontier/Support.md,75,Sources worth arguing with,"Zhang & Nanda, ICLR 2024, Table 1 and §3.2",https://arxiv.org/pdf/2309.16042#page=5
+S044,Notes/03-Map.md,106,A map that passes both climbs,"Zhang & Nanda, ICLR 2024, §5 and Fig. 5",https://arxiv.org/pdf/2309.16042#page=8
+S044,Notes/03-Map.md,106,A map that passes both climbs,"Appendix G.3, Figs. 20–23",https://arxiv.org/pdf/2309.16042#page=23
+S045,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,"V* benchmark, Wu & Xie v2, p. 7",https://arxiv.org/pdf/2312.14135#page=7
+S046,Practice/07-Dispute.md,27,1 · Commit to a prediction before reading the reply,"Wu et al., Jan 23 2024, §3.2, equations 13–15 and footnote 1, p. 4",https://arxiv.org/pdf/2401.12631#page=4
+S047,Notes/14-Architectures.md,130,C · How much of DoRA's extra rank matters?,"Liu et al., v6 §4, equation 5",https://arxiv.org/pdf/2402.09353#page=4
+S047,Notes/14-Architectures.md,176,15.1 · Truncating a learned change and learning a small change,"Liu et al., §4",https://arxiv.org/pdf/2402.09353#page=5
+S048,Practice/05-Diagnosis.md,66,B · Evaluating an SAE edit,"Huang et al., RAVEL, §3.2, p. 5",https://arxiv.org/pdf/2402.17700#page=5
+S048,Practice/05-Diagnosis.md,88,C · Reconstruct a published comparison,"arXiv 2402.17700 v2, Aug 26 2024, §§2.1–2.2",https://arxiv.org/pdf/2402.17700#page=3
+S048,Practice/05-Diagnosis.md,88,C · Reconstruct a published comparison,Table 2,https://arxiv.org/pdf/2402.17700#page=6
+S048,Practice/05-Diagnosis.md,88,C · Reconstruct a published comparison,"App. B.4 and C, Table 6a–e on pp. 17–18",https://arxiv.org/pdf/2402.17700#page=17
+S049,Notes/13-Judge.md,180,4 · W57–58 · A small score change can put the wrong bill in the queue,"When Quantization Affects Confidence of Large Language Models?, v1, §3.1 and Table 2, p. 3",https://arxiv.org/pdf/2405.00632v1#page=3
+S050,Notes/14-Architectures.md,112,A · First choice for the existing interpretation following keep_top_k,"Biderman et al., LoRA Learns Less and Forgets Less, v2, Fig. 1A–B and Tables S1/S5",https://arxiv.org/pdf/2405.09673v2#page=5
+S051,Notes/13-Judge.md,282,W58 · G57 · Keep the actual errors paired,"Accuracy Is Not All You Need, §4.1 and Table 9, p. 15",https://arxiv.org/pdf/2407.09141#page=15
+S052,Evidence/SOURCES.md,17,Evidence needed for the first decisions,MDL-SAEs,https://arxiv.org/pdf/2410.11179#page=4
+S052,Notes/04-PCA.md,125,W17b · A worked answer to the existing index-cost question,version-stamped PDF,https://arxiv.org/pdf/2410.11179#page=4
+S053,Notes/04-PCA.md,125,W17b · A worked answer to the existing index-cost question,"Ayonrinde, Pearce & Sharkey, v1, §4 Eq. 1 and examples p. 4",https://arxiv.org/pdf/2410.11179v1#page=4
+S054,Notes/14-Architectures.md,116,B · An intruder created by an arbitrarily small rank-one change,"Shuttleworth et al., v3, Definition 3.1 and Algorithm 1",https://arxiv.org/pdf/2410.21228#page=4
+S054,Notes/14-Architectures.md,116,B · An intruder created by an arbitrarily small rank-one change,Fig. 8 and the comparison with similar singular values,https://arxiv.org/pdf/2410.21228#page=8
+S055,Practice/08-Format.md,51,"Examiner key, source ledger and remediation","O’Neill, Gumran & Klindt v2, §3.1",https://arxiv.org/pdf/2411.13117#page=3
+S056,Notes/07-Upstream.md,81,A check that can overturn the counterexample,"Ferrando et al., ICLR 2025, pp. 35–36, Fig. 28",https://arxiv.org/pdf/2411.14257#page=35
+S057,Notes/13-Judge.md,301,Independent checks for the remaining weeks,"Sharkey et al., §2.1.4, p. 17",https://arxiv.org/pdf/2501.16496#page=17
+S058,Notes/02-ICL.md,192,Which paper to bring into the room,"Yin & Steinhardt, ICML 2025, Fig. 4",https://arxiv.org/pdf/2502.14010#page=7
+S058,Notes/02-ICL.md,192,Which paper to bring into the room,Appendix Figs. 8–9,https://arxiv.org/pdf/2502.14010#page=12
+S059,Notes/16-Crops.md,79,How many comparisons hold up?,"Kang et al. §5.2, Eq. 4, p. 8",https://arxiv.org/pdf/2503.03321#page=8
+S059,Practice/06-Tiles.md,135,Examiner's key,"Kang et al., ICLR 2025, §5.2 Eq. 4, p. 8",https://arxiv.org/pdf/2503.03321#page=8
+S059,Practice/06-Tiles.md,135,Examiner's key,"Table 5, p. 10",https://arxiv.org/pdf/2503.03321#page=10
+S060,Practice/05-Diagnosis.md,66,B · Evaluating an SAE edit,"Karvonen et al., SAEBench, v4, June 4 2025, RAVEL protocol pp. 15–16 and Table 7",https://arxiv.org/pdf/2503.09532#page=15
+S061,Notes/15-Alternatives.md,61,W43 and 6.3 · Does a second answer indicate a second belief?,"Answer Matching Outperforms Multiple Choice, §2 and Fig. 3",https://arxiv.org/pdf/2507.02856#page=4
+S062,Notes/13-Judge.md,154,New primary evidence beyond the dataset README,"Peter et al., Mind the Gap… or Not?, v2, §5.1, pp. 3–4",https://arxiv.org/pdf/2511.05162v2#page=3
+S062,Notes/13-Judge.md,158,New primary evidence beyond the dataset README,"Appendix A, Table 4, p. 10",https://arxiv.org/pdf/2511.05162v2#page=10
+S062,Notes/13-Judge.md,160,New primary evidence beyond the dataset README,"Appendix C, Table 5, p. 13",https://arxiv.org/pdf/2511.05162v2#page=13
+S063,Notes/13-Judge.md,92,1 · W56 · Two well-calibrated forecasts can sum to 140%,"Calibration Is Not Enough, v3, §3 and Table 1, p. 3",https://arxiv.org/pdf/2601.08064v3#page=3
+S064,Notes/10-Vision.md,25,A missing image can move two diagnostics without moving the object odds,"Hong and Quan, December 16 revision v6, §§3.2–3.5",https://arxiv.org/pdf/2603.18373#page=4
+S064,Notes/10-Vision.md,46,A missing image can move two diagnostics without moving the object odds,Tables 3–5,https://arxiv.org/pdf/2603.18373#page=7
+S065,Notes/02-ICL.md,202,A second discrepancy and a rival control,"Bajaj et al., v1, Fig. 2 and Tables A1–A2",https://arxiv.org/pdf/2604.01094v1#page=13
+S066,Notes/10-Vision.md,17,A patch can transfer evidence and still score zero,"Nooralahzadeh et al., v2, Table 2 and §6",https://arxiv.org/pdf/2604.09364#page=5
+S067,Practice/08-Format.md,47,"Examiner key, source ledger and remediation","Definition 3.3 and Eq. 6, p. 5",https://arxiv.org/pdf/2605.31245#page=5
+S067,Practice/08-Format.md,49,"Examiner key, source ledger and remediation","Appendix A, p. 13",https://arxiv.org/pdf/2605.31245#page=13
+S067,Practice/08-Format.md,49,"Examiner key, source ledger and remediation","Lemma B.3, p. 17",https://arxiv.org/pdf/2605.31245#page=17
+S068,Notes/17-Mirror.md,47,2 · The public record does not support a clean leaderboard,"Gong et al., Appendix C.1.7",https://arxiv.org/pdf/2607.01940#page=28
+S068,Notes/17-Mirror.md,49,2 · The public record does not support a clean leaderboard,"retrieved PDF stamped v3, abstract",https://arxiv.org/pdf/2607.01940#page=1
+S068,Notes/17-Mirror.md,49,2 · The public record does not support a clean leaderboard,Table 1,https://arxiv.org/pdf/2607.01940#page=5
+S068,Notes/17-Mirror.md,49,2 · The public record does not support a clean leaderboard,Table 8,https://arxiv.org/pdf/2607.01940#page=26
+S068,Notes/17-Mirror.md,53,2 · The public record does not support a clean leaderboard,"Gong et al., Tables 2, 7, 9 and 10",https://arxiv.org/pdf/2607.01940#page=7
+S068,Notes/17-Mirror.md,53,2 · The public record does not support a clean leaderboard,C.1.3–6,https://arxiv.org/pdf/2607.01940#page=27
+S068,Notes/17-Mirror.md,60,2 · The public record does not support a clean leaderboard,Table 7,https://arxiv.org/pdf/2607.01940#page=22
+S068,Notes/17-Mirror.md,72,3 · How far can a cheap cue carry a ranking?,"Table 10, p. 28",https://arxiv.org/pdf/2607.01940#page=28
+S069,Notes/10-Vision.md,147,W48 · When 400/400 also means 1/400,"Salazar et al., Pathways of Visual Information Flow in Vision-Language Models, v2, Oct 22, §2",https://arxiv.org/pdf/2607.03358#page=3
+S069,Notes/10-Vision.md,147,W48 · When 400/400 also means 1/400,§4.1 and Table 3,https://arxiv.org/pdf/2607.03358#page=8
+S069,Notes/10-Vision.md,147,W48 · When 400/400 also means 1/400,Appendix B.3 and Table 9,https://arxiv.org/pdf/2607.03358#page=23
+S069,Notes/10-Vision.md,155,W48 · When 400/400 also means 1/400,Appendix A.1,https://arxiv.org/pdf/2607.03358#page=14
+S069,Notes/10-Vision.md,161,W48 · When 400/400 also means 1/400,Table 2,https://arxiv.org/pdf/2607.03358#page=5
+S070,Notes/11-Publisher.md,11,Answer and a shortcut for the instructor,§4 and Figure 6,https://arxiv.org/pdf/2607.03365v1#page=8
+S070,Notes/11-Publisher.md,11,Answer and a shortcut for the instructor,Table 8,https://arxiv.org/pdf/2607.03365v1#page=17
+S070,Notes/11-Publisher.md,11,Answer and a shortcut for the instructor,Figure 17a and Algorithm 2,https://arxiv.org/pdf/2607.03365v1#page=21
+S070,Notes/11-Publisher.md,19,Answer and a shortcut for the instructor,Algorithm 1,https://arxiv.org/pdf/2607.03365v1#page=20
+S070,Notes/11-Publisher.md,27,Answer and a shortcut for the instructor,"source-override index, Eq. 4",https://arxiv.org/pdf/2607.03365v1#page=8
+S070,Notes/11-Publisher.md,43,The discriminating experiment,Appendix L,https://arxiv.org/pdf/2607.03365v1#page=16
+S070,Notes/11-Publisher.md,43,The discriminating experiment,Appendix M,https://arxiv.org/pdf/2607.03365v1#page=17
+S071,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"Same Question, Different Answers, v1, §3.2",https://arxiv.org/pdf/2607.22554v1#page=4
+S071,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"metrics and sample sizes, p. 5",https://arxiv.org/pdf/2607.22554v1#page=5
+S071,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"Tables 1–2, p. 6",https://arxiv.org/pdf/2607.22554v1#page=6
+S071,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"Table 11, p. 25",https://arxiv.org/pdf/2607.22554v1#page=25
+S071,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"Table 15, p. 26",https://arxiv.org/pdf/2607.22554v1#page=26
+S072,Notes/12-Cues.md,48,Why this changes the reading,"Adam Elimadi, *Why Does Robustness Reduce Superposition?*, §5, Eqs. 9–10 and Figs. 3–4",https://arxiv.org/pdf/2608.22155v1#page=6
+S072,Notes/12-Cues.md,48,Why this changes the reading,structured-data code,https://arxiv.org/pdf/2608.22155v1#page=9
+S072,Notes/12-Cues.md,54,One more check before using the interference plot,"Equations 4–7, p. 3",https://arxiv.org/pdf/2608.22155v1#page=3
+S073,Notes/10-Vision.md,15,A patch can transfer evidence and still score zero,"Zhang, v1, method p. 3 and Table 1",https://arxiv.org/pdf/2610.00024#page=3
+S074,Notes/17-Mirror.md,28,1 · A referee's test of a mechanism claim,"§3, Eqs. 4–5",https://arxiv.org/pdf/2610.02173#page=4
+S074,Notes/17-Mirror.md,28,1 · A referee's test of a mechanism claim,"Appendix L, pp. 49–51",https://arxiv.org/pdf/2610.02173#page=49
+S074,Notes/17-Mirror.md,47,2 · The public record does not support a clean leaderboard,"Ahmad et al., Table 31",https://arxiv.org/pdf/2610.02173#page=50
+S075,Notes/15-Alternatives.md,87,Does similar accuracy rescue a visibility claim?,"Taylor et al., UK AISI, Evidence & Trends in AI Monitorability, v1, Dec 2, Appendix D.3 Table 7",https://arxiv.org/pdf/2612.03862v1#page=39
+S076,Evidence/SOURCES.md,50,"Third edition · what to trust, and how far",Wrona v1,https://arxiv.org/pdf/2612.06206#page=11
+S076,Frontier/Graphs.md,9,Three kinds of evidence,"Wrona, December 2026 preprint v1, Eqs. 1–2 and Table 2",https://arxiv.org/pdf/2612.06206#page=2
+S076,Frontier/Graphs.md,13,Change the sampling question,"Tables 8–9, p. 11",https://arxiv.org/pdf/2612.06206#page=11
+S076,Frontier/Route.md,41,2 · What did the intervention change?,"Wrona, December 2026 preprint, Tables 8–9",https://arxiv.org/pdf/2612.06206#page=11
+S077,Notes/15-Alternatives.md,33,Timing matters even when the answer prefix is held fixed,"Kang, Tang & Deng, From Digits to Operands, v1, Dec 20, §4.5 Table 7",https://arxiv.org/pdf/2612.33168#page=6
+S077,Notes/15-Alternatives.md,33,Timing matters even when the answer prefix is held fixed,"Appendix D, Tables 12–13",https://arxiv.org/pdf/2612.33168#page=13
+S077,Notes/15-Alternatives.md,38,Timing matters even when the answer prefix is held fixed,Table 8 and §5,https://arxiv.org/pdf/2612.33168#page=7
+S078,Evidence/SOURCES.md,16,Evidence needed for the first decisions,V* comparison,https://borowiecki.dev/pdf/2610.15855#page=27
+S078,FORECASTS.md,14,Two open calls,V* margins,https://borowiecki.dev/pdf/2610.15855#page=27
+S078,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,PDF mirror bearing the v2 stamp,https://borowiecki.dev/pdf/2610.15855
+S078,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,"Table 15, p. 27",https://borowiecki.dev/pdf/2610.15855#page=27
+S078,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,"§§4–5 and Table 4, pp. 8–9",https://borowiecki.dev/pdf/2610.15855#page=8
+S078,Notes/16-Crops.md,11,V* · Do new hits explain the gain?,"Table 14, p. 26",https://borowiecki.dev/pdf/2610.15855#page=26
+S078,Notes/16-Crops.md,39,V* · Which extra assumption buys a positive sign?,"PDF mirror, intervention and Table 4 pp. 8–9",https://borowiecki.dev/pdf/2610.15855#page=8
+S078,Notes/16-Crops.md,39,V* · Which extra assumption buys a positive sign?,Table 14 p. 26,https://borowiecki.dev/pdf/2610.15855#page=26
+S078,Notes/16-Crops.md,39,V* · Which extra assumption buys a positive sign?,Table 15 p. 27,https://borowiecki.dev/pdf/2610.15855#page=27
+S078,Notes/16-Crops.md,77,How many comparisons hold up?,"Appendix B, p. 24",https://borowiecki.dev/pdf/2610.15855#page=24
+S078,Notes/16-Crops.md,77,How many comparisons hold up?,"Appendix C, pp. 25–26",https://borowiecki.dev/pdf/2610.15855#page=26
+S078,Notes/16-Crops.md,79,How many comparisons hold up?,"Table 9 and Appendix A.9, pp. 21–22",https://borowiecki.dev/pdf/2610.15855#page=21
+S078,Notes/16-Crops.md,79,How many comparisons hold up?,"Zhang Table 7, p. 18",https://borowiecki.dev/pdf/2610.15855#page=18
+S078,Notes/16-Crops.md,79,How many comparisons hold up?,"Table 12, p. 23",https://borowiecki.dev/pdf/2610.15855#page=23
+S078,Practice/02-Worked.md,35,A real paper under independent criticism,"PDF, Table 4",https://borowiecki.dev/pdf/2610.15855#page=9
+S078,Practice/02-Worked.md,35,A real paper under independent criticism,Tables 14–15,https://borowiecki.dev/pdf/2610.15855#page=26
+S079,Evidence/SOURCES.md,47,"Third edition · what to trust, and how far",Eldagla et al. v2,https://borowiecki.dev/pdf/2611.10297#page=3
+S079,Frontier/Pairing.md,51,A paper worth challenging carefully,"Workshop manuscript §§2–5, Tables 1–2 and Fig. 2",https://borowiecki.dev/pdf/2611.10297#page=2
+S079,Frontier/Pairing.md,51,A paper worth challenging carefully,Limitations and §8,https://borowiecki.dev/pdf/2611.10297#page=4
+S079,Frontier/Route.md,29,1 · What did the probe measure?,"Eldagla et al., November 2026, workshop, §§2–5 and 8",https://borowiecki.dev/pdf/2611.10297#page=3
+S080,Notes/15-Alternatives.md,73,W45 · Three ways a monitor comparison can change its answer,"Parikh et al., METR, Measuring AI Abilities to Conceal and Detect Off Task Actions, Appendix G.4, Tables 30–31",https://evals.alignment.org/monitorability-paper.pdf#page=101
+S081,Notes/07-Upstream.md,5,"Preference updates, name swaps and a hidden shortcut",ARENA-education/ARENA_materials,https://github.com/ARENA-education/ARENA_materials
+S081,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,ARENA-education/ARENA_materials,https://github.com/ARENA-education/ARENA_materials
+S082,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,26156fc,https://github.com/ARENA-education/ARENA_materials/commit/26156fca78b931ebac03bc1ba74b11152441ecdc
+S083,Notes/07-Upstream.md,9,"Preference updates, name swaps and a hidden shortcut",last commit,https://github.com/ARENA-education/ARENA_materials/commit/751300ca1204e20f96c24d926b970857dba0f500
+S083,Notes/07-Upstream.md,28,A second test for the teaching code,new tests at lines 722–753,https://github.com/ARENA-education/ARENA_materials/commit/751300ca1204e20f96c24d926b970857dba0f500
+S083,Notes/07-Upstream.md,93,How to read the DPO intervention,751300c,https://github.com/ARENA-education/ARENA_materials/commit/751300ca1204e20f96c24d926b970857dba0f500
+S084,Notes/01-Changes.md,11,"The release, the later merges and the open draft",main history,https://github.com/ARENA-education/ARENA_materials/commits/main/
+S085,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,#1315,https://github.com/ARENA-education/ARENA_materials/pull/1315
+S086,Notes/01-Changes.md,9,"The release, the later merges and the open draft",#1321,https://github.com/ARENA-education/ARENA_materials/pull/1321
+S086,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,#1321,https://github.com/ARENA-education/ARENA_materials/pull/1321
+S086,Notes/07-Upstream.md,85,How to read the DPO intervention,"PR #1321, evidence under part d",https://github.com/ARENA-education/ARENA_materials/pull/1321
+S087,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,file list,https://github.com/ARENA-education/ARENA_materials/pull/1321/files
+S087,Notes/07-Upstream.md,144,W39 A72 · Does the third line follow the name or the required number?,#1321 file list,https://github.com/ARENA-education/ARENA_materials/pull/1321/files
+S088,Notes/01-Changes.md,9,"The release, the later merges and the open draft",#1322,https://github.com/ARENA-education/ARENA_materials/pull/1322
+S088,Notes/07-Upstream.md,9,"Preference updates, name swaps and a hidden shortcut",Draft #1322,https://github.com/ARENA-education/ARENA_materials/pull/1322
+S088,Notes/07-Upstream.md,20,X9 · Can a preference update make its winner rarer?,author’s evidence under #1322,https://github.com/ARENA-education/ARENA_materials/pull/1322
+S088,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,#1322,https://github.com/ARENA-education/ARENA_materials/pull/1322
+S089,Notes/01-Changes.md,9,"The release, the later merges and the open draft",#1323,https://github.com/ARENA-education/ARENA_materials/pull/1323
+S089,Notes/07-Upstream.md,10,"Preference updates, name swaps and a hidden shortcut",Open #1323,https://github.com/ARENA-education/ARENA_materials/pull/1323
+S089,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,#1323,https://github.com/ARENA-education/ARENA_materials/pull/1323
+S090,Notes/07-Upstream.md,5,"Preference updates, name swaps and a hidden shortcut",public index,https://github.com/ARENA-education/ARENA_materials/pulls
+S091,Notes/17-Mirror.md,27,1 · A referee's test of a mechanism claim,code landing page,https://github.com/BasisResearch/hydra-paper
+S092,Notes/02-ICL.md,200,A second discrepancy and a rival control,authors' code overview,https://github.com/JoyC177/Induction_Heads_ICL
+S093,Practice/05-Diagnosis.md,56,A · A local measurement,Jacobian lens,https://github.com/TSGLAB/Interpretability_Survey_Safety
+S094,Practice/05-Diagnosis.md,56,A · A local measurement,probe exercise,https://github.com/TSGLAB/Interpretability_Survey_Safety/blob/main/notebooks/04_intermediate_computation/05_probing_classifiers.ipynb
+S095,Practice/07-Dispute.md,31,1 · Commit to a prediction before reading the reply,The authors' model_utils.py,https://github.com/amakelov/activation-patching-illusion/blob/main/model_utils.py
+S096,Notes/15-Alternatives.md,21,W43 · When both correct is the wrong endpoint,protocol repository,https://github.com/besionisrael/before-choice
+S097,Notes/01-Changes.md,9,"The release, the later merges and the open draft",original upstream,https://github.com/callummcdougall/ARENA_3.0
+S097,Notes/07-Upstream.md,5,"Preference updates, name swaps and a hidden shortcut",former upstream URL,https://github.com/callummcdougall/ARENA_3.0
+S097,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,Original ARENA,https://github.com/callummcdougall/ARENA_3.0
+S098,Practice/05-Diagnosis.md,88,C · Reconstruct a published comparison,Public repository,https://github.com/explanare/ravel
+S099,Notes/15-Alternatives.md,100,Does similar accuracy rescue a visibility claim?,the Luo code,https://github.com/g-luo/vlm_cross_modal_reps/
+S100,Notes/13-Judge.md,270,German bonus · Check the obligation before the answer,"Google Research's MGSM-Rev2 README, dataset description and replacement indexing",https://github.com/google-research-datasets/MGSM-Rev2/blob/main/README.md
+S101,Notes/10-Vision.md,137,6 · When a label policy changes the direction of a scaling result,repository snapshot,https://github.com/hongrui16/ToSeeorToPlease
+S102,Notes/13-Judge.md,96,2 · W55 and W60 · A paper whose headline can be reproduced only in part,linked project,https://github.com/kazemf78/llm-consistency-study
+S103,Notes/14-Architectures.md,45,2 · External check for 5.7. The same paper offers a tougher transfer task,"reference README, “Run verify first”",https://github.com/kirillTerra/split-prefill
+S104,Notes/17-Mirror.md,47,2 · The public record does not support a clean leaderboard,"Bal's software README, Pythia example",https://github.com/mohamed-bal/relay-counterweight
+S105,Notes/17-Mirror.md,88,4 · When a counterweight makes damage worse,"author repository, Findings 2–4",https://github.com/mohamed-bal/relay-or-counterweight-paper
+S106,Frontier/Pairing.md,73,A paper worth challenging carefully,Project index,https://github.com/mohamed-eldagla/Uncertainty-Not-Concealment/
+S107,Evidence/SOURCES.md,47,"Third edition · what to trust, and how far",public LLaVA path,https://github.com/mohamed-eldagla/Uncertainty-Not-Concealment/blob/main/llava_behavioral_cls.py
+S107,Frontier/Pairing.md,73,A paper worth challenging carefully,LLaVA script on main,https://github.com/mohamed-eldagla/Uncertainty-Not-Concealment/blob/main/llava_behavioral_cls.py
+S107,Frontier/Route.md,29,1 · What did the probe measure?,public scoring path,https://github.com/mohamed-eldagla/Uncertainty-Not-Concealment/blob/main/llava_behavioral_cls.py
+S108,Notes/05-Replay.md,51,3 · Follow the text to its use before freezing it,"B01 README, 002e053, W02 second exercise",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/002e0532394bc17d1a710954453974d4c8ec68f2/research_track/blocks/B01/README.md
+S108,Notes/05-Replay.md,52,3 · Follow the text to its use before freezing it,"Same version, W03 rules and Break it",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/002e0532394bc17d1a710954453974d4c8ec68f2/research_track/blocks/B01/README.md
+S109,Evidence/SOURCES.md,28,Primary records recovered in the stronger review,B10,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/README.md
+S109,HANDOFF.md,71,3 · W48 · Record ownership,research_track/blocks/B10/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/README.md
+S109,Notes/01-Changes.md,15,What the second review changed,B10 at the #443 revision,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/README.md
+S109,Notes/09-Witness.md,7,W48 · The other baseline changes the answer,"B10 README at the reviewed #443 revision, rendered 372–380, 407–431",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/README.md
+S110,Notes/05-Replay.md,61,4 · W46–47 image replay has three independent failure modes,research_track/blocks/B10/common.py at 29ea64b,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/common.py
+S111,Evidence/SOURCES.md,28,Primary records recovered in the stronger review,Donor,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/donor.py
+S111,Notes/09-Witness.md,39,W48 · The other baseline changes the answer,"Donor.answer_logits, rendered 541–565",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/donor.py
+S112,Notes/09-Witness.md,39,W48 · The other baseline changes the answer,"Exercise contracts, rendered 959–989",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/29ea64b592d91983da1d486f1e0e6ee06ba6b074/research_track/blocks/B10/exercises.py
+S113,Notes/09-Witness.md,100,One question in the optional replay,"research_track/blocks/B10/README.md, W48, optional masked-padding discussion around lines 511–518",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/README.md#L511-L518
+S113,Notes/09-Witness.md,137,2 · Can the width result certify the four-round intervals?,"B10 README, W48 optional replay, lines 511–518",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/README.md#L511-L518
+S114,Notes/09-Witness.md,92,1 · W48 correction to our opening analysis,"test_w48_padding.py, lines 87–104",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/test_w48_padding.py#L87-L104
+S115,Notes/09-Witness.md,87,1 · W48 correction to our opening analysis,"research_track/blocks/B10/w48_padding.py, lines 8–14 and 25–26",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/w48_padding.py#L8-L26
+S115,Notes/09-Witness.md,88,1 · W48 correction to our opening analysis,Lines 29–54,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/w48_padding.py#L29-L54
+S115,Notes/09-Witness.md,89,1 · W48 correction to our opening analysis,Lines 57–108,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/w48_padding.py#L57-L108
+S115,Notes/09-Witness.md,90,1 · W48 correction to our opening analysis,Lines 111–146,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/w48_padding.py#L111-L146
+S115,Notes/09-Witness.md,91,1 · W48 correction to our opening analysis,Lines 173–198,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/341585079a082a4f18383ca634cf63bef27bb80a/research_track/blocks/B10/w48_padding.py#L173-L198
+S116,HANDOFF.md,127,5 · W17b · What did the extra states buy?,research_track/blocks/B04/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S116,Notes/04-PCA.md,9,W17b · A change in the basis can come entirely from the means,"B04 README, W17, second exercise after `--more-text`, rendered 494",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S116,Notes/04-PCA.md,50,What the released counts force,"W17 and W17b, 4d49602",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S116,Notes/04-PCA.md,82,W17b · A reversal hiding behind the fixed-count success,README at 4d49602,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S116,Notes/04-PCA.md,112,W17b · A worked answer to the existing index-cost question,"W17 README, rendered 495–496",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S116,Notes/05-Replay.md,54,3 · Follow the text to its use before freezing it,"B04 README, 4d49602, W16 and W17",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/README.md
+S117,Evidence/SOURCES.md,14,Evidence needed for the first decisions,scorer,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S117,Notes/04-PCA.md,17,W17b · A change in the basis can come entirely from the means,W17b.py at 4d49602,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S117,Notes/04-PCA.md,50,What the released counts force,The actual scorer,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S117,Notes/04-PCA.md,82,W17b · A reversal hiding behind the fixed-count success,w17b.py at 4d49602,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S117,Notes/04-PCA.md,143,2 · Two routes by which the comparator moves,"Source, W17b at #507",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S117,Notes/04-PCA.md,156,A boundary the current check cannot express,rival and check_with,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/4d496024183f9ce116ef41e4544f53ebc8231b05/research_track/blocks/B04/w17b.py
+S118,Evidence/SOURCES.md,26,Primary records recovered in the stronger review,W52,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w52.py
+S118,Notes/03-Map.md,13,W52 · The missing corner costs no learner run,"w52.py at 6057bb2, hold and experiment, rendered 1642–1684",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w52.py
+S118,Notes/03-Map.md,40,W52 · Two controls already paid for,"implementation at 6057bb2, `Sentences`, `single_map`, `ranked`, `experiment`, `by_word`, `at_to`, `by_hand`, `STEPS`",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w52.py
+S119,Evidence/SOURCES.md,26,Primary records recovered in the stronger review,W54,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w54.py
+S119,Notes/02-ICL.md,11,W54 · Can a coin toss explain the two 59s?,code at 6057bb2,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w54.py
+S119,Notes/02-ICL.md,48,What the actual GPT-2 exercise can settle,"Lab at 6057bb2, via #501",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6057bb21b5b58005187dedbc81bd0cab37cd5459/research_track/blocks/B11/w54.py
+S120,Notes/05-Replay.md,37,3 · Follow the text to its use before freezing it,B05 README at 6938da3,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/6938da377aa8b2b987255b202c2ca896536dc3a6/research_track/blocks/B05/README.md
+S121,Evidence/SOURCES.md,27,Primary records recovered in the stronger review,B09,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,HANDOFF.md,99,4 · W44 · Who escapes the alarm?,research_track/blocks/B09/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/01-Changes.md,15,What the second review changed,B09 guide,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,7,W44–45 · What the actual monitor buys,actual B09 README at 773909a,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,19,W44 · Where did the missed alarms go?,W44 write-up,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,29,W45 · A cheap rival beats the displayed network on both averages,W45 comparison,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,57,W44 · A ring and a usable first ticket,"displayed panel at 773909a, W44 second move and interpretation",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,69,W45 · Can the policy also save a ticket?,"W45 threshold, story results and ticket accounting",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S121,Notes/08-Monitors.md,222,Changes to protect and the spoiler check,W44 bonus,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/README.md
+S122,Notes/08-Monitors.md,51,W45 · A cheap rival beats the displayed network on both averages,collector at the same pin,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B09/collect_sums.py
+S123,Evidence/SOURCES.md,25,Primary records recovered in the stronger review,B11 guide,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S123,HANDOFF.md,15,1 · W54 · Rule or lookup,research_track/blocks/B11/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S123,HANDOFF.md,43,2 · W52 · Free versus clamped heads,research_track/blocks/B11/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S123,Notes/01-Changes.md,15,What the second review changed,B11 guide,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S123,Notes/02-ICL.md,7,W54 · Can a coin toss explain the two 59s?,the B11 guide at 773909a,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S123,Notes/03-Map.md,7,W52 · The missing corner costs no learner run,"the B11 guide, W52, rendered 345–349",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/README.md
+S124,Evidence/SOURCES.md,12,Evidence needed for the first decisions,B11,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/01-Changes.md,8,"The release, the later merges and the open draft",B11 plan,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/01-Changes.md,31,Two open topics in the shared texts,B11 draft,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/01-Changes.md,94,What the files make possible,draft B11 week file,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/01-Changes.md,103,What depends on a focus ID?,B11 weeks.json,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/02-ICL.md,48,What the actual GPT-2 exercise can settle,"Plan at 773909a, W54",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/02-ICL.md,76,Independent study · Which gap shrinks?,"Draft research_track/blocks/B11/weeks.json at 773909ae1, rendered lines 1432–1457",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/03-Map.md,40,W52 · Two controls already paid for,"draft plan, W52.investigation through W52.statistics",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/03-Map.md,116,W52 · One measurement has a different guarantee from four,"Same B11 path, W52.investigation and check, 1356–1381",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,125,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"B11 W55.output/check, rendered 1505–1516",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,133,3 · W59 · A translator can preserve the total and still change the contract,"research_track/blocks/B11/weeks.json → G52.transfer, rendered lines 2273–2294",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,188,W51 · Match the count and change carry propagation,"research_track/blocks/B11/weeks.json, W51.output, rendered 1313–1317",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,203,W53 · Which unit bears the accusation?,"W53.check and the search matrix, rendered 1416–1426",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,207,W55 · Does counting successful recipes estimate another lab's odds?,W55's 64 interpretations,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,211,"6 · Evidence ledger, superseded concerns and remaining unknowns",B11,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S124,Notes/13-Judge.md,290,Independent checks for the remaining weeks,B11 week file,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B11/weeks.json
+S125,Evidence/SOURCES.md,29,Primary records recovered in the stronger review,B12,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/README.md
+S125,HANDOFF.md,155,6 · W56 · Which honest model?,research_track/blocks/B12/README.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/README.md
+S125,Notes/01-Changes.md,15,What the second review changed,B12 guide,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/README.md
+S125,Notes/13-Judge.md,7,W56 · Two lotteries can disagree even with the scores frozen,B12 README at draft 773909a,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/README.md
+S125,Notes/13-Judge.md,34,W58–60 · Which differences survive a fair comparison?,the same pinned B12 guide,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/README.md
+S126,HANDOFF.md,187,Six more questions to try,W59,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/01-Changes.md,32,Two open topics in the shared texts,B12 draft,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/01-Changes.md,103,What depends on a focus ID?,B12 weeks.json,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,7,W56 · Two lotteries can disagree even with the scores frozen,week plan,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,125,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"B12 W60.output/check, rendered 952–963",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,166,4 · W57–58 · A small score change can put the wrong bill in the queue,W57.output,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,211,"6 · Evidence ledger, superseded concerns and remaining unknowns",B12,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,235,W59 · L2 · Optional extension,"B12 weeks, W59, rendered lines 894–926",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,274,W58 · G57 · Keep the actual errors paired,"W58.output and W58.check, lines 858–888",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Notes/13-Judge.md,290,Independent checks for the remaining weeks,B12 file,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Practice/08-Format.md,68,"Examiner key, source ledger and remediation","B12 W60.statistics, rendered lines 959–963",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S126,Practice/08-Format.md,78,"Examiner key, source ledger and remediation","B12 W59.statistics, rendered 921–926",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/B12/weeks.json
+S127,Notes/08-Monitors.md,7,W44–45 · What the actual monitor buys,draft block index,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/blocks/README.md
+S128,Notes/02-ICL.md,223,W54 · Which cross-modal advantage survives deleting a task?,"research_track/guides/comparisons.md, W54 A50",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/guides/comparisons.md
+S128,Notes/08-Monitors.md,182,W42 and W45 · What exactly was frozen?,"draft research_track/guides/comparisons.md, W45 cost example",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/guides/comparisons.md
+S128,Notes/15-Alternatives.md,65,W45 · Three ways a monitor comparison can change its answer,"draft research_track/guides/comparisons.md, W45",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/guides/comparisons.md
+S129,Notes/08-Monitors.md,222,Changes to protect and the spoiler check,math studio,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/773909ae1ca88687cdd57b1eafa1de6f854060d8/research_track/guides/math_studio.md
+S130,Notes/05-Replay.md,53,3 · Follow the text to its use before freezing it,"B03 README, db9ed53, W15 and W15b",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/db9ed5373a99d0eb93547c0edbc648cd9ede7d01/research_track/blocks/B03/README.md
+S131,Evidence/SOURCES.md,14,Evidence needed for the first decisions,W17b artifact,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S131,FORECASTS.md,14,Two open calls,W17b summary,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S131,Notes/04-PCA.md,19,W17b · A change in the basis can come entirely from the means,saved fit sizes,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S131,Notes/04-PCA.md,38,W17b · A change in the basis can come entirely from the means,"saved rows, rendered 1364–1448 and 1795–1879",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S131,Notes/04-PCA.md,50,What the released counts force,"W17b.json, dd3f85c",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S131,Notes/04-PCA.md,82,W17b · A reversal hiding behind the fixed-count success,"W17b.json, dd3f85c",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/dd3f85c04180c8a18fc1dc3437e52f8045f2f2f8/research_track/blocks/B04/results/W17b.json
+S132,Notes/01-Changes.md,36,Two open topics in the shared texts,release README,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/README.md#L35-L40
+S133,Notes/01-Changes.md,119,How to compare three alternative prompts,B07,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B07/weeks.json
+S134,Notes/08-Monitors.md,162,W40 · The other runs can answer a different question,"research_track/blocks/B08/README.md, W40",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B08/README.md
+S135,Notes/01-Changes.md,120,How to compare three alternative prompts,B08,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B08/weeks.json
+S136,Notes/15-Alternatives.md,7,W43 · When both correct is the wrong endpoint,"research_track/blocks/B09/README.md, W43",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B09/README.md
+S137,Notes/08-Monitors.md,178,W42 and W45 · What exactly was frozen?,"research_track/blocks/B09/loop_lab.py, week 42",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B09/loop_lab.py
+S138,Notes/10-Vision.md,141,W48 · When 400/400 also means 1/400,research_track/blocks/B10/EXERCISE.md,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/EXERCISE.md
+S139,Notes/10-Vision.md,75,3 · W50 · Which part of hue survived?,"research_track/blocks/B10/README.md, W50",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/README.md
+S139,Notes/10-Vision.md,95,4 · W49 · Nearly perfect gradient alignment can hide the entire effect of a controlled edit,"research_track/blocks/B10/README.md, W49",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/README.md
+S139,Practice/06-Tiles.md,7,Blind defense · Did the model use the image?,research_track/blocks/B10/README.md at the packaged commit,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/README.md
+S140,Notes/10-Vision.md,121,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",w46_matching.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/w46_matching.py
+S141,Notes/10-Vision.md,121,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",w47_neighbors.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/w47_neighbors.py
+S141,Practice/06-Tiles.md,7,Blind defense · Did the model use the image?,w47_neighbors.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/w47_neighbors.py
+S142,Notes/10-Vision.md,95,4 · W49 · Nearly perfect gradient alignment can hide the entire effect of a controlled edit,w49_overlap.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/w49_overlap.py
+S143,Notes/10-Vision.md,75,3 · W50 · Which part of hue survived?,w50_objectives.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/w50_objectives.py
+S144,Notes/01-Changes.md,121,How to compare three alternative prompts,B10,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B10/weeks.json
+S145,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",W55_ways.json,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B11/results/W55_ways.json
+S146,Notes/13-Judge.md,188,W51 · Match the count and change carry propagation,w51.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B11/w51.py
+S147,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",bills.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/bills.py
+S148,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",W59.json,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/results/W59.json
+S149,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",answers.json,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/results/answers.json
+S150,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",test_vouchers.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/test_vouchers.py
+S151,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",w58.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/w58.py
+S152,Notes/13-Judge.md,225,"6 · Evidence ledger, superseded concerns and remaining unknowns",w59.py,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/f6e319a57f7aee9ce7afcd5a75d184986988b916/research_track/blocks/B12/w59.py
+S153,Notes/14-Architectures.md,96,4 · 15.1. What does it mean to need four directions?,The retrieved plan,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/research/astra-course-review-1217/research/astra-course-review-1217/plans/15.1.md
+S154,Notes/14-Architectures.md,13,1 · 5.7. The French entry brought back German,5.7 plan,https://github.com/shinobiultra/ARENA_3.0_Extended/blob/research/astra-course-review-1217/research/astra-course-review-1217/plans/5.7.md
+S155,Notes/14-Architectures.md,76,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,"design, Part 3",https://github.com/shinobiultra/ARENA_3.0_Extended/blob/research/astra-course-review-1217/research/astra-course-review-1217/plans/6.3.md
+S156,Notes/01-Changes.md,50,First-parent reconstruction,0df96e623,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/0df96e623077bc2219f4f2405f5164bd97c51016
+S157,Notes/05-Replay.md,15,After the W05 freeze · two equal texts can still change splits,#502's commit,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/142945b110ca71b169b3b30ea348fda3834a96c1
+S158,Notes/09-Witness.md,77,Which measurements supersede which?,#503 integration diff,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/1530242658682f1c7a318fa5755021d4a78e4e9c
+S159,Notes/01-Changes.md,51,First-parent reconstruction,1590e8629,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/1590e86293b6062e3be5a5c144d32c481ae5a36a
+S160,Notes/01-Changes.md,74,First-parent reconstruction,17c182c9f,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/17c182c9fb9f306713f490a3b8a94fcb7b86cb11
+S161,Notes/01-Changes.md,68,First-parent reconstruction,22c6d3fbd,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/22c6d3fbd51f21acd9f26bdf08e8ae4f074d9564
+S162,Notes/01-Changes.md,66,First-parent reconstruction,2355aedfd,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/2355aedfd725ea3f1aa9e07a048735c1c94630bd
+S163,Notes/01-Changes.md,81,First-parent reconstruction,pilot branch,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/241ee1bf9e37bb24c8dee028d94a7126ce42a6b7
+S164,Notes/14-Architectures.md,96,4 · 15.1. What does it mean to need four directions?,262edfa file tree,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/262edfaa914788fab895c7205409538283b8d848
+S165,Notes/01-Changes.md,69,First-parent reconstruction,28cb1a055,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/28cb1a0553f3821e2d16749cd54b1c67a46fbf39
+S166,Notes/01-Changes.md,54,First-parent reconstruction,2ba8f86da,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/2ba8f86da18fbf87280f1aa1ead4c3b4a7d883f6
+S167,Notes/01-Changes.md,63,First-parent reconstruction,2e77c033e,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/2e77c033e3bb63376f5505a8da98747b38f58f14
+S168,Evidence/SOURCES.md,15,Evidence needed for the first decisions,W48 changes,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/341585079a082a4f18383ca634cf63bef27bb80a
+S168,Notes/09-Witness.md,22,W48 · The other baseline changes the answer,masked-padding study,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/341585079a082a4f18383ca634cf63bef27bb80a
+S168,Notes/09-Witness.md,83,1 · W48 correction to our opening analysis,"direct commit 341585079, reached from #503",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/341585079a082a4f18383ca634cf63bef27bb80a
+S168,Notes/09-Witness.md,96,1 · W48 correction to our opening analysis,"README diff, lines 511–518",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/341585079a082a4f18383ca634cf63bef27bb80a
+S169,Notes/01-Changes.md,71,First-parent reconstruction,34636c695,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/34636c6958abdfc696ec6a46c49199b951433721
+S169,Notes/07-Upstream.md,121,W39 A72 · Does the third line follow the name or the required number?,9.3 file list,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/34636c6958abdfc696ec6a46c49199b951433721
+S170,Notes/01-Changes.md,7,"The release, the later merges and the open draft",351c8e7,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/351c8e7d7624063f9da94a55519f7b95565c59fb
+S170,Notes/01-Changes.md,81,First-parent reconstruction,351c8e7,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/351c8e7d7624063f9da94a55519f7b95565c59fb
+S171,Notes/13-Judge.md,88,1 · W56 · Two well-calibrated forecasts can sum to 140%,later change record,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/39deee2862585768e488c80f4bfe458af40425a0
+S171,Notes/13-Judge.md,219,"6 · Evidence ledger, superseded concerns and remaining unknowns",39deee2,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/39deee2862585768e488c80f4bfe458af40425a0
+S172,Evidence/SOURCES.md,11,Evidence needed for the first decisions,40484af,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/40484afce54b3bebd585b5c496cb40d139cf4986
+S172,Notes/01-Changes.md,7,"The release, the later merges and the open draft",40484af,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/40484afce54b3bebd585b5c496cb40d139cf4986
+S172,Notes/01-Changes.md,24,What moved after packaging,40484afce,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/40484afce54b3bebd585b5c496cb40d139cf4986
+S172,Notes/01-Changes.md,79,First-parent reconstruction,40484afce,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/40484afce54b3bebd585b5c496cb40d139cf4986
+S173,Notes/13-Judge.md,221,"6 · Evidence ledger, superseded concerns and remaining unknowns",48a4da9,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/48a4da9956dae8d2c5b9221b7ad2fab285e1d865
+S174,Notes/01-Changes.md,46,First-parent reconstruction,4a4c91af0,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/4a4c91af01a8b1f36f84d921f6857cd058af468b
+S175,Notes/01-Changes.md,59,First-parent reconstruction,4ca3cfcf8,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/4ca3cfcf854ad5eb580b54c542b5c5b890b58de1
+S176,Notes/08-Monitors.md,221,Changes to protect and the spoiler check,Late reader changes,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/4d91518d2f4f4dc0a84042d17789ab954783df42
+S177,Notes/01-Changes.md,53,First-parent reconstruction,4db7e00c7,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/4db7e00c7a049603398ae7ed84dc35eb6339fadf
+S178,Notes/01-Changes.md,61,First-parent reconstruction,5a420998c,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/5a420998c3575b3b4db6fa77357bea06b6263519
+S179,Notes/01-Changes.md,77,First-parent reconstruction,5ab8af616,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/5ab8af6165866ab82e8b64601464a613ff91108f
+S179,Notes/14-Architectures.md,72,Why retire the original quiz proposal?,5.7 exercise notebook file list,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/5ab8af6165866ab82e8b64601464a613ff91108f
+S180,Notes/08-Monitors.md,221,Changes to protect and the spoiler check,Local LM run and shorter W45,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/5f5334fbb2b9e684783ce797db8ed7fe7d72544b
+S181,Notes/13-Judge.md,216,"6 · Evidence ledger, superseded concerns and remaining unknowns",67feb53,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/67feb53151674d4875ba0c0cca518c6f9ab7cbdc
+S182,Notes/01-Changes.md,48,First-parent reconstruction,6ca8e8bf9,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/6ca8e8bf9b131c834d9af98656e26d77422ada93
+S183,Notes/01-Changes.md,60,First-parent reconstruction,71e6e2f77,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/71e6e2f77c096e2857e3dddd29238a5672dcccc6
+S184,Notes/01-Changes.md,36,Two open topics in the shared texts,draft commit,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/773909ae1ca88687cdd57b1eafa1de6f854060d8
+S185,Notes/08-Monitors.md,221,Changes to protect and the spoiler check,One reader and the vote,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/77c8a62ee2385d37649079d633acd5d6a1714d6e
+S186,Notes/01-Changes.md,62,First-parent reconstruction,7dc3e9595,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/7dc3e9595f90a8f58851c20d18ab99ef5577addc
+S187,Notes/13-Judge.md,218,"6 · Evidence ledger, superseded concerns and remaining unknowns",7ec0c9e,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/7ec0c9e501a2960b68a8d8d178da988b68b6bdaf
+S188,Notes/01-Changes.md,73,First-parent reconstruction,917928b8c,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/917928b8c180fe0e2c8c4453eb2d8938b939a3ae
+S189,Notes/08-Monitors.md,220,Changes to protect and the spoiler check,Rerun preservation and answer checks,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/926107148bbea6f81b2bf31ee972b7207f25c5bb
+S190,Notes/14-Architectures.md,11,1 · 5.7. The French entry brought back German,"saved output in 935b992, master_5_7.py, lines 1056–58 and 1121–43",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/935b992854bd3fbc042135a19ce1a75b0f6166df
+S190,Notes/14-Architectures.md,31,Which 448 observations actually distinguish the two languages?,"reported joint totals, lines 669–682",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/935b992854bd3fbc042135a19ce1a75b0f6166df
+S190,Notes/14-Architectures.md,35,Which 448 observations actually distinguish the two languages?,lines 944–55,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/935b992854bd3fbc042135a19ce1a75b0f6166df
+S190,Notes/14-Architectures.md,39,Q2. A short buffer can leave a long trace,"935b992, line 2303",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/935b992854bd3fbc042135a19ce1a75b0f6166df
+S191,Notes/14-Architectures.md,39,Q2. A short buffer can leave a long trace,"93aab83, master Q2 reveal, lines 1972–74 at that revision",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/93aab8321b761980ee628274a483f35e2d7c336c
+S192,Notes/01-Changes.md,23,What moved after packaging,93b541b98,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/93b541b980008dac248a7201f69c7e133972a9e2
+S192,Notes/01-Changes.md,81,First-parent reconstruction,#507 at 93b541b,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/93b541b980008dac248a7201f69c7e133972a9e2
+S193,Notes/14-Architectures.md,76,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,old 9465dca batch,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/9465dcacd60c533a8bd22a069cf66bd4d3a51208
+S194,Evidence/SOURCES.md,11,Evidence needed for the first decisions,96135a8,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/96135a8b2140bb9593d356c1b094b9d22c7dd21e
+S194,Notes/01-Changes.md,7,"The release, the later merges and the open draft",96135a8,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/96135a8b2140bb9593d356c1b094b9d22c7dd21e
+S194,Notes/01-Changes.md,78,First-parent reconstruction,96135a8b2,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/96135a8b2140bb9593d356c1b094b9d22c7dd21e
+S195,Notes/01-Changes.md,58,First-parent reconstruction,9a94f0dfe,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/9a94f0dfedd1462f9fdbfd1f79db3925b98974c2
+S196,Notes/13-Judge.md,220,"6 · Evidence ledger, superseded concerns and remaining unknowns",9efcaf0,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/9efcaf0149beb28e113ff840bbb2e27972a90690
+S197,Notes/01-Changes.md,44,First-parent reconstruction,a04c3f0d4,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/a04c3f0d479d683f944ac4fc44ea5536cf879d39
+S198,Notes/01-Changes.md,67,First-parent reconstruction,a38424b36,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/a38424b369967afa3f1eecbefbb1133106ad3a65
+S199,Notes/09-Witness.md,65,Which measurements supersede which?,B10 merge file list,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/a3c2806fd00e1c052f63c70ccbdeee1d6f42659a
+S200,Notes/01-Changes.md,45,First-parent reconstruction,a51c2ca93,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/a51c2ca9325b99a5cb3d1e5aaa42b2eb8bcf2ba9
+S201,Notes/01-Changes.md,72,First-parent reconstruction,b0ec13113,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/b0ec131137fb5a02695079532ed9dc85b1165f36
+S201,Notes/07-Upstream.md,103,W35 A42 · What did the dictionary recover?,6.5 file list,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/b0ec131137fb5a02695079532ed9dc85b1165f36
+S202,Notes/01-Changes.md,22,What moved after packaging,b4821b086,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/b4821b08661cdbcad5aa160c41b4aee07140fb17
+S202,Notes/01-Changes.md,76,First-parent reconstruction,b4821b086,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/b4821b08661cdbcad5aa160c41b4aee07140fb17
+S203,Notes/01-Changes.md,47,First-parent reconstruction,b8cfcbe9a,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/b8cfcbe9a819bb47aca48135d819e8685b946c8e
+S204,Notes/05-Replay.md,15,After the W05 freeze · two equal texts can still change splits,the merge,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/bdbd2401eeeff71bb567359f09af11f7ea5e9a5c
+S204,Notes/05-Replay.md,57,3 · Follow the text to its use before freezing it,ordered snapshot,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/bdbd2401eeeff71bb567359f09af11f7ea5e9a5c
+S205,Notes/14-Architectures.md,11,1 · 5.7. The French entry brought back German,"c0f7eb3, solutions.py, lines 109–119, 311–337",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c0f7eb3d4e275af593042033f853a775bfe5457b
+S205,Notes/14-Architectures.md,31,Which 448 observations actually distinguish the two languages?,"The scoring code, solutions.py lines 162–165 and 181–211",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c0f7eb3d4e275af593042033f853a775bfe5457b
+S205,Notes/14-Architectures.md,33,Which 448 observations actually distinguish the two languages?,lines 217–227,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c0f7eb3d4e275af593042033f853a775bfe5457b
+S206,Notes/08-Monitors.md,221,Changes to protect and the spoiler check,Unified W44 question,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c45938152d7d941ac265d4d8e166887455d7b2b9
+S207,Notes/14-Architectures.md,11,1 · 5.7. The French entry brought back German,text revision,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c889c6018440afe9c0376352d6ea9434ea1ee962
+S208,Notes/08-Monitors.md,221,Changes to protect and the spoiler check,"Cheap rival, nine examples, vote check and W44 mistakes",https://github.com/shinobiultra/ARENA_3.0_Extended/commit/c95c8542f72fa3586dfcc3a11a52c475fdd95da3
+S209,Notes/08-Monitors.md,220,Changes to protect and the spoiler check,Bonus spoilers and W37 denominators,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/caefe13484fff7cf0f131e4fc30dae2dbdf93e8d
+S210,Notes/13-Judge.md,217,"6 · Evidence ledger, superseded concerns and remaining unknowns",cb1d45c,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/cb1d45c6805d51d5db1609cea7dd03ccd79de36e
+S211,Notes/01-Changes.md,36,Two open topics in the shared texts,5.7 test commit,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/cb76047e2e81a760bb87d81c35094b0e2170e9d7
+S212,Notes/13-Judge.md,215,"6 · Evidence ledger, superseded concerns and remaining unknowns",d05873b,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/d05873b024ea1360837e923015b434b9262c0f13
+S213,Notes/01-Changes.md,57,First-parent reconstruction,d0b69d150,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/d0b69d150683ce40ec3895b0b97d6d4ca0d0abde
+S214,Notes/01-Changes.md,52,First-parent reconstruction,d3fba064d,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/d3fba064d4e944aa0cedde7d7ba51296882a88e2
+S215,Notes/01-Changes.md,70,First-parent reconstruction,eefca26e5,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/eefca26e5bae67c6065191fd765d8087d73a6e53
+S216,Notes/08-Monitors.md,220,Changes to protect and the spoiler check,Route overlap and threshold equality,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/ef227638e5ece848ec657270883484f61433ebc7
+S217,Notes/01-Changes.md,49,First-parent reconstruction,f193ffcd2,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f193ffcd29d3d5c83bbcd738d7118b7c2547e135
+S218,Notes/08-Monitors.md,220,Changes to protect and the spoiler check,Four monitors and live training,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f58df1ebc04a3be2504e916934243f22e12717cb
+S219,Notes/01-Changes.md,56,First-parent reconstruction,f6202b125,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6202b125d580b0a3d71f3848cbf2ee3c742538b
+S220,Evidence/SOURCES.md,10,Evidence needed for the first decisions,Release diff,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S220,HANDOFF.md,197,Can a review schedule pass a count check and still be wrong?,six listed alternatives,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S220,Notes/01-Changes.md,21,What moved after packaging,f6e319a57,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S220,Notes/01-Changes.md,75,First-parent reconstruction,f6e319a57,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S220,Notes/01-Changes.md,111,What depends on a focus ID?,release README diff lines 35–40,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S220,Notes/13-Judge.md,211,"6 · Evidence ledger, superseded concerns and remaining unknowns",file index and README diff,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f6e319a57f7aee9ce7afcd5a75d184986988b916
+S221,Notes/01-Changes.md,65,First-parent reconstruction,f7e99602e,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f7e99602e5a1d542de252e45f0a51442c1971ced
+S222,Notes/01-Changes.md,55,First-parent reconstruction,f8c49d4f5,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f8c49d4f59e0e6b51dd8756bc30ce6f6c76aee94
+S223,Notes/01-Changes.md,64,First-parent reconstruction,f8ce10fee,https://github.com/shinobiultra/ARENA_3.0_Extended/commit/f8ce10feebc12f8b7faaa25eee7f35e7dd2c3617
+S224,Notes/01-Changes.md,7,"The release, the later merges and the open draft",history,https://github.com/shinobiultra/ARENA_3.0_Extended/commits/integration/extension/
+S224,Notes/01-Changes.md,11,"The release, the later merges and the open draft",branch history,https://github.com/shinobiultra/ARENA_3.0_Extended/commits/integration/extension/
+S225,HANDOFF.md,190,Six more questions to try,15.1,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S225,Notes/01-Changes.md,8,"The release, the later merges and the open draft",#345,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S225,Notes/01-Changes.md,34,Two open topics in the shared texts,15.1,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S225,Notes/01-Changes.md,123,How to compare three alternative prompts,#345,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S225,Notes/14-Architectures.md,96,4 · 15.1. What does it mean to need four directions?,27 Dec b95bd27cf handoff and 21:42 repeat,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S225,Notes/14-Architectures.md,164,15.1 · Truncating a learned change and learning a small change,"#345, 27 Dec handoff and repeat",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/345
+S226,HANDOFF.md,188,Six more questions to try,5.7,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S226,Notes/01-Changes.md,7,"The release, the later merges and the open draft",#361,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S226,Notes/01-Changes.md,24,What moved after packaging,5.7,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S226,Notes/01-Changes.md,123,How to compare three alternative prompts,#361,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S226,Notes/14-Architectures.md,13,1 · 5.7. The French entry brought back German,#361,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S226,Notes/14-Architectures.md,72,Why retire the original quiz proposal?,author's 27 Dec handoff,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/361
+S227,HANDOFF.md,189,Six more questions to try,6.3,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S227,Notes/01-Changes.md,8,"The release, the later merges and the open draft",#364,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S227,Notes/01-Changes.md,34,Two open topics in the shared texts,6.3,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S227,Notes/01-Changes.md,123,How to compare three alternative prompts,"#364, owner comment",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S227,Notes/14-Architectures.md,76,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,"#364, owner decision on 27 December",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S227,Notes/14-Architectures.md,148,6.3 · Does exposing a runner-up mean the feature stored it?,"#364, 27 Dec results and owner decision",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/364
+S228,Notes/07-Upstream.md,123,W39 A72 · Does the third line follow the name or the required number?,"Issue #384, 27 Dec closing report",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/384
+S229,Notes/07-Upstream.md,105,W35 A42 · What did the dictionary recover?,"#409, final 27 Dec report",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/409
+S230,Notes/01-Changes.md,88,Already addressed by the builders,"#410, 27 Dec closing report",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/410
+S231,Evidence/SOURCES.md,9,Evidence needed for the first decisions,Issue 413,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/01-Changes.md,7,"The release, the later merges and the open draft",#413 handoff,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/01-Changes.md,24,What moved after packaging,27 December handoff,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/01-Changes.md,94,What the files make possible,handoff on #413,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/05-Replay.md,7,2 · W05 exposed a way to invalidate a correct experiment,release discussion,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/05-Replay.md,57,3 · Follow the text to its use before freezing it,"#413, 21:33 CET warning",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S231,Notes/08-Monitors.md,204,B08 and B09 evidence checks,#413,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413
+S232,Notes/08-Monitors.md,204,B08 and B09 evidence checks,#421,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/421
+S233,HANDOFF.md,186,Six more questions to try,W43,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/422
+S233,Notes/08-Monitors.md,178,W42 and W45 · What exactly was frozen?,"#422, comment containing “490 fixed final errors”",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/422
+S233,Notes/08-Monitors.md,204,B08 and B09 evidence checks,#422,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/422
+S233,Notes/15-Alternatives.md,7,W43 · When both correct is the wrong endpoint,"#422, W43 brief",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/422
+S234,Notes/09-Witness.md,65,Which measurements supersede which?,"#423, comments 17–22 and subsequent handoff",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423
+S234,Notes/10-Vision.md,85,3 · W50 · Which part of hue survived?,"#423 final balanced-run handoff, head 01ecc7da",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423
+S234,Notes/10-Vision.md,91,3 · W50 · Which part of hue survived?,"#423, the comment with FIT/SELECT/TEST/BRIGHT 300/100/200/200",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423
+S234,Notes/10-Vision.md,95,4 · W49 · Nearly perfect gradient alignment can hide the entire effect of a controlled edit,#423 “partner is explicitly labelled absent” comment and d924748 follow-up,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423
+S234,Notes/10-Vision.md,117,"5 · W46/47 · Is the outline readable, used, or simply less destructive?","#423 recheck, comment beginning “New W50 control finding”",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423
+S235,Notes/13-Judge.md,223,"6 · Evidence ledger, superseded concerns and remaining unknowns",#424,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/424
+S236,Notes/13-Judge.md,223,"6 · Evidence ledger, superseded concerns and remaining unknowns",#425,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/425
+S236,Notes/13-Judge.md,258,German bonus · Check the obligation before the answer,"B12 issue, #425",https://github.com/shinobiultra/ARENA_3.0_Extended/issues/425
+S237,Notes/01-Changes.md,22,What moved after packaging,9.4,https://github.com/shinobiultra/ARENA_3.0_Extended/issues/434
+S238,Notes/05-Replay.md,55,3 · Follow the text to its use before freezing it,B05 #430,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/430
+S239,Notes/05-Replay.md,75,4 · W46–47 image replay has three independent failure modes,#443 summary's,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/09-Witness.md,20,W48 · The other baseline changes the answer,reported additive interaction,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/09-Witness.md,65,Which measurements supersede which?,"#443, results, checks and post-merge comment",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/09-Witness.md,75,Which measurements supersede which?,"#443, W48 sixteen rounds and commit be4df73",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/09-Witness.md,124,2 · Can the width result certify the four-round intervals?,#443 results table,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/10-Vision.md,85,3 · W50 · Which part of hue survived?,"#443, W50",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/10-Vision.md,95,4 · W49 · Nearly perfect gradient alignment can hide the entire effect of a controlled edit,#443 W49 table,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S239,Notes/10-Vision.md,117,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",#443 results and checks,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443
+S240,Notes/05-Replay.md,61,4 · W46–47 image replay has three independent failure modes,#443/files,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443/files
+S240,Notes/09-Witness.md,91,1 · W48 correction to our opening analysis,"#443 files, donor.py, REPO and REVISION",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443/files
+S240,Notes/09-Witness.md,128,2 · Can the width result certify the four-round intervals?,"Inspected #443 files, common.py paired_interval",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/443/files
+S241,Notes/09-Witness.md,77,Which measurements supersede which?,#450 CPU notebooks,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/450/files
+S242,Notes/01-Changes.md,86,Already addressed by the builders,#455,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/455
+S243,Notes/01-Changes.md,115,How to compare three alternative prompts,"The release review implementation, #458",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/458/files
+S244,Notes/01-Changes.md,85,Already addressed by the builders,"#460, Summary and Evidence",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/460
+S245,Notes/05-Replay.md,53,3 · Follow the text to its use before freezing it,#474,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/474
+S246,Notes/01-Changes.md,87,Already addressed by the builders,"#484, Evidence table",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/484
+S247,Notes/05-Replay.md,37,3 · Follow the text to its use before freezing it,#488 files,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/488/files
+S248,Notes/05-Replay.md,17,After the W05 freeze · two equal texts can still change splits,#491's file view,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/491/files
+S249,Notes/05-Replay.md,33,After the W05 freeze · two equal texts can still change splits,#498's summary,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/498
+S249,Notes/06-Features.md,7,W18b · Did the control repair a feature?,#498,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/498
+S250,Notes/01-Changes.md,7,"The release, the later merges and the open draft",#499,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/499
+S250,Notes/01-Changes.md,21,What moved after packaging,#499,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/499
+S251,Notes/13-Judge.md,223,"6 · Evidence ledger, superseded concerns and remaining unknowns",#501,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/501
+S252,Notes/03-Map.md,40,W52 · Two controls already paid for,"#501, w52.py → View file",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/501/files
+S252,Notes/03-Map.md,86,A map that passes both climbs,#501 help change,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/501/files
+S253,Notes/05-Replay.md,7,2 · W05 exposed a way to invalidate a correct experiment,#502,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/502
+S253,Notes/05-Replay.md,15,After the W05 freeze · two equal texts can still change splits,#502's evidence,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/502
+S254,Evidence/SOURCES.md,15,Evidence needed for the first decisions,report,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S254,Notes/05-Replay.md,57,3 · Follow the text to its use before freezing it,#503,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S254,Notes/08-Monitors.md,209,B08 and B09 evidence checks,#503,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S254,Notes/09-Witness.md,77,Which measurements supersede which?,follow-up measurement,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S254,Notes/09-Witness.md,96,1 · W48 correction to our opening analysis,"#503, post-merge measurement beginning “The published W48 control”",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S254,Notes/09-Witness.md,137,2 · Can the width result certify the four-round intervals?,"#503, final joined check",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503
+S255,Notes/05-Replay.md,17,After the W05 freeze · two equal texts can still change splits,#503's file view,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/503/files
+S256,Notes/01-Changes.md,7,"The release, the later merges and the open draft",#505,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/01-Changes.md,21,What moved after packaging,#505,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/05-Replay.md,15,After the W05 freeze · two equal texts can still change splits,#505's verification,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/09-Witness.md,75,Which measurements supersede which?,"#505, evidence",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/09-Witness.md,124,2 · Can the width result certify the four-round intervals?,#505 evidence,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/09-Witness.md,137,2 · Can the width result certify the four-round intervals?,#505 evidence,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/13-Judge.md,88,1 · W56 · Two well-calibrated forecasts can sum to 140%,"#505 commit description, W56",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/15-Alternatives.md,7,W43 · When both correct is the wrong endpoint,"#505, B09 entry at rendered 419–428",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S256,Notes/15-Alternatives.md,42,W43 and 6.3 · Does a second answer indicate a second belief?,#505 W43 commit description,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505
+S257,Notes/08-Monitors.md,162,W40 · The other runs can answer a different question,#505 commit index,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/commits
+S257,Notes/08-Monitors.md,219,Changes to protect and the spoiler check,#505 commits view,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/commits
+S257,Notes/13-Judge.md,211,"6 · Evidence ledger, superseded concerns and remaining unknowns",#505 chronological index,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/commits
+S258,Notes/15-Alternatives.md,7,W43 · When both correct is the wrong endpoint,late reader edit,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/commits/4d91518d2f4f4dc0a84042d17789ab954783df42
+S259,Notes/15-Alternatives.md,7,W43 · When both correct is the wrong endpoint,network commit,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/commits/a17c80d4c88d06845529b661068f6f4da8949f14
+S260,Notes/08-Monitors.md,204,B08 and B09 evidence checks,release commit listing,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/files
+S260,Notes/13-Judge.md,290,Independent checks for the remaining weeks,#505's commit list,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/505/files
+S261,Notes/01-Changes.md,8,"The release, the later merges and the open draft",#506,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506
+S261,Notes/01-Changes.md,25,What moved after packaging,#506,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506
+S261,Notes/08-Monitors.md,214,B08 and B09 evidence checks,#506's own caveat,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506
+S262,Evidence/SOURCES.md,12,Evidence needed for the first decisions,Draft diff,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/01-Changes.md,8,"The release, the later merges and the open draft",Files changed,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/01-Changes.md,25,What moved after packaging,773909ae1,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/01-Changes.md,31,Two open topics in the shared texts,draft comparison guide,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/01-Changes.md,109,What depends on a focus ID?,"#506 file view, comparison changes around rendered 429–445",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/02-ICL.md,223,W54 · Which cross-modal advantage survives deleting a task?,"draft diff, rows 439–445",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/08-Monitors.md,9,W44–45 · What the actual monitor buys,"#506, files, block index at 319",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/08-Monitors.md,29,W45 · A cheap rival beats the displayed network on both averages,#506’s W45 ticket substitution,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/08-Monitors.md,182,W42 and W45 · What exactly was frozen?,actual diff,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/08-Monitors.md,204,B08 and B09 evidence checks,#506's draft changes,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/08-Monitors.md,222,Changes to protect and the spoiler check,#506 index,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/10-Vision.md,141,W48 · When 400/400 also means 1/400,"#506/files, rendered row 320",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/13-Judge.md,166,4 · W57–58 · A small score change can put the wrong bill in the queue,"#506, math_cases.md around 932",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/13-Judge.md,274,W58 · G57 · Keep the actual errors paired,"#506 files view, math_cases.md near line 932",https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S262,Notes/15-Alternatives.md,65,W45 · Three ways a monitor comparison can change its answer,rows 403–421,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/506/files
+S263,Notes/01-Changes.md,7,"The release, the later merges and the open draft",#507,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507
+S263,Notes/04-PCA.md,143,2 · Two routes by which the comparator moves,#507,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507
+S264,HANDOFF.md,185,Six more questions to try,W18b,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507/files
+S264,Notes/01-Changes.md,23,What moved after packaging,#507,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507/files
+S264,Notes/06-Features.md,7,W18b · Did the control repair a feature?,#507 notebook and guide,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507/files
+S264,Notes/06-Features.md,36,What survives without item identities?,B04 README hunk in #507,https://github.com/shinobiultra/ARENA_3.0_Extended/pull/507/files
+S265,Notes/01-Changes.md,11,"The release, the later merges and the open draft",open PR list,https://github.com/shinobiultra/ARENA_3.0_Extended/pulls
+S266,Evidence/SOURCES.md,9,Evidence needed for the first decisions,branch check,https://github.com/shinobiultra/ARENA_3.0_Extended/tree/integration/extension
+S266,Notes/01-Changes.md,7,"The release, the later merges and the open draft",tree,https://github.com/shinobiultra/ARENA_3.0_Extended/tree/integration/extension
+S267,Frontier/Dynamics.md,57,Why the intervention can teach avoidance,authors’ illustrated post,https://hapax.baulab.info/
+S267,Frontier/Route.md,49,3 · What generalizes?,HAPAX authors’ illustrated explanation,https://hapax.baulab.info/
+S268,Frontier/Audit.md,81,Where the ideas came from,"Demystifying Prediction-Powered Inference, §§2–4",https://hdsr.mitpress.mit.edu/pub/dwrc1xcp/release/2
+S269,Notes/05-Replay.md,63,4 · W46–47 image replay has three independent failure modes,file metadata,https://huggingface.co/datasets/pcuenq/coco2017-instances/blob/main/instances_val2017.json
+S270,Notes/05-Replay.md,63,4 · W46–47 image replay has three independent failure modes,a specific revision of the COCO instance annotations,https://huggingface.co/datasets/pcuenq/coco2017-instances/commit/0d2b1478a7c692d6227612841b28512da3def874
+S271,Notes/17-Mirror.md,29,1 · A referee's test of a mechanism claim,"Iliad, Mechanistic Interpretability, exercises and learning goals",https://iliad-intensive.org/interpretability/mechanistic-interpretability/
+S272,Practice/08-Format.md,84,"Examiner key, source ledger and remediation","Lakens, ch. 9, §9.1",https://lakens.github.io/statistical_inferences/09-equivalencetest.html
+S273,Notes/07-Upstream.md,55,Independent upstream review · Can a surname swap test pair recognition?,rendered lesson,https://learn.arena.education/pr-preview/pr-1321/chapter2_rl/044_reward_models_dpo/2-direct-preference-optimization/
+S274,Notes/07-Upstream.md,28,A second test for the teaching code,"author preview, section 2, DPO as a batch",https://learn.arena.education/pr-preview/pr-1322/chapter2_rl/044_reward_models_dpo/2-direct-preference-optimization/
+S274,Notes/07-Upstream.md,93,How to read the DPO intervention,"#1322, DPO as a batch",https://learn.arena.education/pr-preview/pr-1322/chapter2_rl/044_reward_models_dpo/2-direct-preference-optimization/
+S275,Evidence/SOURCES.md,51,"Third edition · what to trust, and how far",PARC,https://openaccess.thecvf.com/content/CVPR2025/papers/Schmalfuss_PARC_A_Quantitative_Framework_Uncovering_the_Symmetries_within_Vision_Language_CVPR_2025_paper.pdf#page=6
+S275,Frontier/Crossed.md,7,1 · A published tie,"Schmalfuss et al., PARC, CVPR 2025, §3 and Table 2",https://openaccess.thecvf.com/content/CVPR2025/papers/Schmalfuss_PARC_A_Quantitative_Framework_Uncovering_the_Symmetries_within_Vision_Language_CVPR_2025_paper.pdf#page=6
+S276,Frontier/Crossed.md,7,1 · A published tie,"Supplement §A2.2, LR-V",https://openaccess.thecvf.com/content/CVPR2025/supplemental/Schmalfuss_PARC_A_Quantitative_CVPR_2025_supplemental.pdf
+S277,Notes/10-Vision.md,127,"5 · W46/47 · Is the outline readable, used, or simply less destructive?","Li et al., E2PFv7ad3p",https://openreview.net/forum?id=E2PFv7ad3p
+S278,Notes/10-Vision.md,127,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",LqI52GG2Ss,https://openreview.net/forum?id=LqI52GG2Ss
+S279,Notes/04-PCA.md,125,W17b · A worked answer to the existing index-cost question,workshop record,https://openreview.net/forum?id=OvmW8HnGzK
+S280,Practice/07-Dispute.md,61,2 · Check whether the revision settles the empirical dispute,OpenReview forum,https://openreview.net/forum?id=cGui9S5GqL
+S281,Notes/10-Vision.md,127,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",z0YTS0FExr,https://openreview.net/forum?id=z0YTS0FExr
+S282,Practice/07-Dispute.md,54,2 · Check whether the revision settles the empirical dispute,OpenReview edit p. 5,https://openreview.net/notes/edits/attachment?id=WINhhSFWfD&name=pdf#page=5
+S283,Evidence/SOURCES.md,17,Evidence needed for the first decisions,workshop version,https://openreview.net/pdf/32baaff1bcf12020116f64f9ef35a9c83ae5d820.pdf#page=8
+S283,Notes/04-PCA.md,125,W17b · A worked answer to the existing index-cost question,"archived workshop PDF, pp. 4 and 8, lines 120–128 and 273–280",https://openreview.net/pdf/32baaff1bcf12020116f64f9ef35a9c83ae5d820.pdf#page=8
+S284,Notes/02-ICL.md,229,W54 · Which cross-modal advantage survives deleting a task?,"paper, §§3.1–4.1, Table 2",https://openreview.net/pdf/a0e17d3c8b0fa61e74339480c047f21a48830ad9.pdf#page=4
+S284,Notes/02-ICL.md,229,W54 · Which cross-modal advantage survives deleting a task?,Table 12,https://openreview.net/pdf/a0e17d3c8b0fa61e74339480c047f21a48830ad9.pdf#page=15
+S285,Notes/10-Vision.md,99,Read the approximation in the appendix,"OpenReview manuscript, Stevinson et al., §3.2, Proposition 1 and Corollary 1, p. 4",https://openreview.net/pdf/edb88c520b72ce1119436a47116af28e5bb7a32b.pdf#page=4
+S286,Notes/10-Vision.md,50,Why resisting a false correction can be a bad objective by itself,"Li et al., ICLR 2025, OpenReview PDF, §3.3.1, Table 2 and Appendix A.2",https://openreview.net/pdf/ef8171cb556dccdb2b6ff62235d32e8af31cccc3.pdf#page=7
+S287,Frontier/Audit.md,80,Where the ideas came from,"Stratified Prediction-Powered Inference, NeurIPS 2024, Fig. 2 and §6",https://papers.neurips.cc/paper_files/paper/2024/file/c9fcd02e6445c7dfbad6986abee53d0d-Paper-Conference.pdf#page=10
+S287,Frontier/Route.md,55,3 · What generalizes?,"Stratified Prediction-Powered Inference, Fig. 2",https://papers.neurips.cc/paper_files/paper/2024/file/c9fcd02e6445c7dfbad6986abee53d0d-Paper-Conference.pdf#page=10
+S288,Notes/08-Monitors.md,156,Author check · when the slower alarm wins,"PhysioNet 2019, Evaluation",https://physionet.org/content/challenge-2019/1.0.0/
+S289,Notes/12-Cues.md,50,Why this changes the reading,public automated critique,https://pith.science/paper/2608.22155
+S290,Frontier/Pairing.md,45,A more useful result when you have the actual swap list,"Janes, Longton & Pepe, §2.1, Fig. 1 scenario 2",https://pmc.ncbi.nlm.nih.gov/articles/PMC2758790/
+S291,Notes/08-Monitors.md,184,W42 and W45 · What exactly was frozen?,"Tong, Feng & Li, Proposition 1, order-statistic threshold",https://pmc.ncbi.nlm.nih.gov/articles/PMC5804623/
+S292,Frontier/Support.md,77,Sources worth arguing with,"Wurgaft et al., COLM 2026 abstract",https://proceedings.colm.cc/paper_files/paper/2026/hash/93fb5bb46b21cf25bdbce670587d4dd6-Abstract-Conference.html
+S293,Practice/07-Dispute.md,17,1 · Commit to a prediction before reading the reply,"ICLR 2024 paper, Appendix A.3, p. 15",https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=15
+S293,Practice/07-Dispute.md,31,1 · Commit to a prediction before reading the reply,"ICLR Eq. 1, p. 4",https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=4
+S293,Practice/07-Dispute.md,54,2 · Check whether the revision settles the empirical dispute,ICLR Table 1 p. 5,https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=5
+S293,Practice/07-Dispute.md,54,2 · Check whether the revision settles the empirical dispute,body p. 7,https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=7
+S293,Practice/07-Dispute.md,61,2 · Check whether the revision settles the empirical dispute,"ICLR Appendix B.4–B.5, pp. 16–17",https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=16
+S293,Practice/07-Dispute.md,61,2 · Check whether the revision settles the empirical dispute,§6.1 p. 8,https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=8
+S293,Practice/07-Dispute.md,61,2 · Check whether the revision settles the empirical dispute,ICLR p. 1,https://proceedings.iclr.cc/paper_files/paper/2024/file/70b8505ac79e3e131756f793cd80eb8d-Paper-Conference.pdf#page=1
+S294,Notes/10-Vision.md,50,Why resisting a false correction can be a bad objective by itself,conference record,https://proceedings.iclr.cc/paper_files/paper/2025/hash/07be1a0850e58ca29e2b6ce31fc0c791-Abstract-Conference.html
+S295,Notes/10-Vision.md,126,"5 · W46/47 · Is the outline readable, used, or simply less destructive?","Rong et al., ICML 2022, §3 and Fig. 5",https://proceedings.mlr.press/v162/rong22a/rong22a.pdf#page=5
+S296,Notes/02-ICL.md,229,W54 · Which cross-modal advantage survives deleting a task?,"Luo, Darrell & Bar, ICML 2025, PMLR 267",https://proceedings.mlr.press/v267/luo25c.html
+S297,Frontier/Equivalence.md,50,Read the post and the papers against one another,"Wang & Wang, PMLR 282, abstract",https://proceedings.mlr.press/v282/wang26a.html
+S298,Notes/13-Judge.md,254,W59 · L2 · Optional extension,"Lipton, Wang and Smola, ICML 2018, abstract and §2",https://proceedings.mlr.press/v80/lipton18a/lipton18a.pdf#page=2
+S299,Notes/10-Vision.md,125,"5 · W46/47 · Is the outline readable, used, or simply less destructive?","Author response, lines 15–23",https://proceedings.neurips.cc/paper_files/paper/2019/file/fe4b8556000d0f0cae99daa5c5c5a410-AuthorFeedback.pdf
+S300,Notes/10-Vision.md,125,"5 · W46/47 · Is the outline readable, used, or simply less destructive?",Meta-review,https://proceedings.neurips.cc/paper_files/paper/2019/file/fe4b8556000d0f0cae99daa5c5c5a410-MetaReview.html
+S301,Notes/10-Vision.md,125,"5 · W46/47 · Is the outline readable, used, or simply less destructive?","NeurIPS 2019 ROAR, Reviewer 2, first concern",https://proceedings.neurips.cc/paper_files/paper/2019/file/fe4b8556000d0f0cae99daa5c5c5a410-Reviews.html
+S302,Frontier/Equivalence.md,50,Read the post and the papers against one another,"Ashkboos et al., QuaRot, NeurIPS 2024, Eq. 8 and Table 1",https://proceedings.neurips.cc/paper_files/paper/2024/file/b5b939436789f76f08b9d0da5e81af7c-Paper-Conference.pdf#page=6
+S302,Frontier/Route.md,39,2 · What did the intervention change?,"Ashkboos et al., QuaRot, Eq. 8 and Table 1",https://proceedings.neurips.cc/paper_files/paper/2024/file/b5b939436789f76f08b9d0da5e81af7c-Paper-Conference.pdf#page=6
+S303,Notes/14-Architectures.md,78,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,"Chanin et al., §5.2, Figs. 6–7",https://proceedings.neurips.cc/paper_files/paper/2025/file/764ff7477b8e24dbe01531f6791e8bdf-Paper-Conference.pdf#page=6
+S303,Notes/14-Architectures.md,92,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,"Paper §4, first-letter score",https://proceedings.neurips.cc/paper_files/paper/2025/file/764ff7477b8e24dbe01531f6791e8bdf-Paper-Conference.pdf#page=4
+S303,Notes/14-Architectures.md,92,3 · 6.3. A strong intervention on a vector is weak evidence about its origin,"Appendix A.10, Fig. 21",https://proceedings.neurips.cc/paper_files/paper/2025/file/764ff7477b8e24dbe01531f6791e8bdf-Paper-Conference.pdf#page=25
+S303,Practice/08-Format.md,51,"Examiner key, source ledger and remediation","Chanin et al., §5.2, Figs. 6–7",https://proceedings.neurips.cc/paper_files/paper/2025/file/764ff7477b8e24dbe01531f6791e8bdf-Paper-Conference.pdf#page=6
+S304,Notes/14-Architectures.md,160,6.3 · Does exposing a runner-up mean the feature stored it?,"Chanin et al., NeurIPS 2025, feature absorption",https://proceedings.neurips.cc/paper_files/paper/2025/hash/764ff7477b8e24dbe01531f6791e8bdf-Abstract-Conference.html
+S305,Frontier/Crossed.md,36,"2 · Pair first, then count what was sampled","Westfall, Kenny & Judd, 2014, abstract",https://pubmed.ncbi.nlm.nih.gov/25111580/
+S306,Frontier/Dynamics.md,9,The scientific disagreement,"Sean Trott, 20 May 2026",https://seantrott.substack.com/p/the-problem-of-induction-heads-pt-1ae
+S306,Frontier/Route.md,49,3 · What generalizes?,Trott on induction,https://seantrott.substack.com/p/the-problem-of-induction-heads-pt-1ae
+S307,Notes/08-Monitors.md,156,Author check · when the slower alarm wins,"G45's monitor card, pp. 3 and 36",https://static.goodfire.ai/kimi-monitors/goodfire_kimi_monitor_card.pdf#page=36
+S308,Frontier/Support.md,77,Sources worth arguing with,Goodfire Mountain Car demonstration,https://static.goodfire.ai/neural-geometry-agenda/mountain_car_prod.html
+S309,Frontier/Equivalence.md,48,Read the post and the papers against one another,"Elhage et al., Transformer Circuits, 2021",https://transformer-circuits.pub/2021/framework/index.html
+S309,Frontier/Route.md,35,2 · What did the intervention change?,Transformer Circuits framework,https://transformer-circuits.pub/2021/framework/index.html
+S310,Notes/02-ICL.md,192,Which paper to bring into the room,"Olsson et al., 2022",https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html
+S311,Notes/12-Cues.md,20,Where the numbers come from,"two-feature phase diagram in Elhage et al., *Toy Models of Superposition*",https://transformer-circuits.pub/2022/toy_model/index.html
+S312,Frontier/Graphs.md,7,Three kinds of evidence,"Anthropic, Circuit Tracing, 2025",https://transformer-circuits.pub/2025/attribution-graphs/methods.html
+S312,Frontier/Route.md,35,2 · What did the intervention change?,attribution graph methods,https://transformer-circuits.pub/2025/attribution-graphs/methods.html
+S313,Notes/07-Upstream.md,105,W35 A42 · What did the dictionary recover?,"Mishra-Sharma et al., Introduction and model diffing recap",https://transformer-circuits.pub/2025/crosscoder-diffing-update/index.html
+S314,Notes/03-Map.md,124,W52 · One measurement has a different guarantee from four,A50's original examples,https://transformer-circuits.pub/2025/october-update/index.html
+S315,Practice/05-Diagnosis.md,56,A · A local measurement,"Handbook, Circuit evaluation",https://tsglab.github.io/mechinterp-safety/handbook/circuits/
+S316,Practice/05-Diagnosis.md,56,A · A local measurement,The TSG Lab companion catalog,https://tsglab.github.io/mechinterp-safety/notebooks/
+S317,Notes/10-Vision.md,81,3 · W50 · Which part of hue survived?,"Berens, CircStat, p. 3, axial transformation",https://web.engr.oregonstate.edu/~mjb/cs553/Projects/Papers/J-Stat-Softw-2009-Berens_6037%5B0%5D.pdf#page=3
+S318,Frontier/Support.md,77,Sources worth arguing with,"Jenner, Garriga-Alonso & Zverev, 2023, “Combining components in different ways”",https://www.alignmentforum.org/posts/uLMWMeBG3ruoBRhMW/a-comparison-of-causal-scrubbing-causal-abstractions-and
+S319,Notes/17-Mirror.md,27,1 · A referee's test of a mechanism claim,"authors' Dec 22 explanation, “The witness mechanism”",https://www.basis.ai/blog/hydra/
+S320,Frontier/Information.md,33,Read the table backwards,Hewitt’s technical post,https://www.cs.columbia.edu/~johnhew/conditional-probing.html
+S320,Frontier/Route.md,23,1 · What did the probe measure?,Hewitt’s post,https://www.cs.columbia.edu/~johnhew/conditional-probing.html
+S321,Notes/01-Changes.md,99,What the files make possible,"G51, Atticus Geiger at 10:23 and 21:42",https://www.goodfire.com/blog/ap293-guest-lectures-25
+S321,Notes/03-Map.md,124,W52 · One measurement has a different guarantee from four,G51's AP293 index at 10:23 and 21:42,https://www.goodfire.com/blog/ap293-guest-lectures-25
+S322,Notes/01-Changes.md,98,What the files make possible,"G46, harvesting and storage constraints",https://www.goodfire.com/blog/interpretability-infra-at-frontier-scale
+S322,Notes/03-Map.md,124,W52 · One measurement has a different guarantee from four,"Goodfire G46, CPU-side writer under shipping activations",https://www.goodfire.com/blog/interpretability-infra-at-frontier-scale
+S323,Notes/13-Judge.md,125,2 · W55 and W60 · A paper whose headline can be reproduced only in part,"assigned G52 account, Validation",https://www.goodfire.com/blog/you-and-your-research-agent
+S323,Notes/13-Judge.md,301,Independent checks for the remaining weeks,"Goodfire, Validation",https://www.goodfire.com/blog/you-and-your-research-agent
+S324,Notes/08-Monitors.md,156,Author check · when the slower alarm wins,The accompanying report,https://www.goodfire.com/research/kimi-k3-1-monitors
+S325,Notes/08-Monitors.md,192,W36–43 · Audit the interpretation before adding a control,"Goodfire, intervention results 1–3 and Appendix B.5 reference",https://www.goodfire.com/research/probe-based-data-attribution
+S326,Notes/08-Monitors.md,112,Extension · pooled success and paired failure,"Assigned G41, Figures 4–5 and Appendix C2–4",https://www.goodfire.com/research/verbalized-eval-awareness-inflates-measured-safety
+S327,Frontier/Graphs.md,8,Three kinds of evidence,"Lange and colleagues, 2 February 2026",https://www.lesswrong.com/posts/6CS2NDmoLCFcEJMor/cross-layer-transcoders-are-incentivized-to-learn-unfaithful
+S327,Frontier/Route.md,43,2 · What did the intervention change?,Lange et al.’s worked critique,https://www.lesswrong.com/posts/6CS2NDmoLCFcEJMor/cross-layer-transcoders-are-incentivized-to-learn-unfaithful
+S328,Notes/08-Monitors.md,170,W44 · A finite reference panel can favor the comparator,"G43, Figure 1 and Appendix, Naive Sampling",https://www.lesswrong.com/posts/CempXdo6cx5yseRLt/predicting-rare-llm-failures-with-30-fewer-rollouts
+S329,Notes/08-Monitors.md,110,Extension · pooled success and paired failure,"Assigned G42, Figures 1–2 and the three paragraphs immediately following Figure 2",https://www.lesswrong.com/posts/PK7ZvFZxrgpYtrpF4/logits-as-a-new-monitor-for-evaluation-awareness-1
+S329,Notes/08-Monitors.md,138,Unequal opportunities,"G42, Fig. 2 and Appendix A",https://www.lesswrong.com/posts/PK7ZvFZxrgpYtrpF4/logits-as-a-new-monitor-for-evaluation-awareness-1
+S330,Evidence/SOURCES.md,52,"Third edition · what to trust, and how far",Survey sampling notes,https://www.math.uwaterloo.ca/~m3zhu/teaching/stat845/f23yy4lec21slides.pdf#page=3
+S330,Frontier/Audit.md,59,A different objective · estimate the gain,"Zhu, Waterloo STAT 845, Lecture 21, slides 1–5",https://www.math.uwaterloo.ca/~m3zhu/teaching/stat845/f23yy4lec21slides.pdf#page=3
+S331,Evidence/SOURCES.md,52,"Third edition · what to trust, and how far",audit primer,https://www.nist.gov/system/files/documents/2025/03/31/A_Gentle_Introduction_to_Risk-Limiting_Audits.pdf#page=4
+S331,Frontier/Audit.md,79,Where the ideas came from,"Lindeman & Stark, A Gentle Introduction to Risk-Limiting Audits, p. 4",https://www.nist.gov/system/files/documents/2025/03/31/A_Gentle_Introduction_to_Risk-Limiting_Audits.pdf#page=4
+S332,Notes/11-Publisher.md,11,Answer and a shortcut for the instructor,"Brand-as-Memory, full-text mirror",https://zga-arxiv.unionpdf.com/pdf/2607.03365
+S333,Notes/17-Mirror.md,88,4 · When a counterweight makes damage worse,"full text via mirror, Tables 5–6 and 10",https://zga-arxiv.unionpdf.com/pdf/2612.25014#page=13

@@ -1,0 +1,45 @@
+Pilot slopes. CLIP then SigLIP rows, immediate then after-prefix columns
+[[ 0.00339377  0.01947941]
+ [ 0.00220909 -0.00567073]]
+Discovery
+Images 592
+model site grouping · pooled, within contribution, between contribution, residual correlation
+CLIP immediate species -0.750286 0.0030046 -0.7532906 0.0121786
+CLIP immediate breed -0.750286 0.0076603 -0.7579463 0.0387307
+  cat and dog (raw and within breed) [[-0.072067, 0.025212], [0.092348, 0.053903]]
+  leave one breed out (min, max) [[-0.760699, 0.020408], [-0.745523, 0.060406]]
+CLIP after_prefix species 0.2790115 0.0220905 0.2569209 0.0465131
+CLIP after_prefix breed 0.2790115 0.017839 0.2611725 0.050631
+  cat and dog (raw and within breed) [[-0.039367, -0.023113], [0.135037, 0.131457]]
+  leave one breed out (min, max) [[0.24692, 0.029166], [0.313995, 0.063128]]
+SigLIP immediate species -0.6155267 0.0119077 -0.6274345 0.0347215
+SigLIP immediate breed -0.6155267 0.0102958 -0.6258225 0.0350822
+  cat and dog (raw and within breed) [[-0.007484, 0.012946], [0.085674, 0.061905]]
+  leave one breed out (min, max) [[-0.629113, 0.017427], [-0.60309, 0.058744]]
+SigLIP after_prefix species 0.2044488 -0.0095471 0.2139958 -0.0144608
+SigLIP after_prefix breed 0.2044488 -0.0004005 0.2048493 -0.0007661
+  cat and dog (raw and within breed) [[-0.074903, -0.05857], [0.059077, 0.074089]]
+  leave one breed out (min, max) [[0.182669, -0.024253], [0.241813, 0.013461]]
+MSE reduction fractions by answer site [0.0020272  0.00295455]
+Confirmation
+Images 3077
+model site grouping · pooled, within contribution, between contribution, residual correlation
+CLIP immediate species -0.7245793 0.0199812 -0.7445605 0.0784927
+CLIP immediate breed -0.7245793 0.0182705 -0.7428498 0.084024
+  cat and dog (raw and within breed) [[0.087103, 0.108465], [0.072692, 0.061563]]
+  leave one breed out (min, max) [[-0.73322, 0.077556], [-0.720138, 0.094289]]
+  pooled then within-breed fifth and 95th percentiles [[-0.7378724601978786, 0.050535438059270736], [-0.7114578791503694, 0.11730335055871333]]
+  conjunction passes False
+CLIP after_prefix species 0.3442933 0.0636496 0.2806437 0.1380778
+CLIP after_prefix breed 0.3442933 0.0440114 0.3002818 0.117115
+  cat and dog (raw and within breed) [[0.09658, 0.104738], [0.181481, 0.133889]]
+  leave one breed out (min, max) [[0.325685, 0.108198], [0.365579, 0.122086]]
+SigLIP immediate species -0.621637 0.0069022 -0.6285392 0.0195404
+SigLIP immediate breed -0.621637 0.0075208 -0.6291578 0.0241681
+  cat and dog (raw and within breed) [[0.016981, 0.039671], [0.022541, 0.007251]]
+  leave one breed out (min, max) [[-0.628149, 0.015373], [-0.611653, 0.04663]]
+SigLIP after_prefix species 0.2536637 0.0167513 0.2369124 0.0261888
+SigLIP after_prefix breed 0.2536637 0.0169784 0.2366853 0.0315695
+  cat and dog (raw and within breed) [[0.036527, 0.046119], [0.014998, 0.015186]]
+  leave one breed out (min, max) [[0.231187, 0.024405], [0.273545, 0.039725]]
+MSE reduction fractions by answer site [0.00422284 0.00925173]

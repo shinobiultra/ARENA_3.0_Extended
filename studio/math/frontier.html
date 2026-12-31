@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Use two missing pictures to test a glyph detector. Change its readout, then replay an experiment across 12 synthetic worlds.">
+<title>When the target disappears · ARENA Studio</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper:#f8f6ee; --ink:#192b35; --muted:#4b6067; --line:#bdc8c4;
+  --accent:#00634f; --soft:#e1eee6; --field:#fffef9; --focus:#ba4814;
+  --navy:#132936; --off:#1b3644; --rule:#405965; --chalk:#f5fbfb;
+  --note:#bbd0d5; --a:#8ee4d0; --b:#c8b7ff; --c:#ffcc86; --new:#ffe5ac;
+  --mono:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;
+  --display:Georgia,"Iowan Old Style","Times New Roman",serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-skin=light]) {
+    color-scheme:dark; --paper:#0e1e26; --ink:#eef5f1; --muted:#b5cbc9;
+    --line:#47636a; --accent:#91e2d2; --soft:#1b3938; --field:#172e37; --focus:#ffd795;
+  }
+}
+:root[data-skin=dark] {
+  color-scheme:dark; --paper:#0e1e26; --ink:#eef5f1; --muted:#b5cbc9;
+  --line:#47636a; --accent:#91e2d2; --soft:#1b3938; --field:#172e37; --focus:#ffd795;
+}
+* {box-sizing:border-box}
+body {font:1rem/1.53 system-ui,sans-serif; margin:0; color:var(--ink); background:var(--paper)}
+a {color:var(--accent); text-underline-offset:.2em; text-decoration-thickness:1px}
+a:hover {text-decoration-thickness:2px}
+:focus-visible {outline:3px solid var(--focus); outline-offset:3px}
+#display :focus-visible {outline-color:var(--new)}
+button,select,input {font:inherit; accent-color:var(--accent)}
+button,select,summary,label:has(input){cursor:pointer}
+button,select {background:var(--field); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:.48rem .7rem; min-height:44px}
+button:hover,select:hover {border-color:var(--accent)}
+code,pre,.eyebrow,.num {font-family:var(--mono)}
+code {font-size:.92em; overflow-wrap:anywhere}
+pre {font-size:.9rem; line-height:1.55; margin:0; white-space:pre-wrap; overflow-wrap:anywhere}
+h1,h2,p {margin:0}
+h1,h2 {font-family:var(--display); font-weight:normal; letter-spacing:-.03em; text-wrap:balance}
+h1 {font-size:clamp(2.3rem,5.1vw,4.35rem); line-height:1.06}
+h2 {font-size:clamp(1.7rem,2.7vw,2.3rem); line-height:1.16; margin-bottom:.55rem}
+h3 {font-size:1.08rem; margin:.1rem 0 .4rem}
+.wrap {width:min(1120px,93%); margin:auto}
+.nav,.row,.foot,nav {display:flex; align-items:center; justify-content:space-between; gap:.7rem; flex-wrap:wrap}
+.nav {min-height:70px; border-bottom:1px solid var(--line); padding:.6rem 0}
+nav a {font-weight:650; font-size:.94rem}
+.brand {text-decoration:none; letter-spacing:-.03em; font-weight:800; color:var(--ink); display:flex; align-items:center; gap:.5rem}
+.brand svg {color:var(--accent)}
+.nav button {font-size:.9rem; border:0; background:transparent; padding:.4rem}
+.eyebrow {color:var(--accent); font-size:.76rem; font-weight:bold; text-transform:uppercase; letter-spacing:.12em}
+.intro {padding:clamp(1.3rem,3vw,2.3rem) 0 1.4rem}
+.intro h1 {margin:.3rem 0 .7rem}
+.intro p {max-width:76ch; font-size:clamp(1rem,1.45vw,1.1rem)}
+details {border-top:1px solid var(--line); margin-top:1.4rem; padding:.85rem .1rem}
+summary {font-weight:650; padding:.35rem 0; color:var(--accent); min-height:44px}
+details p {margin:.5rem 0 .9rem; max-width:76ch}
+details pre,.transfer pre {background:var(--field); border:1px solid var(--line); border-radius:9px; padding:1rem}
+.rule {border-top:1px solid var(--line); padding:1.7rem 0; margin-top:.4rem}
+.rule .eyebrow {margin-bottom:.55rem}
+.rule p {max-width:76ch}
+fieldset {border:0; padding:0; margin:0; min-width:0}
+legend {font-weight:650; margin-bottom:.5rem}
+.transfer label {display:flex; align-items:center; gap:.55rem; min-height:44px}
+.transfer label:has(input:checked) {background:var(--soft)}
+input[type=radio] {width:1.25rem; height:1.25rem}
+#check {font-weight:650; background:var(--accent); color:var(--paper); margin-top:.6rem}
+#feedback {margin-top:.8rem}
+.foot {border-top:1px solid var(--line); padding:1.3rem 0 2.4rem; font-size:.91rem}
+.skip {position:absolute; left:-9999px}
+.skip:focus {left:1rem; top:1rem; background:var(--field); padding:1rem; z-index:2}
+[hidden]{display:none!important}
+:root{--plus:#006959;--minus:#a54414}
+@media (prefers-color-scheme:dark){:root:not([data-skin=light]){--plus:#81e7cd;--minus:#ffb88d}}
+:root[data-skin=dark]{--plus:#81e7cd;--minus:#ffb88d}
+
+.layout {display:grid;grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);gap:clamp(1.2rem,3vw,2.4rem);align-items:start}
+.stage {background:var(--navy);color:var(--chalk);padding:clamp(.85rem,2.3vw,1.65rem);border-radius:16px}
+.stage .eyebrow,.stage strong {color:var(--a)}
+.stage .minor {color:var(--note)}
+.minor {font-size:.92rem;color:var(--muted)}
+main p+p {margin-top:.65rem}
+.intro p {max-width:84ch}
+#photos {display:grid;grid-template-columns:1fr 1fr;gap:clamp(.5rem,1.2vw,1rem);margin:.9rem 0}
+.scene {background:var(--off);border:1px solid var(--rule);border-radius:10px;padding:.7rem;display:grid;gap:.45rem}
+.scene.dim {border-style:dashed;background:transparent}
+.scene svg {display:block;width:100%;height:clamp(52px,6.7vw,80px)}
+.scene b {font-weight:550;font-size:.95rem;line-height:1.3}
+.scene.dim svg {opacity:.57}
+.scene output {font:700 clamp(1.12rem,2.1vw,1.6rem) var(--mono);letter-spacing:-.03em}
+.scene small {font-size:.85rem;color:var(--note)}
+.scene output[data-tag=up] {color:var(--a)}
+.scene output[data-tag=down] {color:var(--c)}
+.scene .row {gap:.2rem}
+.metric {display:grid;grid-template-columns:repeat(3,1fr);gap:.45rem;border-top:1px solid var(--rule);padding-top:.7rem;margin-top:.85rem}
+.metric span {color:var(--note);font-size:.85rem}
+.metric b {display:block;font:600 clamp(1rem,1.9vw,1.47rem) var(--mono);color:var(--chalk)}
+.metric div:last-child b {color:var(--a)}
+#quiz1,#quiz2 {margin-top:1rem}
+.choice {display:flex;align-items:flex-start;gap:.55rem;padding:.65rem .7rem;border:1px solid var(--line);border-radius:8px;margin:.45rem 0;background:var(--field)}
+.choice:has(input:checked) {background:var(--soft);border-color:var(--accent)}
+input[type=radio] {margin:.13rem 0 0;flex-shrink:0}
+button.primary {background:var(--accent);color:var(--paper);font-weight:700;border-color:transparent;margin-top:.6rem}
+button[aria-pressed=true] {border-color:var(--accent);background:var(--soft);font-weight:650}
+.formLabel {display:block;font-weight:650;margin-bottom:.3rem}
+button,select {max-width:100%}
+input[type=range] {width:100%;min-height:44px;margin:0}
+#reply,#reply2 {padding:.72rem .9rem;background:var(--soft);border-radius:8px;margin:0 0 .9rem}
+#reply2 {margin-top:.75rem}
+.buttonrow {display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.7rem}
+#weight {font:700 1.15rem var(--mono);color:var(--accent)}
+#note {margin-top:.7rem}
+.figure {margin:1rem 0 .25rem;border:1px solid var(--line);border-radius:10px;background:var(--field);padding:.75rem}
+#slopes {display:block;width:100%;height:176px;color:var(--ink);font:13px var(--mono)}
+.mathline {font:500 clamp(.92rem,1.7vw,1.1rem)/1.8 var(--mono);overflow-wrap:anywhere;letter-spacing:-.02em;color:var(--accent);margin:.9rem 0}
+table {border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;font-size:.93rem;margin:.5rem 0}
+th,td {padding:.5rem .3rem;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child {text-align:left}
+caption {text-align:left;font-weight:650;margin:.45rem 0}
+.shaded {background:var(--soft)}
+.tablebox {max-width:100%;overflow:auto}
+#result {margin-top:1.4rem}
+#bench {margin:.6rem 0 1.4rem}
+#bench select {width:min(100%,28rem)}
+#bench p {margin-top:.5rem}
+#worlds {display:grid;grid-template-columns:1fr;gap:2px;margin:1rem 0 .5rem}
+#worlds button {display:grid;align-items:center;gap:.45rem;grid-template-columns:2ch 1fr 9ch;border-color:transparent;background:transparent;font:14px var(--mono);color:var(--chalk);text-align:right;padding:.25rem .4rem;min-height:37px}
+#worlds button:is(:hover,[aria-pressed=true]) {border-color:var(--a);background:var(--off)}
+#worlds button:focus-visible {outline-color:var(--new)}
+.rail {height:28px;display:block;position:relative;background:var(--off)}
+.rail:after {content:"";position:absolute;left:50%;top:0;height:100%;width:1px;background:var(--note)}
+.bar {position:absolute;height:10px;top:9px;min-width:1px}
+#world h3 {margin-top:.8rem}
+#world .mathline {font-size:.99rem}
+#overview {margin:1.25rem 0}
+.warning {color:var(--minus);font-weight:650}
+.code {font-family:var(--mono)}
+#reset {margin-top:.6rem}
+a[target=_blank] {overflow-wrap:anywhere}
+@media (max-width:800px){
+ .layout{grid-template-columns:minmax(0,1fr)}
+ .intro h1{font-size:clamp(2rem,8vw,3rem)}
+ .stage {border-radius:12px}
+ .scene {padding:.6rem}
+ .scene .row {align-items:baseline}
+ .metric span {font-size:.8rem}
+ #worlds button {min-height:44px}
+}
+@media(max-width:410px){
+ .scene b{font-size:.82rem}
+ .scene .row {flex-direction:column;align-items:flex-start}
+ .scene small{font-size:.8rem}
+ .scene svg{height:42px}
+ .metric b{font-size:.9rem}
+ .metric span{font-size:.75rem}
+ .metric{gap:.15rem}
+ .nav nav{gap:.45rem}
+ .nav button{padding:.2rem}
+ .nav a,.nav button {font-size:.85rem}
+ th,td{font-size:.81rem;padding:.45rem .15rem}
+ .tablebox td{font-size:.78rem}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to experiment</a>
+<div class="wrap">
+<header class="nav">
+<nav aria-label="Studio"><a class="brand" href="topics.html#studies"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>Studio math</a>
+<a href="../../research_track/blocks/B10/README.md#w49--two-glyphs-that-never-met">W49</a></nav>
+<button id="skin" type="button" aria-label="Use dark theme">Dark theme</button>
+</header>
+<main id="main">
+
+<div class="intro">
+<div class="eyebrow">W49 · Factorial experiments · 10 minutes</div>
+<h1>When the target disappears</h1>
+<p>Show a detector a triangle with a square. It finds the triangle. Swap the square for a cross and the detector misses the triangle. Does the cross always count against the triangle, or only when both appear together?</p>
+</div>
+<noscript>For the interactive plots enable JavaScript. You can also <a href="frontier.py" target="_blank" rel="noopener">open the Python experiment ↗</a>.</noscript>
+<section class="layout" aria-labelledby="predict">
+<div class="stage">
+<div class="row"><div class="eyebrow">Detector for A</div><span class="minor" id="units">Raw score · logits</span></div>
+<div id="photos" aria-label="Four possible pictures"></div>
+<p class="minor" id="caption">Read each row left to right. Replace C with B while keeping the rest of the picture fixed.</p>
+<div class="metric" id="numbers" hidden aria-live="polite">
+<div><span>With A · D₁</span><b id="d1"></b></div><div><span>Without A · D₀</span><b id="d0"></b></div><div><span>D₁ − D₀ · I</span><b id="di"></b></div>
+</div>
+</div>
+<div>
+<h2 id="predict">Which picture would settle it?</h2>
+<p>A is the triangle. B is its partner, the cross. C is a stranger, the square. A positive raw score, called a <strong>logit</strong>, means “A is here.” This detector answers <em>no</em> on both bottom pictures.</p>
+<form id="quiz1">
+<fieldset><legend>What must the swap do to A’s logit without A?</legend>
+<label class="choice"><input required type="radio" name="belief" value="fall">It must drop by two again.</label>
+<label class="choice"><input type="radio" name="belief" value="same">It must stay the same.</label>
+<label class="choice"><input type="radio" name="belief" value="both">Either can fit the observations.</label>
+</fieldset>
+<button class="primary" type="submit">Show both missing scores</button>
+</form>
+<div id="controls" hidden>
+<p id="reply" tabindex="-1"></p>
+<div class="row"><label for="slider"><strong>Readout weight λ</strong></label><output id="weight" for="slider"></output></div>
+<input type="range" min="0" max="100" step="1" value="50" id="slider">
+<div class="buttonrow">
+<button type="button" data-weight="0">Only together</button><button type="button" data-weight="50">Halfway</button><button type="button" data-weight="100">Always</button>
+</div>
+<label class="formLabel" for="scale">Measure the same detector in</label>
+<select id="scale"><option value="logit">Logits</option><option value="probability">Probabilities</option><option value="decision">Yes or no (1 or 0)</option></select>
+<p id="note"></p>
+</div>
+</div>
+</section>
+<section id="after" hidden>
+<div class="layout rule">
+<div>
+<div class="eyebrow">01 · What changes with the target?</div>
+<h2>Compare the two slopes</h2>
+<p>The top row changes by D₁. The bottom row changes by D₀. Their difference <strong>I = D₁ − D₀</strong> is the interaction. Parallel lines mean that changing C to B has the same effect with and without A.</p>
+<p><strong>Try it.</strong> Set λ to 1. Compare logits, probabilities and decisions. Can a threshold create an interaction even when the logit lines are parallel?</p>
+<details><summary>Read the three scales</summary>
+<p>At λ = 1, replacing C with B costs two logits in each row. Passing each score through the sigmoid compresses large negative values. Only the top row crosses zero, so the binary answer changes there alone. An interaction on decisions can arise from a perfectly additive logit.</p>
+</details>
+</div>
+<div class="figure">
+<div class="row"><strong id="graphTitle">Score for A</strong><span class="minor" id="graphUnits"></span></div>
+<svg id="slopes" role="img" aria-label="Scores with A and without A"></svg>
+<p class="minor"><strong>Solid circles</strong> show A present. <strong>Dashed squares</strong> show A absent. Both use the same scale.</p>
+</div>
+</div>
+<details>
+<summary>Build every detector from the same hidden vectors</summary>
+<p>Use binary inputs a, b and c for triangle, cross and square. A joint feature h turns on only when A and B appear together. Read the resulting four coordinates with a single adjustable weight λ between zero and one.</p>
+<pre>h = max(0, a + b − 1)
+z = (a − h, h, b, c)
+f = 2(z₁ + λz₂ − λz₃) − 1</pre>
+<p>For AB the hidden code is (0, 1, 1, 0). The two terms involving λ cancel, so the A logit stays at −1. For B alone the code is (0, 0, 1, 0) and its score falls to −1 − 2λ. Thus D₁ = −2, D₀ = −2λ and I = −2(1 − λ).</p>
+<p>Even the <em>entire code</em> stays fixed across these detectors. Every binary input produces the same yes/no decision across λ. A different readout, 2(z₁ + z₂) − 1, recovers A perfectly for all eight inputs. A successful repair alone cannot tell you which original scoring rule was in use.</p>
+<p>Allowing λ outside this range or inventing a different model could produce other contrasts. This family only needs two distinct answers to disprove uniqueness.</p>
+</details>
+<button id="reset" type="button">Reset the toy detector</button>
+</section>
+<section class="rule" aria-labelledby="realTitle">
+<div class="eyebrow">02 · From a construction to trained networks</div>
+<h2 id="realTitle">How much survives without the triangle?</h2>
+<p>In W49 each world has eight drawn glyphs and four designated pairs. One network never saw partners together in training. In another they appeared together by chance. Each glyph appeared with probability 0.30 in both training schemes. The diagrams above are schematic. Here A takes a turn as each of the eight target glyphs.</p>
+<p>Measure both swaps in each network. Subtract the chance-trained change from the never-paired change in the same world. Call those differences <strong>d₁</strong> with A present and <strong>d₀</strong> with A absent. A negative value means that training apart made the swap more costly for A.</p>
+<div class="mathline">H = d₀ − d₁ / 2</div>
+<p>Our forecast for networks with 16 hidden coordinates was that the swap would cost something with A and <strong>more than half</strong> that amount without A. On the averages across worlds this requires both d₁ &lt; 0 and H &lt; 0. If d₁ = −6, exactly −3 without A is a tie. More than half requires d₀ below −3.</p>
+<form id="quiz2">
+<fieldset><legend>What do you expect at width 16?</legend>
+<label class="choice"><input required type="radio" name="forecast" value="yes">More than half survives.</label>
+<label class="choice"><input type="radio" name="forecast" value="no">There is a penalty, but at most half survives.</label>
+<label class="choice"><input type="radio" name="forecast" value="none">There is no penalty with A present.</label>
+</fieldset>
+<button type="submit" class="primary">Open the 12-world experiment</button>
+</form>
+<div id="result" hidden>
+<p id="reply2" tabindex="-1"></p>
+<div id="bench">
+<label class="formLabel" for="case">Change the comparison</label>
+<select id="case">
+<option value="main">16 units · original forecast</option><option value="eight">8 units · width check</option><option value="sham">16 units · two strangers</option><option value="repeat">16 units · fresh pictures</option><option value="scaled">16 units · scaled logits</option><option value="scaled8">8 units · scaled logits</option>
+</select>
+<p id="description"></p>
+</div>
+<div class="layout">
+<div class="stage">
+<div class="row"><div class="eyebrow">Halfway test · H</div><span class="minor" id="sceneUnits"></span></div>
+<div id="worlds" aria-label="Choose a world to see its two fitted detectors"></div>
+<p class="minor">Zero is in the middle. Bars left of zero indicate H below zero. Select a world to inspect its actual scores. The scale adjusts to each comparison.</p>
+</div>
+<div id="world">
+<h3 id="worldTitle">World 0</h3>
+<p>Each entry starts with the same background and the same glyph stamps. For each network, average over eight targets, six strangers and 24 renders per choice.</p>
+<div class="tablebox"><table><caption>Swap cost by training scheme</caption><thead><tr><th>Training</th><th>With A</th><th>Without A</th></tr></thead><tbody id="single"></tbody></table></div>
+<div id="worked" class="mathline"></div>
+<p id="omission"></p>
+<p class="minor">Dropping one world is a sensitivity check. Keep all twelve in the main estimate.</p>
+</div>
+</div>
+<div id="overview">
+<h3>Average across all twelve worlds</h3>
+<div id="verdict" aria-live="polite"></div>
+<div class="tablebox"><table><caption id="tableUnits"></caption>
+<thead><tr><th>Contrast</th><th>Mean</th><th>95% interval</th></tr></thead><tbody id="means"></tbody></table></div>
+<p class="minor">These are separate percentile intervals from 4,000 resamples of the 12 paired worlds, using seed 0. An interval for H alone cannot establish both inequalities together. The 1,152 renders per detector share the same trained weights.</p>
+</div>
+<details>
+<summary>Why does the answer change at width 8?</summary>
+<p>The two widths give similar average penalties when A is present. Their target-absent effects sit on opposite sides of the halfway mark. Width 8 was a secondary check. Its scaled H interval includes zero. This comparison alone cannot establish a sharp width boundary.</p>
+<p>Use the second-stranger control before interpreting a sign. Almost no effect can pass both inequalities by a tiny amount. Check the size of the original penalty and its uncertainty too.</p>
+</details>
+<details>
+<summary>What did the replay measure?</summary>
+<p>This is an exploratory replay of saved synthetic W49 results. Each world uses a distinct glyph set. The two fits at a given width share initial weights and matched training draws. Their probabilities of drawing both partners are 0 and 0.09. The 16 and 8 unit comparisons reuse the same worlds. One trained initialization per width and world limits generalization.</p>
+<p>Within a network, D₁ = f(AB) − f(AC) and D₀ = f(B) − f(C). Their difference is the interaction for that network. Subtract the two networks’ interactions to get dI = d₁ − d₀. A negative dI means the additional cost of the swap grew more with A present. It cannot locate a neuron or divide missed detections into causal percentages.</p>
+<p>In the control, a second stranger takes B’s place. The fresh pictures reuse the trained networks and balance the four possible stamp shifts. The scaled comparison divides each target’s logits by their standard deviation on 1,024 separate chance-mix scenes. Raw and scaled results have different units.</p>
+<p>The original width-16 forecast had a subjective probability of 0.60 and required two strictly negative means. Width, scaling and control checks cannot change that outcome. These synthetic fits say nothing directly about photographs or language models.</p>
+</details>
+</div>
+</section>
+<section class="rule transfer">
+<div class="eyebrow">03 · Try the arithmetic</div>
+<h2>Rebuild the four scores</h2>
+<p>Open the <a href="frontier.py" target="_blank" rel="noopener">standard-library Python experiment ↗</a> and save it locally. Try replacing <code>contrasts</code> with your own four subtractions. Use Python 3.10 or later. No model or internet connection is needed.</p>
+<pre>python3 frontier.py --readout 1 --scale probability
+python3 frontier.py --case main --world 0
+python3 frontier.py --case eight --omit 5
+python3 frontier.py --check</pre>
+<p>The program recomputes the means and omissions from stored world summaries. The interval endpoints come from the original bootstrap.</p>
+<details><summary>Continue with a university course</summary>
+<p>In <a href="https://ocw.mit.edu/courses/esd-33-systems-engineering-summer-2010/da4f0ab637aecd865f5e29f617ac42f8_MITESD_33SUM10_lec10.pdf#page=24" target="_blank" rel="noopener">MIT’s Systems Engineering lecture on factorial design ↗</a>, a factor changes across matched corners of a cube. Take a single square face. Label one axis “A absent or present” and the other “C or B.” Which two edges do you subtract here? Our interaction is the full difference of the two changes. A convention that averages signed corner effects can use another scale.</p>
+<p>For a worked categorical example, see <a href="https://stats.oarc.ucla.edu/stata/seminars/interactions-stata/" target="_blank" rel="noopener">UCLA’s seminar on two-way interactions ↗</a>. Compare the two simple effects in its categorical-by-categorical section. Both readings are optional and require internet access.</p>
+</details>
+</section>
+</main>
+<footer class="foot"><a href="../../research_track/blocks/B10/README.md#w49--two-glyphs-that-never-met">← W49</a><a href="topics.html#studies">All math labs</a><a href="frontier.py" target="_blank" rel="noopener">Open Python experiment ↗</a></footer>
+</div>
+<script id="records" type="application/json">{"main":{"rows":[[-6.892681851,-3.586468387,0.030641117,0.218193763],[-6.791366937,-2.969838882,0.245005609,-0.179986958],[-6.65961063,-2.790722579,-0.145683277,0.116656354],[-6.47144866,-2.869014287,0.144849032,-0.240527942],[-6.277450182,-3.249270871,0.009120101,-0.016900424],[-6.498461381,-3.039982853,-0.157314761,0.388042218],[-6.641652545,-2.86268132,0.00143496,0.269656074],[-6.627501672,-3.022179889,-0.211046073,0.079724542],[-6.397628276,-2.791197844,0.054365448,-0.156888238],[-6.78185258,-3.240556578,-0.040365068,-0.065734642],[-6.589737501,-2.946572588,0.133054421,-0.011061994],[-6.066516474,-2.800187974,0.186119378,0.081178723]],"ci":[[-6.5788408,-6.7130503,-6.4492285],[-3.0542521,-3.2540768,-2.880761],[-3.5245887,-3.7368612,-3.3079291],[0.2351683,0.0330182,0.4165951]]},"eight":{"rows":[[-6.523784862,-3.554300056,-0.114742608,-0.003171135],[-6.690786726,-3.737646323,0.012241312,0.064372013],[-6.979933797,-3.694482146,-0.224891997,-0.150033351],[-6.710471942,-3.271067008,-0.056935173,0.198052414],[-6.630138982,-3.762433619,0.015972473,0.161658216],[-6.399612465,-3.451716324,-0.067038775,-0.205415398],[-6.56306181,-3.704678059,0.155591477,0.117491951],[-6.776448219,-3.487275604,-0.089063314,-0.119934684],[-6.560466727,-3.267327787,-0.085817991,0.041674923],[-6.814350722,-3.483771547,0.006006451,0.108791199],[-6.357366107,-3.221463815,0.137740249,-0.297689802],[-6.736512583,-2.83606643,-0.14970932,0.134497044]],"ci":[[-6.6068573,-6.6858011,-6.5232207],[-3.4602102,-3.6264887,-3.2919709],[-3.1466471,-3.2935081,-3.0015751],[-0.1567815,-0.3065154,-0.0016189]]},"sham":{"rows":[[0.006749002,0.013112574,0.032965142,0.031780768],[0.020352267,2.4722e-05,0.04660706,0.000918065],[0.004609692,-0.027318342,-0.037354762,-0.023695394],[-0.065944583,-0.056304048,-0.025616427,0.012063498],[-0.0083811,-0.017498817,0.022511195,-0.053190597],[-0.065727291,-0.045060386,-0.071806911,-0.065802917],[0.045408222,0.018882979,0.027346615,0.022850763],[-0.064259618,-0.053184072,-0.090131754,-0.026266817],[0.057243664,0.020505498,0.011988367,-0.040088659],[0.016771493,-0.03946294,0.068887415,0.05342299],[0.07593526,0.061880079,0.118765865,0.037596951],[0.037677701,-0.052468841,0.025974734,-0.026690106]],"ci":[[-0.0058085,-0.0238156,0.0133666],[-0.0083158,-0.0317215,0.0142644],[0.0025074,-0.0212705,0.0237579],[-0.0054116,-0.0261078,0.0159574]]},"repeat":{"rows":[[-6.841802165,-3.507584818,0.026781639,0.231761922],[-6.927859173,-3.009364255,0.166847995,-0.123326577],[-6.698340451,-2.823263695,-0.166104714,0.07144504],[-6.569699318,-2.975112849,0.128181451,-0.299465855],[-6.223883091,-3.215820683,-0.017489267,-0.000887484],[-6.419916462,-2.996944839,-0.13459092,0.3619135],[-6.658720229,-2.808433625,-0.063095062,0.205574581],[-6.545152353,-2.941222712,-0.155833202,0.152016619],[-6.465804744,-2.872828192,-0.036159996,-0.175482292],[-6.837261501,-3.214504741,-0.115452449,-0.076736079],[-6.575774928,-2.922573119,0.117606813,0.032643773],[-6.199107377,-2.81798329,0.150461371,0.143998845]],"ci":[[-6.5720396,-6.7132557,-6.4360532],[-3.0524244,-3.2278628,-2.9047521],[-3.5196152,-3.7303926,-3.305699],[0.2335954,0.0498766,0.4011278]]},"scaled":{"rows":[[-0.711006471,-0.371467677,0.002443844,0.022201818],[-0.667647583,-0.290248592,0.023600576,-0.015286885],[-0.660152023,-0.280203452,-0.015642266,0.01032243],[-0.641993097,-0.286271375,0.0152032,-0.024761143],[-0.668443895,-0.346390629,0.001399511,-0.001815554],[-0.663683703,-0.31310713,-0.017455106,0.039116119],[-0.675493647,-0.286807403,0.000397845,0.027642062],[-0.679495188,-0.311670284,-0.022023757,0.009656902],[-0.661172703,-0.288185217,0.005961047,-0.016918038],[-0.685152716,-0.324156615,-0.007148288,-0.004342122],[-0.682922693,-0.307654615,0.011221007,-0.001659581],[-0.60253381,-0.27832344,0.017589814,0.009110775]],"ci":[[-0.6679371,-0.6815639,-0.6545536],[-0.3114794,-0.3337219,-0.2918206],[-0.3564576,-0.3761083,-0.3358612],[0.0224891,0.0021176,0.0409455]]},"scaled8":{"rows":[[-0.661334442,-0.361371897,-0.012177025,-0.000633031],[-0.671407738,-0.370682416,0.001813473,0.00808392],[-0.717189477,-0.373164845,-0.022548499,-0.015489218],[-0.672507878,-0.328683544,-0.00485381,0.019079563],[-0.718375063,-0.408650413,0.001203467,0.016862742],[-0.653765705,-0.351247649,-0.006199073,-0.023698355],[-0.675522383,-0.380257899,0.014851728,0.013032034],[-0.694556039,-0.355957548,-0.009110173,-0.013159045],[-0.668977405,-0.326624397,-0.009219934,0.004892034],[-0.689570668,-0.354245965,0.00126488,0.011257783],[-0.662879452,-0.332204406,0.011776249,-0.029121309],[-0.671691738,-0.28353233,-0.014877493,0.014015632]],"ci":[[-0.6758085,-0.6875737,-0.6645698],[-0.3526455,-0.3726463,-0.3342391],[-0.323163,-0.3376144,-0.308878],[-0.0147413,-0.0308633,0.001145]]}}</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const db=JSON.parse(el("records").textContent);
+const fmt=(x,n=4)=>Math.abs(x)<0.5*10**-n ? (0).toFixed(n) : (x<0?"−":"+")+Math.abs(x).toFixed(n);
+const avg=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+const score=(a,b,w,scale)=>{
+ const h=Math.max(0,a+b-1), f=2*(a-h+w*h-w*b)-1;
+ return scale==="decision"?Number(f>0):scale==="probability"?1/(1+Math.exp(-f)):f;
+};
+let unlocked=false;
+function picture(a,b){
+ const target=a?'<path d="M37 9L62 60H12Z" stroke="var(--a)" stroke-width="8" fill="none" stroke-linejoin="round"/>':'<circle cx="37" cy="37" r="28" fill="none" stroke="var(--rule)" stroke-width="2" stroke-dasharray="3 5"/>';
+ const other=b?'<path d="M102 35H160M131 6V64" stroke="var(--c)" stroke-width="14"/>':'<rect x="107" y="12" width="48" height="48" rx="3" fill="none" stroke="var(--b)" stroke-width="9"/>';
+ return '<svg viewBox="0 0 178 74" aria-hidden="true">'+target+other+'</svg>';
+}
+function draw(){
+ const w=Number(el("slider").value)/100,s=el("scale").value;
+ const value=(a,b)=>score(a,b,w,s);
+ const f=x=>s==="logit"?fmt(x,2):s==="decision"?String(x):x.toFixed(3);
+ el("weight").textContent=w.toFixed(2);
+ document.querySelectorAll("[data-weight]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.weight)===Number(el("slider").value)));
+ el("units").textContent={logit:"Raw score · logits",probability:"Probability of A",decision:"Decision for A"}[s];
+ el("photos").innerHTML=[[1,0,"A + C"],[1,1,"A + B"],[0,0,"C alone"],[0,1,"B alone"]].map(([a,b,label])=>{
+  const x=value(a,b),hide=!a&&!unlocked;
+  return '<div class="scene '+(hide?'dim':'')+'"><b>'+label+'</b>'+picture(a,b)+'<div class="row"><output data-tag="'+(hide?'hidden':valueForDecision(a,b,w)?'up':'down')+'">'+(hide?'?':f(x))+'</output><small>'+(valueForDecision(a,b,w)?'A found':a?'A missed':'No A')+'</small></div></div>';
+ }).join("");
+ const one=value(1,1)-value(1,0),zero=value(0,1)-value(0,0);
+ el("d1").textContent=fmt(one,3);el("d0").textContent=fmt(zero,3);el("di").textContent=fmt(one-zero,3);
+ el("note").textContent=s==="decision"?"Every setting gives the same four decisions. A threshold hides the size of the bottom-row change.":s==="probability"?"We applied the sigmoid to each logit before subtracting. A constant step in logits can give unequal steps in probability.":w===1?"Both rows drop by two logits. B counts against A even when A is absent.":w===0?"B lowers A’s score only when A is present.":"The drop without A is "+Math.round(w*100)+"% of the drop with A in this constructed example.";
+ if(unlocked) plot(w,s);
+}
+function valueForDecision(a,b,w){return score(a,b,w,"decision")}
+function plot(w,s){
+ const svg=el("slopes"),W=svg.clientWidth;
+ if(!W)return;
+ const left=48,right=W-28,top=18,bottom=145,lo=s==="logit"?-3:0,hi=1;
+ const sy=x=>top+(bottom-top)*(hi-x)/(hi-lo);
+ el("graphUnits").textContent=el("units").textContent;
+ let graph="";
+ for(const tick of (s==="logit"?[-3,-2,-1,0,1]:[0,.5,1])){
+  const y=sy(tick);
+  graph+='<path d="M'+left+' '+y+'H'+right+'" stroke="var(--line)"/><text x="'+(left-12)+'" y="'+(y+4)+'" text-anchor="end" fill="currentColor">'+tick+'</text>';
+ }
+ for(const a of [1,0]){
+  const y0=sy(score(a,0,w,s)),y1=sy(score(a,1,w,s)),col=a?"var(--plus)":"var(--minus)";
+  graph+='<path d="M'+left+' '+y0+' L'+right+' '+y1+'" fill="none" stroke="'+col+'" stroke-width="3" stroke-dasharray="'+(a?'none':'6 5')+'"/>';
+  for(const [x,y] of [[left,y0],[right,y1]]) graph+=a?'<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+col+'"/>':'<rect x="'+(x-8)+'" y="'+(y-8)+'" width="16" height="16" fill="none" stroke="'+col+'" stroke-width="2"/>';
+ }
+ svg.innerHTML=graph+'<g text-anchor="middle" fill="currentColor"><text x="'+left+'" y="173">C</text><text x="'+right+'" y="173">B</text></g>';
+ svg.setAttribute('aria-label','A present, change '+el('d1').textContent+'. A absent, change '+el('d0').textContent+'.');
+}
+el('quiz1').onsubmit=e=>{
+ e.preventDefault(); const guess=new FormData(e.target).get('belief');
+ el('reply').textContent=(guess==='both'?'Exactly. ':guess==='fall'?'That happens at λ = 1. ':'That happens at λ = 0. ')+'Both extremes fit. Move the weight to change the score for B alone while every yes/no answer stays fixed.';
+ unlocked=true;
+ el('quiz1').hidden=true;for(const id of ['numbers','controls','after']) el(id).hidden=false;
+ draw();el('reply').focus({preventScroll:true});el('photos').scrollIntoView({block:'nearest'});
+};
+el('slider').oninput=draw;el('scale').onchange=draw;
+document.querySelectorAll('[data-weight]').forEach(b=>b.onclick=()=>{el('slider').value=b.dataset.weight;draw()});
+el('reset').onclick=()=>{
+ unlocked=false;
+ el('slider').value=50;el('scale').value='logit';el('quiz1').reset();el('quiz1').hidden=false;
+ for(const id of ['numbers','controls','after'])el(id).hidden=true;
+ draw();el('main').scrollIntoView();el('quiz1').querySelector('input').focus({preventScroll:true});
+};
+window.addEventListener('resize',()=>{if(unlocked) draw()});
+draw();
+const notes={
+ main:'Partners at width 16. The original prediction applies to this comparison alone.',
+ eight:'The same glyph worlds with half as many hidden coordinates. Ordinary single-object detection still works well.',
+ sham:'Replace the partner with a different stranger. The two alternatives now have no special pairing with A.',
+ repeat:'Use new pictures with balanced within-cell shifts. The same trained networks see them.',
+ scaled:'Before subtraction, divide each detector’s logits by its own standard deviation on separate scenes.',
+ scaled8:'Repeat the width check after standardizing each detector’s logits on separate scenes.'
+};
+function contrast([n1,n0,c1,c0]){const x=n1-c1,y=n0-c0;return [x,y,x-y,y-x/2]}
+function means(rows){return [0,1,2,3].map(i=>avg(rows.map(r=>contrast(r)[i])))}
+const passes=v=>v[0]<0&&v[3]<0;
+let selected=0;
+function choose(i){
+ selected=i;
+ const rows=db[el('case').value].rows;
+ const one=rows[i], [d1,d0,dI,h]=contrast(one);
+ document.querySelectorAll('#worlds button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ el('worldTitle').textContent='World '+i+' · the paired fits';
+ el('single').innerHTML=[['Never',one[0],one[1]],['Chance',one[2],one[3]],['Difference',d1,d0]].map(([label,x,y],k)=>'<tr class="'+(k===2?'shaded':'')+'"><th scope="row">'+label+'</th><td>'+fmt(x)+'</td><td>'+fmt(y)+'</td></tr>').join('');
+ el('worked').innerHTML='dI = d₁ − d₀ = '+fmt(dI)+'<br>H = d₀ − d₁ / 2 = '+fmt(h);
+ const alt=means(rows.filter((_,k)=>k!==i));
+ el('omission').textContent='Without world '+i+', the other eleven average d₁ = '+fmt(alt[0])+' and H = '+fmt(alt[3])+'. '+(passes(alt)?'Both means are negative.':'The two means do not both fall below zero.');
+}
+function compare(){
+ const k=el('case').value,{rows,ci}=db[k],all=means(rows);
+ const scaled=k.startsWith('scaled'),values=rows.map(contrast),hs=values.map(v=>v[3]),max=Math.max(...hs.map(Math.abs));
+ const count=values.filter(passes).length,loo=rows.filter((_,i)=>passes(means(rows.filter((_,j)=>i!==j)))).length;
+ el('description').textContent=notes[k];
+ el('sceneUnits').textContent=scaled?'Logit SD units':'Logits';
+ el('worlds').innerHTML=hs.map((h,i)=>{
+  const width=Math.abs(h)/max*49,left=h<0?50-width:50;
+  return '<button type="button" aria-controls="world" aria-label="Inspect world '+i+', H '+fmt(h)+'"><span>'+i+'</span><span class="rail"><span class="bar" style="background:var(--'+(h<0?'a':'c')+');left:'+left+'%;width:'+width+'%"></span></span><span>'+fmt(h)+'</span></button>';
+ }).join('');
+ document.querySelectorAll('#worlds button').forEach((b,i)=>b.onclick=()=>{choose(i);if(matchMedia('(max-width:800px)').matches)el('world').scrollIntoView({block:'start'})});
+ choose(selected);
+ const yes=passes(all);
+ const explanation=k==='sham'?'Both swap costs are close to zero. A test of signs alone can mislead when there is almost no penalty to explain.':(yes?'More than half of the mean penalty remains without A.':'Less than half of the mean penalty remains without A.')+(k==='scaled8'?' The interval for H spans zero.':'');
+ el('verdict').innerHTML='<p><strong>'+explanation+'</strong></p><p>Both signs hold in '+count+' of 12 worlds individually and '+loo+' of 12 leave-one-out means. The forecast concerns the mean over all worlds.</p>';
+ el('tableUnits').textContent='Paired changes in '+(scaled?'standardized logits':'logits');
+ el('means').innerHTML=['With A · d₁','Without A · d₀','Change · dI','Halfway · H'].map((l,i)=>'<tr class="'+(i===3?'shaded':'')+'"><th scope="row">'+l+'</th><td>'+fmt(all[i])+'</td><td>['+fmt(ci[i][1])+', '+fmt(ci[i][2])+']</td></tr>').join('');
+}
+el('quiz2').onsubmit=e=>{
+ e.preventDefault();const pick=new FormData(e.target).get('forecast'),main=means(db.main.rows);
+ el('reply2').textContent=(pick==='no'?'You got it. ':'The data went another way. ')+'The width-16 forecast missed. With A the mean extra change was '+fmt(main[0])+' logits. Without A it was '+fmt(main[1])+' logits. Halfway was '+fmt(main[0]/2)+'.';
+ el('case').value='main';el('result').hidden=false;compare();el('reply2').focus();
+};
+el('case').onchange=compare;
+el('quiz2').onchange=()=>{el('result').hidden=true};
+const prefers=matchMedia("(prefers-color-scheme: dark)");
+function theme(){
+ const dark=document.documentElement.dataset.skin?document.documentElement.dataset.skin==="dark":prefers.matches;
+ el("skin").textContent=(dark?"Light":"Dark")+" theme";
+ el("skin").setAttribute("aria-label","Use "+(dark?"light":"dark")+" theme");
+ return dark;
+}
+el("skin").onclick=()=>{document.documentElement.dataset.skin=theme()?"light":"dark";theme()};
+prefers.addEventListener("change",theme);
+theme();
+
+
+document.body.dataset.ready="true";
+</script>
+</body>
+</html>

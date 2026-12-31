@@ -1,0 +1,67 @@
+let labView='bench', panelIndex=0;
+function validCalls(s){
+  if(!('predictions' in s))return true;
+  if(!s.predictions||typeof s.predictions!=='object'||Array.isArray(s.predictions))return false;
+  return Object.values(s.predictions).every(x=>x&&Array.isArray(x.answers)&&x.answers.length===3&&
+    x.answers.every(n=>n===''||(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=100))&&
+    typeof x.rival==='string'&&typeof x.learned==='string'&&
+    (!x.submitted||(typeof x.submitted==='string'&&x.answers.every(n=>n!==''&&Number.isFinite(n))&&x.rival.trim())));
+}
+function experiment(){
+  return `<div class="bar"><button class="${labView==='bench'?'primary':''}" onclick="labView='bench';render()">Intervene in CLIP</button>
+    <button class="${labView==='players'?'primary':''}" onclick="labView='players';render()">Compare heads</button>
+    <button class="${labView==='positions'?'primary':''}" onclick="labView='positions';render()">Read the circles</button>
+    <button class="${labView==='mix'?'primary':''}" onclick="labView='mix';render()">Mix populations</button>
+    <button class="${labView==='panels'?'primary':''}" onclick="labView='panels';render()">Find the cover</button>
+    <button class="${labView==='witness'?'primary':''}" onclick="labView='witness';render()">Build a counterexample</button>
+    <button class="${labView==='trials'?'primary':''}" onclick="labView='trials';render()">Predict the results</button></div>`+(labView==='bench'?bench():labView==='players'?players():labView==='positions'?positions():labView==='witness'?witnesses():labView==='mix'?mixView():labView==='panels'?panelView():examine())
+}
+function rowOf(t){
+  state.predictions??={};
+  return state.predictions[t.id]??={answers:['','',''],rival:'',learned:''}
+}
+function recordProb(i,node){
+  let row=rowOf(D.trials[panelIndex]);
+  if(!row.submitted){row.answers[i]=node.value!==''&&node.validity.valid?+node.value:'';save()}
+}
+function submitPredictions(){
+  let row=rowOf(D.trials[panelIndex]);
+  if(row.submitted)return false;
+  if(!row.rival.trim()){document.getElementById('rival').focus();return false}
+  if(row.answers.some(n=>n===''||!Number.isFinite(n)))return false;
+  row.submitted=new Date().toISOString();save();render();
+  document.querySelector('#verdict').focus();return false
+}
+function panelTo(i){panelIndex=i;render();scrollTo(0,0)}
+function examine(){
+  let t=D.trials[panelIndex],row=rowOf(t),closed=!!row.submitted;
+  let previous=D.trials.filter(c=>state.predictions[c.id]?.submitted);
+  const losses=c=>c.questions.map((q,j)=>(state.predictions[c.id].answers[j]/100-q[1])**2);
+  const avg=xs=>(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(3);
+  return `<div class="label">${previous.length} of ${D.trials.length} studies revealed${previous.length?' · Mean Brier loss '+avg(previous.flatMap(losses)):''}</div>
+    <h1>What will the experiment find?</h1>
+    <p>Give each event a probability before reading the evidence. Write down one rival explanation. Revealing the results saves that attempt in this browser. Use this as a rehearsal if you know the answers.</p>
+    <div class="bar"><select aria-label="Study" onchange="panelTo(Number(this.value))">
+      ${D.trials.map((c,i)=>`<option value="${i}" ${i===panelIndex?'selected':''}>${pad(i+1)} · ${esc(c.title)}${state.predictions[c.id]?.submitted?' ✓':''}</option>`).join('')}</select>
+    </div>
+    <div class="cols"><article><div class="tag">${esc(t.type)}</div><h2>${esc(t.title)}</h2><p>${esc(t.context)}</p>
+    ${closed?`<div class="item"><div class="tag">Your rival</div><p style="white-space:pre-wrap">${esc(row.rival)}</p></div>
+      <p class="muted">Recorded ${esc(row.submitted.slice(0,10))} · Saved practice</p>`:
+      `<form onsubmit="return submitPredictions()">${t.questions.map(([q],i)=>`<div class="item"><label for="bet${i}">${i+1}. ${esc(q)}</label>
+         <div style="margin:10px 0"><input type="number" step="0.1" min="0" max="100" required style="width:7em" id="bet${i}" value="${row.answers[i]}" oninput="recordProb(${i},this)"> %</div></div>`).join('')}
+        <label for="rival">One reason your forecast could fail</label>
+        <textarea id="rival" rows="3" oninput="rowOf(D.trials[panelIndex]).rival=this.value;save()" required>${esc(row.rival)}</textarea>
+        <button class="primary">Commit and reveal</button></form>`}
+    </article>
+    <div>${closed?`<article><div class="tag">Brier loss · ${avg(losses(t))}</div><h2 id="verdict" tabindex="-1">What happened</h2>
+      ${t.questions.map(([q,y,a],i)=>`<div class="item"><div class="tag">${row.answers[i]}% forecast · ${y?'Occurred':'Did not occur'} · loss ${losses(t)[i].toFixed(3)}</div>
+        <p><b>${esc(q)}</b></p><p>${esc(a)}</p></div>`).join('')}
+      <a href="Studio/${esc(t.source)}">Inspect the evidence →</a></article>
+      <article class="green"><h3>Defend a revision</h3><label for="learned">${esc(t.prompt)}</label><textarea rows="4" id="learned" oninput="rowOf(D.trials[panelIndex]).learned=this.value;save()">${esc(row.learned)}</textarea>
+      <button onclick="panelTo(${(panelIndex+1)%D.trials.length})">${panelIndex===D.trials.length-1?'Return to first study':'Next study →'}</button></article>`:
+      `<article class="green"><h3>How to score a miss</h3>
+      <p>For a 70% prediction, the squared probability error is .09 if the event occurs and .49 otherwise. An across-the-board 50% costs .25 per answer. Lower is better.</p>
+      <p>These are study questions about observations already on file. The editor has seen the outcomes. Try to anticipate the strongest counterexample to your account.</p>
+      <p class="muted">Related events on the same data can be highly dependent. This score is separate from the open prediction log in Notebook. Export progress to keep both.</p></article>`}
+    </div></div>`
+}

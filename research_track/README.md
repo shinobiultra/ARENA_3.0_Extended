@@ -32,7 +32,9 @@ Use the [study environment](../docs/mastery/install_study.md) and run this from 
 python -m streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.port=18505 --server.headless=true --browser.gatherUsageStats=false
 ```
 
-If you already have a trusted local practice pack, put its `.arena-studio` directory beside `mastery_hub`. It should contain `library.json` and the supporting folders. Prefix the command above with `ARENA_LOCAL_STUDIO=1`. The reader loads the extra material only when explicitly bound to `127.0.0.1` or `::1`. Keep this instance private. Anyone with access to a forwarded port can read the enabled materials. A regular launch uses the included course.
+The [Studio](../studio/README.md) is part of the checkout. Use `studio/start` as a shortcut after installation. Try [a forecast in W01](http://127.0.0.1:18505/?week=W01&practice=first-01), [the first Alchemy pilot in W03](http://127.0.0.1:18505/?week=W03&practice=u01) or [a ranking experiment in W45](http://127.0.0.1:18505/?week=W45&practice=frontier-gallery). In **All weeks**, search for **Anthropic**, **Goodfire** or a reading ID such as **G04**.
+
+If you maintain a different trusted pack for yourself, you can still put `.arena-studio/library.json` and its supporting folders beside `mastery_hub`. Prefix the Python launch command with `ARENA_LOCAL_STUDIO=1` and bind explicitly to `127.0.0.1` or `::1`. This replaces the included pack for that process. Keep that port private. The shortcut always selects the published library.
 
 Open **60 weeks of research practice** under **Start here**. Forecast the effect, turn on **Run the comparison**, then inspect the calculation. Every week has a small local CPU test, a change to try and worked feedback. In W02, W10, W28, W34 and W37 you can also train the two-head model on demand and compare rewards. The reader saves no answers and needs no account or model weights. Follow the links to papers when online. Some full investigations need a particular model, more compute or another person.
 
@@ -64,7 +66,7 @@ On a busy week, pause the count or keep just one old idea and one forecast. Retr
 
 ## Choose a question
 
-Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses) for 15 optional comparisons adapted from the [16 teaching sources](experiments/courses.md). In W06, forecast a sixth run from five toy losses. In W43, construct a cue that separates two explanations. In W54 and W55, challenge a review and rebuild one measurement. Each substitution uses the same weekly write-up. MIT's Alchemy listing stays alongside the Stanford forecast exercise for reference.
+Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses) for 15 optional comparisons adapted from the [16 teaching sources](experiments/courses.md). In W06, forecast a sixth run from five toy losses. In W43, construct a cue that separates two explanations. In W54 and W55, challenge a review and rebuild one measurement. Each substitution uses the same weekly write-up. After the W33 Stanford forecast, try [changing the photo mix](http://127.0.0.1:18505/?week=W33&practice=C02), a separate ARENA question inspired by MIT’s prediction format.
 
 Choose a [math workshop](guides/math_studio.md) to replace 20–35 minutes of a matching week's investigation. Derive a result by hand, run the NumPy check from the checkout and keep the same weekly write-up.
 

@@ -1,0 +1,72 @@
+let sceneID=0,sceneTime=0,scenePred=[],sceneOpen=false;
+function sceneSet(n,t){
+    sceneID=(n+D.scenes.length)%D.scenes.length;sceneTime=t;scenePred=[];sceneOpen=false;
+    paintScene()
+}
+function scenePick(i,b){
+    scenePred[i]=b;paintScene()
+    document.querySelector('#claim'+i+'_'+b)?.focus({preventScroll:true})
+}
+function paintScene(){document.querySelector('#positionPanel').innerHTML=sceneForm()}
+function positions(){
+    return `<div class="label">Stable Diffusion v1.5 · 64 layouts · Denoising error</div>
+    <h1>Which side comes first?</h1>
+    <p class="lead">Two circles trade places. Predict which caption the model prefers when you describe the left side first. Then start on the right.</p>
+    <div id="positionPanel">${sceneForm()}</div>`
+}
+const micro=n=>(n<0?'−':n>0?'+':'')+Math.abs(n).toFixed(2);
+function positionSummary(m){
+    const l=(m[0]+m[2])/2,r=(m[1]+m[3])/2;
+    return {l,r,b:(l+r)/2,h:(l-r)/2,correct:m.filter(x=>x>0).length}
+}
+function sceneForm(){
+    const scene=D.scenes[sceneID], [rad,g,l,r,y,z]=scene.layout;
+    const m=scene.scores[sceneTime], s=positionSummary(m);
+    const colors=['#dc2c2d','#2653d8'],name=['Red','Blue'];
+    const label=b=>name[b]+' first';
+    const choices=m.map((v,i)=>Math.floor(i/2)^(i%2)^Number(v<0));
+    const hits=choices.filter((b,i)=>scenePred[i]===b).length;
+    const ready=m.every((x,i)=>[0,1].includes(scenePred[i]));
+    const one=(j,d)=>{
+        let i=j*2+d;
+        return `<div style="margin-top:12px"><strong>${d?'Right':'Left'} side first</strong></div>
+        <div class="sides">${[0,1].map(b=>`<button id="claim${i}_${b}" aria-pressed="${scenePred[i]===b}" ${sceneOpen?'disabled':''} onclick="scenePick(${i},${b})">${label(b)}</button>`).join('')}</div>
+        ${sceneOpen?`<div class="sceneVerdict"><strong>${label(choices[i])}</strong> · ${m[i]>0?'correct':'wrong'}<br>True minus swapped · ${micro(m[i])}</div>`:''}`
+    };
+    const pair=j=>`<div class="scene"><div class="tag">Drawing ${j?'B':'A'} · ${name[j]} on left</div>
+    <svg viewBox="0 0 256 256" role="img" aria-label="${name[j]} circle at left, ${name[1-j]} circle at right"><rect width="256" height="256" fill="rgb(${g},${g},${g})"/><circle cx="${l}" cy="${y}" r="${rad}" fill="${colors[j]}"/><circle cx="${r}" cy="${z}" r="${rad}" fill="${colors[1-j]}"/></svg>
+    ${one(j,0)}${one(j,1)}</div>`;
+    const scores=D.scenes.map(x=>positionSummary(x.scores[sceneTime]));
+    const [rr,lr,rl,ll]=scene.u,first=lr-rr,last=ll-rl;
+    const literal=(first+last)/2;
+    const explanation=`<div class="tag">Prediction · ${hits}/4 matched</div>
+      <h2>${s.correct} of 4 captions correct</h2>
+      <p class="muted">All numbers below are millionths of squared noise error. A positive margin favors the correct description.</p>
+      ${[['Left first',s.l],['Right first',s.r],['Average B',s.b],['Half-difference H',s.h]].map(([key,v])=>`<div class="sceneMargin"><span>${key}</span><b style="color:${v>0?'var(--pine)':'var(--rust)'}">${micro(v)}</b></div>`).join('')}
+      <p style="margin:15px 0">If captions must be used once per pair, the correct matching wins in ${Number(s.l>0)+Number(s.r>0)} of 2 orders. We average across both pictures before checking the sign. An individual error can disappear.</p>
+      <details><summary>Where did the average come from?</summary>
+       ${sceneTime?'<p>Row interventions were recorded only at step 500. Return to that setting to inspect this layout.</p>':`<p>Moving from right-first to left-first changes two token IDs. After text encoding the other rows can change too. Replace the two literal rows before the rest. Their contribution to B is ${micro(first)}. When you change them last it is ${micro(last)}.</p>
+       <div class="sceneMargin">Two literal rows <b>${micro(literal)}</b></div>
+       <div class="sceneMargin">All remaining rows <b>${micro(s.b-literal)}</b></div>
+       <p>These are averages over both replacement orders. They sum to B before rounding. Hybrid text states need not be reachable by a real caption.</p>`
+       }<a href="Studio/Spatial/Results.md">See the equation and all layouts →</a></details>`;
+    return `<div class="bar">
+      <select aria-label="Circle layout" onchange="sceneSet(+this.value,sceneTime)">${D.scenes.map((o,i)=>`<option value="${i}" ${i===sceneID?'selected':''}>Layout ${i+1} · ${o.seed}</option>`).join('')}</select>
+      <select aria-label="Noise step" onchange="sceneSet(sceneID,+this.value)">${[500,150].map((t,i)=>`<option value="${i}" ${i===sceneTime?'selected':''}>Step ${t} · ${i?'lower noise':'higher noise'}</option>`).join('')}</select>
+      <button onclick="sceneSet(sceneID+1,sceneTime)">Next layout →</button></div>
+    <div class="cols"><article><div class="tag">Guess the model’s preferred first color</div>
+       <p>For example, red first when starting on the right means “a red circle on the right and a blue circle on the left.” The other caption swaps the colors. The preferred text has lower noise prediction error.</p>
+       <div class="scenePair">${pair(0)}${pair(1)}</div>
+       <div class="bar" style="margin:19px 0 0">${sceneOpen?`<button onclick="sceneSet(sceneID,1-sceneTime)">Try the other noise level</button>`:`<button class="primary" onclick="sceneOpen=true;paintScene()" ${ready?'':'disabled'}>Reveal four choices</button>
+       <button onclick="scenePred=[0,1,1,0];paintScene()">Predict all correct</button>`}</div>
+    </article>
+    <div><article id="sceneReport" aria-live="polite">${sceneOpen?explanation:`<h2>Test an explanation</h2><p>Suppose the model expects the first color to be the one on the left. What would it choose across the four comparisons?</p>
+    <button onclick="scenePred=[0,0,1,1];paintScene()">Use left-color rule</button>
+    <p class="muted" style="margin-top:15px">This is a hypothesis you can test. The circles illustrate the original input geometry. Only scores are measured. No samples are generated. Your guesses last until you change settings.</p>`}</article>
+    ${sceneOpen?`<article class="green"><div class="tag">Across 64 layouts · step ${[500,150][sceneTime]}</div>
+    <h2>${scores.filter(t=>t.b>0).length} positive averages</h2>
+    <p>${scores.filter(t=>t.correct===4).length} layouts win all four choices. ${scores.filter(t=>t.l*t.r<0).length} have opposite average signs across the two orders.</p>
+    <p>Each tile shows the number correct on one layout. Choose a tile to try it.</p>
+    <div class="tileGrid">${scores.map((a,i)=>`<button aria-label="Layout ${i+1}, ${a.correct} of four" class="tile${a.correct}" aria-current="${i===sceneID}" onclick="sceneSet(${i},sceneTime)">${a.correct}</button>`).join('')}</div>
+    <a href="Studio/Spatial/README.md">Open the two labs →</a></article>`:''}</div></div>`
+}

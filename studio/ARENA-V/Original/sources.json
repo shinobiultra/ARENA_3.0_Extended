@@ -1,0 +1,43 @@
+{
+  "rev": "40484afce54b3bebd585b5c496cb40d139cf4986",
+  "files": [
+    {
+      "path": "research_track/__init__.py",
+      "blob": "d2c53ee9522958e31cb21a4e59b26d3b2ee9c99f"
+    },
+    {
+      "path": "research_track/labs/Five-Experiments_exercises.ipynb",
+      "blob": "5c42eef5b9fd357b9230ebb6ab6b9c4f232111f6"
+    },
+    {
+      "path": "research_track/labs/Five-Experiments_solutions.ipynb",
+      "blob": "d51f49b9eb269a22369d8326ab27d1ad3a2b89ea"
+    },
+    {
+      "path": "research_track/labs/__init__.py",
+      "blob": "03723903eaccdb8c84440c3b62981a13869e3303"
+    },
+    {
+      "path": "research_track/labs/exercise_checks.py",
+      "blob": "6cc089c19db8bbb2624394ec50fa5872c5a4fe51"
+    },
+    {
+      "path": "research_track/labs/lab.py",
+      "blob": "62c8b2d84b6b74dc860aa81880d6f3eb71be8a5a"
+    }
+  ],
+  "blocks": [
+    "research_track/blocks/B01/What-a-Demo-Shows_exercises.ipynb",
+    "research_track/blocks/B02/Learning-a-Shortcut_exercises.ipynb",
+    "research_track/blocks/B03/Geometry-in-GPT-2_exercises.ipynb",
+    "research_track/blocks/B04/GPT-2-Dictionaries_exercises.ipynb",
+    "research_track/blocks/B05/Causal-Mechanisms_exercises.ipynb",
+    "research_track/blocks/B06/Reading-Hidden-States_exercises.ipynb",
+    "research_track/blocks/B07/Readers-and-Rewards_exercises.ipynb",
+    "research_track/blocks/B08/Unmentioned-Influence_exercises.ipynb",
+    "research_track/blocks/B09/Unreported-Alternatives_exercises.ipynb",
+    "research_track/blocks/B10/Visual-Evidence_exercises.ipynb",
+    "research_track/blocks/B11/Second-Lab_exercises.ipynb",
+    "research_track/blocks/B12/What-Would-You-Defend_exercises.ipynb"
+  ]
+}

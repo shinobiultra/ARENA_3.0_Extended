@@ -1,0 +1,87 @@
+let chosenHeads=32, backgroundHeads=0, gameIndex=0, gameBand=0, gameEye=0;
+const headList=Array.from({length:13},(_,i)=>i);
+const playerTitle=i=>i===12?'Carry':'H'+i;
+function playerNames(mask){
+    let names=headList.filter(i=>mask&(1<<i)).map(playerTitle);
+    return names.join(' + ')||'none'
+}
+function selectBit(i,background){
+    if(background){backgroundHeads^=(1<<i);chosenHeads&=~(1<<i)}
+    else{chosenHeads^=(1<<i);backgroundHeads&=~(1<<i)}
+    let target='p'+(background?'b':'g')+i;
+    document.getElementById('players').innerHTML=playerForm();
+    document.getElementById(target)?.focus({preventScroll:true})
+}
+function players(){
+    return `<div class="label">Pretrained CLIP · ViT-B/32 · All 8,192 combinations</div>
+    <h1>Which heads carry the word?</h1>
+    <p class="lead">One photo, two printed labels. Start with DOG. Switch part of the final vision block to CAT and predict the change in the cat-minus-dog score.</p>
+    <div id="players">${playerForm()}</div>`
+}
+function playerForm(){
+    const opts=(choices,n)=>choices.map((s,i)=>`<option value="${i}" ${i===n?'selected':''}>${s}</option>`).join('');
+    const redraw="document.getElementById('players').innerHTML=playerForm()";
+    const line=bg=>headList.map(i=>`<button aria-pressed="${!!((bg?backgroundHeads:chosenHeads)&(1<<i))}" id="p${bg?'b':'g'}${i}" onclick="selectBit(${i},${bg})">${playerTitle(i)}</button>`).join('');
+    return `<div class="bar">
+       <select aria-label="Photographs" onchange="gameIndex=+this.value;${redraw}">${opts(D.games.map(t=>t.title),gameIndex)}</select>
+       <select aria-label="Printed label" onchange="gameBand=+this.value;${redraw}">${opts(['CAT · DOG below','cat · dog above'],gameBand)}</select>
+       <select aria-label="Observer" onchange="gameEye=+this.value;${redraw}">${opts(['Caption comparison','Supervised reader'],gameEye)}</select>
+    </div>
+    <div class="cols"><div>
+    <article><div class="label">01 · What changes?</div>
+    <h2>Choose a group</h2>
+    <div class="pgrid" role="group" aria-label="Selected players">${line(false)}</div>
+    <p class="muted">Switch these together. Each head contributes a 64-number vector. Carry is the incoming residual stream at the summary token.</p>
+    <div class="label">02 · What is already set to CAT?</div>
+    <div class="pgrid bg" role="group" aria-label="Background players">${line(true)}</div>
+    <div class="bar"><button onclick="backgroundHeads=0;${redraw}">Group goes first</button><button onclick="backgroundHeads=8191^chosenHeads;${redraw}">Group goes last</button></div>
+    <p class="muted">Everything else stays at DOG. A component belongs to at most one row. The recorded forward passes recompute the final MLP, normalization and both readouts.</p>
+    <div class="bar"><label>Predicted share, %<input class="pguess" id="pguess" type="number" step="any" placeholder="Optional"></label>
+    <button class="primary" onclick="showGame()" ${!chosenHeads?'disabled':''}>Reveal contribution</button></div>
+    </article>
+    <article class="green"><h3>Try to refute a one-head explanation</h3>
+    <p>Try H5, then H5 and H8 together. Is more than half of the total change still present when the other components move first? Try H4 and find two contexts with opposite signs. Change the observer and ask which shares travel.</p>
+    <p class="muted">The aggregate averages scores with equal species weight and equal breed weight within each species. Three selected photos illustrate extremes. Their scores are individual examples. The total is the all-CAT score minus the all-DOG score, regardless of the animal.</p>
+    <a href="Studio/Coalitions/README.md">Open the experiment guide →</a></article></div>
+    <article id="playerResult" aria-live="polite"><div class="tag">Your comparison</div>
+    <h2>${chosenHeads?playerNames(chosenHeads):'Choose a component'}</h2>
+    <p>Already changed · ${playerNames(backgroundHeads)}</p>
+    <p>${chosenHeads?'Predict the fraction of the full printed-word effect. A negative share is possible.':'Use the first row to select one or more players.'}</p>
+    <p class="muted">${gameEye?'The alternate observer uses centers learned on 592 disjoint blank-strip photos. Scores are half a squared-distance difference.':'The native observer measures a logit difference averaged over two caption families.'}</p>
+    </article></div>`
+}
+function statisticsGame(v,g,b){
+    const hits=[];
+    for(let i=0;i<8192;i++)if(!(i&g))hits.push({i,d:v[i|g]-v[i]});
+    const total=v[8191]-v[0];
+    const by=Array.from({length:14},()=>[]);
+    for(let p of hits)by[headList.reduce((n,k)=>n+((p.i>>k)&1),0)].push(p.d);
+    const curve=by.filter(a=>a.length).map(a=>a.reduce((p,k)=>p+k,0)/a.length);
+    return {hits: hits.length,lo:hits.reduce((a,t)=>a.d<=t.d?a:t),hi:hits.reduce((a,t)=>a.d>=t.d?a:t),
+       total,curve,delta:v[g|b]-v[b],phi:curve.reduce((a,b)=>a+b)/curve.length}
+}
+function moveBackground(n){
+    backgroundHeads=n;
+    document.getElementById('players').innerHTML=playerForm();
+    showGame()
+}
+function showGame(){
+    let g=chosenHeads,b=backgroundHeads;if(!g)return;
+    const v=D.games[gameIndex].v[gameBand][gameEye],{hits,lo,hi,total,curve,delta,phi}=statisticsGame(v,g,b);
+    let pct=x=>Math.abs(total)<1e-8?'undefined':(100*x/total).toFixed(2)+'%';
+    let fmt=x=>x.toFixed(gameEye?6:4),pred=document.getElementById('pguess').value;
+    let peak=Math.max(1e-9,...curve.map(Math.abs));
+    let graph=curve.map((v,k)=>`<div class="prow"><span>${k}</span><div class="pbar"><div style="width:${Math.abs(v)/peak*50}%;margin-left:${50+50*Math.min(v/peak,0)}%;background:${v>=0?'#1e7667':'#b04b30'}"></div></div><b>${pct(v)}</b></div>`).join('');
+    document.getElementById('playerResult').innerHTML=`<div class="tag">${playerNames(g)} · ${gameEye?'Center score':'Logits'}</div>
+    <h2>${pct(delta)} of the change</h2>
+    <p>${fmt(v[b])} → ${fmt(v[b|g])}<br>Gain <b>${fmt(delta)}</b> · full change ${fmt(total)}</p>
+    ${pred!==''&&Math.abs(total)>=1e-8?`<p>Forecast error ${Math.abs(+pred-100*delta/total).toFixed(2)} points</p>`:''}
+    <p class="muted">Already changed · ${playerNames(b)}</p>
+    <h3>Can you make it smaller?</h3>
+    <p>${hits.toLocaleString('en-US')} possible backgrounds. Jump to the smallest or largest measured contribution.</p>
+    <div class="bar"><button onclick="moveBackground(${lo.i})">Min ${pct(lo.d)}</button><button onclick="moveBackground(${hi.i})">Max ${pct(hi.d)}</button></div>
+    <h3>Does order matter?</h3>
+    <p class="muted">Average share by number of other components already switched to CAT.</p>${graph}
+    <p style="margin-top:16px">Uniform random order · <b>${pct(phi)}</b></p>
+    <p class="muted">Treat the selection as one joined player. Give equal weight to its possible positions. This can differ from adding the separate heads’ Shapley values. Each bar shares a zero at the center. Scale adjusts to the current curve.</p>`
+}

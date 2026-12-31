@@ -1,0 +1,72 @@
+256 book 1
+last retained 0.9035641
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [  7.8878408   7.8878408   8.7592066   8.7592066   1.827006   66.6484378
+ -22.8410102]
+  mean/both/sep [96 75 23] red [48 43 13] blue [48 32 10] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [  0.          0.6036447   0.7084602   1.0878863   1.5001074  36.6205627
+ -17.9798186]
+immediate retained 0.9440597
+  mean/both/sep [90  0  0] red [42  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 4.3830682  4.3830682  4.4176317  4.4176317  0.5665243 41.2177496
+ -4.2845687]
+  mean/both/sep [84 45 10] red [36  6  1] blue [48 39  9] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [-0.         0.4543728 -0.174791   0.6300452  0.4961584 23.703838
+ -5.0076391]
+middle retained 0.9994795
+  mean/both/sep [93 38  3] red [45 19  1] blue [48 19  2] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [-2.685660e-02  3.061640e-02 -8.667200e-03  2.488580e-02  1.506070e-02
+ -9.594525e+00  4.161207e-01]
+  mean/both/sep [93 34  3] red [45 11  2] blue [48 23  1] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 0.         0.0198596  0.0158692  0.0271573  0.0150768 -9.2804189
+  0.4555683]
+  hidden margin 1 [7 0 0] fixed 0 3-way all/rows 0 96 literal all/rows 0 96 mass 0.9943609 top letter frequencies [0, 0, 384]
+  hidden margin 0 [85 15  6] fixed 0 3-way all/rows 0 194 literal all/rows 0 0 mass 0.0510895 top letter frequencies [0, 0, 0]
+256 book 0
+last retained 0.9035641
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 7.8878408  7.8878408  8.0778298  8.0778298  2.8359691 66.6484378
+  2.8558987]
+  mean/both/sep [96 95 76] red [48 48 41] blue [48 47 35] fixed 19 b fit signed/abs, held signed/abs, c held, t, drift [ 0.         0.6036447  0.145128   0.707437   2.4608004 36.6205627
+  0.969119 ]
+immediate retained 0.9440597
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 4.3830682  4.3830682  4.3722942  4.3722942  1.5069036 41.2177496
+ -2.2483471]
+  mean/both/sep [96 88 17] red [48 45  3] blue [48 43 14] fixed 2 b fit signed/abs, held signed/abs, c held, t, drift [-0.         0.4543728 -0.0559369  0.5722277  1.3846963 23.703838
+ -2.8276102]
+middle retained 0.9994795
+  mean/both/sep [93 34  9] red [45 19  6] blue [48 15  3] fixed 2 b fit signed/abs, held signed/abs, c held, t, drift [-0.0268566  0.0306164 -0.025271   0.0315432  0.0169653 -9.594525
+ -0.073897 ]
+  mean/both/sep [93 37 12] red [45 17  5] blue [48 20  7] fixed 1 b fit signed/abs, held signed/abs, c held, t, drift [ 0.0000000e+00  1.9859600e-02  1.7038000e-03  2.3780400e-02
+  1.6965400e-02 -9.2804189e+00 -7.4838600e-02]
+  hidden margin 1 [91  0  0] fixed 0 3-way all/rows 0 192 literal all/rows 0 192 mass 0.9932633 top letter frequencies [0, 0, 384]
+  hidden margin 0 [78 29  6] fixed 0 3-way all/rows 0 179 literal all/rows 0 0 mass 0.0716288 top letter frequencies [0, 0, 0]
+500 book 1
+last retained 0.9265067
+  mean/both/sep [96  2  1] red [48  0  0] blue [48  2  1] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 13.8412619  13.8412619  13.0987756  13.0987756   7.9707465 251.1538162
+  -9.0850741]
+  mean/both/sep [96 87 30] red [48 39 30] blue [48 48  0] fixed 6 b fit signed/abs, held signed/abs, c held, t, drift [ -0.          1.2494508  -1.8314789   1.9196882   6.4377484 147.0469592
+ -10.3648884]
+immediate retained 0.9655992
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 7.6124487  7.6124487  6.5702267  6.5702267  4.3605046 61.3812708
+ -7.1999345]
+  mean/both/sep [96 95 95] red [48 47 47] blue [48 48 48] fixed 26 b fit signed/abs, held signed/abs, c held, t, drift [ 0.         0.4595658 -0.8043742  0.9972227  4.2345439 -1.3986939
+ -3.9498062]
+middle retained 0.9757062
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 2.61640800e-01  2.61640800e-01  2.19445700e-01  2.19445700e-01
+  1.76756000e-02 -2.88763741e+01 -4.39578500e-01]
+  mean/both/sep [96 21  3] red [48 19  2] blue [48  2  1] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [-0.00000000e+00  2.30004000e-02 -3.92803000e-02  3.98717000e-02
+  1.74188000e-02 -3.84285117e+01 -6.39372600e-01]
+  hidden margin 1 [0 0 0] fixed 0 3-way all/rows 0 140 literal all/rows 0 140 mass 0.9998329 top letter frequencies [0, 263, 121]
+  hidden margin 0 [9 0 0] fixed 0 3-way all/rows 0 145 literal all/rows 0 0 mass 0.4498178 top letter frequencies [0, 0, 0]
+500 book 0
+last retained 0.9265067
+  mean/both/sep [96  6  6] red [48  6  6] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 13.8412619  13.8412619  14.1409296  14.1409296  10.4715126 251.1538162
+  -2.2537446]
+  mean/both/sep [96 96 90] red [48 48 48] blue [48 48 42] fixed 41 b fit signed/abs, held signed/abs, c held, t, drift [-0.00000000e+00  1.24945080e+00  9.83875000e-02  1.26864440e+00
+  9.72448480e+00  1.47046959e+02 -1.06907500e+00]
+immediate retained 0.9655992
+  mean/both/sep [96  1  1] red [48  1  1] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 7.6124487  7.6124487  7.6958006  7.6958006  5.9655364 61.3812708
+ -2.2825652]
+  mean/both/sep [96 96 96] red [48 48 48] blue [48 48 48] fixed 71 b fit signed/abs, held signed/abs, c held, t, drift [ 0.         0.4595658  0.084696   0.4382151  5.8062146 -1.3986939
+ -1.7545316]
+middle retained 0.9757062
+  mean/both/sep [96  0  0] red [48  0  0] blue [48  0  0] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [ 2.61640800e-01  2.61640800e-01  2.57965600e-01  2.57965600e-01
+  2.05069000e-02 -2.88763741e+01  5.03064000e-02]
+  mean/both/sep [96 48  9] red [48 28  6] blue [48 20  3] fixed 0 b fit signed/abs, held signed/abs, c held, t, drift [-0.00000000e+00  2.30004000e-02 -3.24890000e-03  2.16123000e-02
+  2.02004000e-02 -3.84285117e+01  3.22896000e-02]
+  hidden margin 1 [9 0 0] fixed 0 3-way all/rows 0 143 literal all/rows 0 143 mass 0.99969 top letter frequencies [1, 277, 106]
+  hidden margin 0 [54  0  0] fixed 0 3-way all/rows 0 213 literal all/rows 0 1 mass 0.5481061 top letter frequencies [0, 1, 25]

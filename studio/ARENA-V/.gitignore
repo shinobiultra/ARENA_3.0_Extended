@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+Studio/Vision/replay*.npz
+Studio/Binding/Cluster/full-panel/
+*.log
+Studio/Microscope/block.npz

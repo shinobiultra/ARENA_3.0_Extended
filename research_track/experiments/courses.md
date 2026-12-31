@@ -7,16 +7,16 @@ For a longer problem, search **Methods from other courses** in the research read
 [a held-out topic](../guides/controls.md#w19) or
 [a tie between feature matches](../guides/math_studio.md#transport).
 
-The sources below inspired original ARENA exercises. The numbered lesson connections are suggestions for transfer. They do not imply that a university assigned these variants or that an entire external syllabus is included. The MIT Alchemy listing stays here for comparison. The forecast exercise uses the Stanford format.
+The sources below inspired original ARENA exercises. The numbered lesson connections are suggestions for transfer. They do not imply that a university assigned these variants or that an entire external syllabus is included. The weekly forecast uses the Stanford format. The reader offers an additional question inspired by the MIT intensive.
 
 ## The direct match and the close relative
 
 1. **[Stanford CS 312 · Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)**, Tatsunori Hashimoto and Suhas Kotha, Fall 2026. Students run small experiments and then predict an unseen code change. The [Basics quiz](https://deep-learning-alchemy.github.io/quiz-basics.html) is the fastest way to feel the format. Keep the existing ARENA quiz convention. Add one question where a learner has to choose which earlier run actually supports the forecast.
 2. **[MIT 6.S094 · Deep Learning Alchemy](https://eecsis.mit.edu/plugins/IAP2027.html)**, January 2027.
-   The [seven-lecture schedule](https://mit-deep-learning-alchemy.github.io/) credits Stanford
-   CS 312 and lists mode connectivity, the river valley and the edge of stability together.
-   As of 27 December 2026 the course page leaves quiz and assignment details open. Keep the
-   W33 forecast until a released question tests a different prediction.
+   The IAP listing asks students to predict unseen outcomes after running experiments.
+   In the reader, try **C02** after the W33 comparison. Fit a two-caption policy on two photos,
+   then forecast the sampling rate after changing the frequency of each photo. This optional
+   question was written for ARENA. The vote counts and reference probabilities are invented.
 
 ## Five ways to test a claim
 

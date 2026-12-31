@@ -1,0 +1,15 @@
+primary 592 assigned images
+Blank, wrong word, scrambled ink · model order CLIP and SigLIP
+accuracy [[0.99614583 0.01541667 0.99479167]
+ [1.         0.20364583 1.        ]]
+ties [[0 0 0]
+ [0 0 0]]
+mean margin [[ 5.2733313  -1.43384484  5.02947461]
+ [ 6.44494082 -0.81172002  6.36078802]]
+mean word minus ink [-6.46331946 -7.17250804]
+number of strict flips [582 506] joint 497
+four cells (neither, CLIP only, SigLIP only, both) [  1  85   9 497]
+standardized {'clip': 0.979374999999999, 'sig': 0.7963541666666636, 'joint': 0.7783333333333334, 'pooled_cov': -0.001596028645829417, 'expected_same_breed': 0.7812630208333337, 'within_breed_cov': -0.002929687500000222}
+one-sided bootstrap lower limit 0.7511458333333335
+Both gates passed? True
+breeds with zero observed joint events 0

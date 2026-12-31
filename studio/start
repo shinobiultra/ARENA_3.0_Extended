@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Open the checked-in practice library on this computer.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/.."
+port="${ARENA_PORT:-18505}"
+if [[ ! "$port" =~ ^[0-9]{4,5}$ ]] || (( 10#$port < 1024 || 10#$port > 65535 )); then
+  echo "Choose a port from 1024 to 65535." >&2
+  exit 2
+fi
+unset ARENA_LOCAL_STUDIO
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export UV_OFFLINE=1
+if [[ ! -s studio/library.json || ! -f mastery_hub/practice.py ]]; then
+  echo "Run this launcher from a complete ARENA checkout." >&2
+  exit 1
+fi
+if [[ -x .venv-study/bin/python ]]; then
+  reader=.venv-study/bin/python
+elif [[ -x .venv/bin/python ]]; then
+  reader=.venv/bin/python
+else
+  echo "Install the study reader first. See docs/mastery/install_study.md." >&2
+  exit 1
+fi
+printf 'Start your first forecast at http://127.0.0.1:%s/?week=W01&practice=first-01\n' "$port"
+printf 'Browse the full practice collection at http://127.0.0.1:%s/?week=W01&practice=all\n' "$port"
+printf 'Keep the port private. Stop the reader with Ctrl+C.\n'
+exec "$reader" -B -m streamlit run mastery_hub/read.py \
+  --server.address=127.0.0.1 --server.port="$port" --server.headless=true \
+  --browser.gatherUsageStats=false --server.fileWatcherType=none

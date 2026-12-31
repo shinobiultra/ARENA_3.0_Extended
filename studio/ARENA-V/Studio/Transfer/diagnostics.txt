@@ -1,0 +1,31 @@
+primary n 592
+Species · CLIP flip, SigLIP flip, joint flip
+Cat [0.96875    0.63020833] 0.6041666666666665
+Dog [0.99   0.9625] 0.9524999999999999
+Fixed within-breed flip counts imply joint range 0.775729166666667 0.7913541666666669
+Weighted units 7472 of 9600 · possible weighted totals 7 null mean 0.7812630208333333
+Exact upper and lower tail probabilities (both inclusive) 0.9379638671875 0.2978271484375
+Correlation between systems, overall and centered within breed
+flip -0.027885491503205285 -0.06546658635402479
+control margin 0.41602662300082655 0.3684935200895794
+word margin 0.3439225624141775 0.18500244224787157
+effect 0.7396264617586811 0.3506420818940634
+clip squared fraction 0.09966542063759495 max shift discrepancy 0.0011772751607130871
+flip rates by template [0.9715625 0.9896875] word template decision disagreements 8
+sig squared fraction 0.10569451896239362 max shift discrepancy 0.0010517205792943685
+flip rates by template [0.62291667 0.87791667] word template decision disagreements 129
+
+extension n 3077
+Species · CLIP flip, SigLIP flip, joint flip
+Cat [0.97254798 0.61392644] 0.5967064746705668
+Dog [0.97982207 0.95856569] 0.939345876657315
+Fixed within-breed flip counts imply joint range 0.7624310890543283 0.7780647290256646
+Correlation between systems, overall and centered within breed
+flip 0.00807178728137744 -0.004367291683018879
+control margin 0.41852074704581843 0.3885274463085133
+word margin 0.3426406170175319 0.2667331974453208
+effect 0.718124467650988 0.269012843876643
+clip squared fraction 0.09943603285953453 max shift discrepancy 0.001272487011586776
+flip rates by template [0.95590364 0.98461646] word template decision disagreements 76
+sig squared fraction 0.10682753211659918 max shift discrepancy 0.0011465666266250452
+flip rates by template [0.62007403 0.88565101] word template decision disagreements 676

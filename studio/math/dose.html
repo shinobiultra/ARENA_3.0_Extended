@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How many edits fit in 600 settings? · ARENA Studio</title>
+<meta name="description" content="W14 · Match two steering edits after normalization. Check a 600-setting grid against three published figures, offline.">
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f8f6ef,#0e1e26);--ink:light-dark(#162c36,#f2f6ee);
+ --dim:light-dark(#465c65,#b9ccce);--line:light-dark(#bdcac7,#405b65);
+ --accent:light-dark(#00604f,#91e8d5);--soft:light-dark(#dfede7,#1b3938);
+ --field:light-dark(#fffefa,#152e3b);--focus:light-dark(#a03c18,#ffd298);
+ --navy:#122936;--tile:#1c3948;--rule:#476370;--chalk:#f4faf9;--hint:#c2d4d8;
+ --a:#cebfff;--b:#ffcc87;--both:#88eed4;--off:#344f61;
+ --display:Georgia,"Iowan Old Style","Times New Roman",serif;
+ --mono:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;
+}
+:root[data-skin=dark]{color-scheme:dark}
+:root[data-skin=light]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1100px,93%);font:1rem/1.53 system-ui,sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+button,input{font:inherit;accent-color:var(--accent)}
+button,input[type=number],input[type=text]{min-height:44px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.45rem .8rem;font-weight:600;font-size:.95rem;min-width:0}
+button:hover{border-color:var(--accent)}
+button,summary,label:has(input){cursor:pointer}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+header{min-height:70px;border-bottom:1px solid var(--line);padding:.5rem 0}
+nav a,.brand{font-weight:650;font-size:.94rem}
+.brand{font-weight:800;display:flex;align-items:center;gap:.5rem;text-decoration:none;color:var(--ink);letter-spacing:-.03em}
+.brand svg{color:var(--accent)}
+#skin{background:transparent;border:none;padding:.35rem}
+footer{padding:1.3rem 0 2.4rem;border-top:1px solid var(--line);font-size:.92rem}
+h1,h2,p{margin:0}
+h1,h2{font:normal clamp(1.7rem,3vw,2.4rem)/1.1 var(--display);letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(2.45rem,4.95vw,4.14rem);margin:.3rem 0 .65rem}
+h2{margin:.4rem 0 .8rem}
+h3{margin:.2rem 0 .45rem;font-size:1.06rem}
+.eyebrow,code,.num{font-family:var(--mono)}
+.eyebrow{font-size:.76rem;font-weight:bold;color:var(--accent);letter-spacing:.105em;text-transform:uppercase}
+code{font-size:.92em;overflow-wrap:anywhere}
+.intro{padding:clamp(1.45rem,3vw,2.4rem) 0 1.65rem}
+p{max-width:80ch}
+.intro p{font-size:clamp(1rem,1.45vw,1.1rem)}
+.grid{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(0,1fr);gap:clamp(1.3rem,3.8vw,3rem);align-items:start}
+.board{background:var(--navy);color:var(--chalk);border-radius:16px;padding:clamp(1rem,2.3vw,1.8rem);min-width:0;--focus:#ffcc87}
+.board .eyebrow,.board strong{color:var(--both)}
+.board .small{color:var(--hint)}
+.small{color:var(--dim);font-size:.915rem;line-height:1.46}
+p+p{margin-top:.7rem}
+details{border-top:1px solid var(--line);margin-top:1rem;padding:.7rem 0}
+summary{font-weight:660;color:var(--accent);min-height:37px;padding:.32rem .15rem;line-height:1.45}
+summary+*{margin-top:.6rem}
+.skip{position:absolute;left:-1000px}
+.skip:focus{top:.4rem;left:.5rem;background:var(--field);padding:10px;z-index:5}
+[hidden]{display:none!important}
+
+select,input[type=range]{width:100%;margin:.3rem 0;min-height:44px;font:inherit;accent-color:var(--accent);cursor:pointer}
+select{background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.45rem}
+#vector{min-width:0}
+#plane,#matrix{width:100%;display:block}
+#plane{max-height:340px;margin:1rem auto .5rem}
+#plane text{font:15px var(--mono);fill:var(--hint)}
+#plane .mark{font:600 16px var(--mono)}
+#plane .axes{stroke:var(--rule);stroke-width:1}
+#plane .arc{stroke:var(--hint);stroke-width:2;stroke-dasharray:6 6;fill:none}
+#plane .vec{stroke-width:3;stroke-linecap:round}
+#plane .cap{stroke:var(--navy);stroke-width:1.6}
+#plane .away{stroke-width:2;stroke-dasharray:4 4}
+#plane .post{stroke-width:3}
+#plane .post circle{fill:none}
+#plotTitle{font-size:.77rem}
+#markerNote{margin-top:.7rem}
+#answer h2,#prompt h2{font-size:clamp(1.7rem,2.4vw,2.1rem)}
+#prompt label{display:flex;align-items:center;gap:.55rem;min-height:45px;padding:.4rem;border-bottom:1px solid var(--line)}
+#prompt input{width:1.12rem;height:1.12rem;flex-shrink:0}
+fieldset{border:0;margin:1rem 0;padding:0;min-width:0}
+legend{font-weight:620;padding:0}
+.primary{color:var(--paper);background:var(--accent);border:none}
+.controls{display:flex;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
+.controls button{flex:1}
+.inline{display:flex;align-items:center;gap:.6rem;min-height:45px}
+.inline input{width:1.1rem;height:1.1rem;accent-color:var(--both)}
+#record,#match{color:var(--accent);font-weight:630}
+table{width:100%;text-align:right;border-collapse:collapse;font-size:.95rem;margin:.5rem 0}
+td,th{padding:.44rem .1rem;border-bottom:1px solid var(--line)}
+.board td,.board th{border-color:var(--rule)}
+th:first-child{text-align:left}
+td{font:normal .91rem var(--mono)}
+#coords th{font-weight:560}
+#coords th[scope=row]{font-weight:650}
+#restore{cursor:pointer}
+.mint{color:var(--both)}.violet{color:var(--a)}.amber{color:var(--b)}
+.facts{background:var(--soft);border-radius:10px;padding:1.1rem;margin:1.5rem 0}
+.math{font:1.25rem/1.6 var(--display)}
+#proof{margin:1rem 0 1.65rem;max-width:83ch}
+#gridTask{padding-top:1.2rem}
+#gridTask>summary{font:normal clamp(1.6rem,2.8vw,2rem)/1.2 var(--display);letter-spacing:-.02em}
+#gridTask .grid{margin:1.2rem 0}
+#matrix{aspect-ratio:3/2;cursor:crosshair;touch-action:manipulation}
+#matrix rect{stroke:var(--navy);stroke-width:1}
+#matrix rect.chosen{stroke:white;stroke-width:3.2}
+#matrix rect.diff{fill:var(--b)}
+#matrix rect.equal{fill:var(--both)}
+.frame{margin:.8rem auto;display:grid;grid-template-columns:3rem 1fr;gap:.45rem}
+.vert,.horiz{display:flex;justify-content:space-between;font:.86rem var(--mono);color:var(--hint)}
+.vert{flex-direction:column;text-align:right}
+.horiz{grid-column:2}
+#panelNote{margin-top:.5rem}
+#group{font-family:var(--mono);font-size:.85rem}
+#group td{font-size:.85rem}
+#group th:first-child{width:35%}
+#count{min-height:3em;font-weight:580;color:var(--accent)}
+#score{font-weight:630}
+#count,#score{margin:.6rem 0}
+output{color:var(--accent);font-weight:620;font-family:var(--mono)}
+#python{margin:1.5rem 0;padding-top:1.1rem;border-top:1px solid var(--line)}
+#python .small{margin-top:.5rem}
+#secondGuess button{min-width:8rem}#secondRecord{color:var(--accent);font-weight:620}
+@media(max-width:840px){
+ .grid{grid-template-columns:1fr;gap:1.1rem}
+ .intro{padding-bottom:1.1rem}
+ .board{padding:1.1rem}
+ #count{min-height:0}
+}
+@media(max-width:520px){
+ header{gap:.15rem;min-height:58px}nav{gap:.8rem}.brand,nav a,#skin{font-size:.86rem}
+ .brand svg{width:21px}
+ .intro p{font-size:.98rem}
+ h1{font-size:2.25rem}
+ .eyebrow{font-size:.7rem}
+ .small{font-size:.88rem}
+ .board{padding:.95rem}
+ .controls button{font-size:.86rem}
+ #coords td,#coords th{font-size:.8rem}
+ #plane text{font-size:18px}
+ #plane .mark{font-size:19px}
+ .vert,.horiz{font-size:.74rem}
+ .frame{grid-template-columns:2.45rem 1fr}
+ #group,#group td{font-size:.78rem}
+ .math{font-size:1.11rem}
+}
+@media(max-width:380px){
+ header nav{order:3;flex-basis:100%;justify-content:start}
+ #coords td,#coords th{font-size:.71rem}
+ .controls button{font-size:.81rem}
+ .controls{gap:.3rem}
+ #group,#group td{font-size:.73rem}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to study</a>
+<header>
+<a class="brand" href="../ARENA-V/READER.html"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>ARENA Studio</a>
+<nav aria-label="Studio"><a href="../../research_track/blocks/B03/README.md#w14--what-shape-is-a-fact">Week 14</a><a href="topics.html#studies">Math</a></nav>
+<button id="skin">Dark theme</button>
+</header>
+<main id="main">
+<div class="intro">
+<div class="eyebrow">W14 &nbsp; / &nbsp; Normalization &nbsp; · &nbsp; M05</div>
+<h1>How many edits fit in 600 settings?</h1>
+<p>A vision model turns a photograph into a vector <i>x</i>. You can amplify a code by a factor γ, then use a second dial λ to scale the change you add back. Before the model reads the result, you restore the original length. <strong>Can two different settings give exactly the same vector?</strong></p>
+</div>
+<noscript>Enable JavaScript for the experiment or use the <a href="dose.py" target="_blank" rel="noopener">Python companion</a> offline.</noscript>
+<section class="grid" aria-label="Predict which directions match">
+<div class="board" id="vector">
+<div class="row"><span class="eyebrow" id="plotTitle">A two-dimensional example</span><span class="small">Original length √5</span></div>
+<svg id="plane" viewBox="0 0 460 327" role="img" aria-labelledby="pictureText">
+<title id="pictureText">The input x is (2,1). The bias b is (2,0). The arc has radius square root of five.</title>
+<g id="axes"></g>
+<path class="arc" d="M36 58.337 A223.607 223.607 0 0 1 259.607 281.944"></path>
+<g id="vectors"></g></svg>
+<div id="pre">
+<p class="small">The decoder <strong>D(c) = Wc + b</strong> turns a code <i>c</i> back into a vector. It reconstructs <i>x</i> = (2, 1) exactly. Its bias <i>b</i> = (2, 0) stays fixed. The dashed arc shows the length to restore.</p>
+</div>
+<div id="post" hidden>
+<label class="inline"><input type="checkbox" id="restore" checked>Restore each vector to length √5</label>
+<table id="coords" aria-label="Coordinates before and after restoring length">
+<thead><tr><th scope="col">Edit</th><th scope="col">Before</th><th scope="col">Restored</th></tr></thead>
+<tbody><tr><th scope="row" class="mint">A, B ●</th><td></td><td></td></tr><tr><th scope="row" class="amber">C ◆</th><td></td><td></td></tr><tr><th scope="row" class="violet">D ○</th><td></td><td></td></tr></tbody>
+</table>
+<p class="small" id="markerNote">The ring marks D. The dot marks the shared endpoint of A and B. Use the coordinates to check close calls.</p>
+</div>
+</div>
+<form id="prompt">
+<div class="eyebrow">01 &nbsp; / &nbsp; Predict first</div>
+<h2>Which edits match A?</h2>
+<p>Keep the code fixed. For settings (λ, γ), first form</p>
+<p class="math">y = x + λ[D(γc) − D(c)].</p>
+<p>Then move along the ray through <i>y</i> until you reach the arc. Use <strong>A = (2, 1.5)</strong> as your reference.</p>
+<fieldset>
+<legend>Choose all that land on the same point.</legend>
+<label><input name="pred" value="B" type="checkbox">B &nbsp; (1, 2)</label>
+<label><input name="pred" value="C" type="checkbox">C &nbsp; (1.5, 2)</label>
+<label><input name="pred" value="D" type="checkbox">D &nbsp; Subtract half the bias, y = x − b/2</label>
+<label><input id="none" name="pred" value="None" type="checkbox">None of these</label>
+</fieldset>
+<div class="controls"><button class="primary">Check my choice</button><button type="button" id="pass">Abstain</button></div>
+<p class="small" id="message" aria-live="polite">Start with the 90-second comparison. Your choice stays in this tab until reset or reload.</p>
+</form>
+<div id="answer" hidden>
+<p id="record" tabindex="-1"></p>
+<h2>Compare the directions.</h2>
+<p>At zero error, A and B give (2, 2). C gives (2, 2.5). D gives (1, 1). <strong>B and D</strong> point exactly along A. A positive scale factor disappears when you restore length.</p>
+<p>Now let the decoder miss by <i>e</i> = (<i>t</i>, 0), so D(c) = x + e. Predict whether the same ties survive at <i>t</i> = 1.</p>
+<div class="facts">
+<div class="row"><label for="error">Horizontal error <i>t</i></label><output id="readout" for="error">0.0</output></div>
+<input id="error" type="range" min="-10" max="10" step="1" value="0">
+<div class="controls"><button id="perfect">Exact fit</button><button id="miss">Miss by 1</button></div>
+<p id="match" aria-live="polite"></p>
+</div>
+<p class="small">Switch off length restoration on the plot. Which tie holds even before rescaling?</p>
+</div>
+</section>
+<div id="lesson" hidden>
+<section id="proof">
+<div class="eyebrow">02 &nbsp; / &nbsp; Work it out</div>
+<h2>Two dials, one multiplier</h2>
+<p>The same decoder bias appears in both decoded vectors. Subtract them and the update is λ(γ − 1)Wc. Call that multiplier the <strong>dose</strong> α. A and B both use α = 1. C has the same product λγ as A but its dose is 1.5.</p>
+<p>What can a fixed offset imitate? Write Wc = x − b + e, then factor out 1 + α.</p>
+<div class="facts math">y = (1 + α)x − αb + αe<br>y / (1 + α) = x − βb + βe<br>β = α / (1 + α).</div>
+<p>The positive factor 1 + α vanishes when you restore length. With perfect reconstruction, subtracting βb is enough. An error along the same ray can leave the direction unchanged. A transverse error can turn it.</p>
+<details><summary>Can you guarantee the same class wins?</summary>
+<p>Use a bias-free linear decision that checks the sign of w · y. For z = x − βb, adding βe shifts that score by at most β‖w‖‖e‖, by Cauchy–Schwarz. If |w · z| is strictly larger, the sign survives. Positive rescaling preserves that sign. The result requires nonzero vectors and a homogeneous decision at this exact site.</p>
+<p>Try w = (1, −1.25) and α = 1. The bias-only score is −0.25. At t = 0.1 the bound is about 0.080. At t = 1 the score becomes +0.25. A failed bound alone would leave the winner uncertain.</p>
+<p>For the inequality, see <a href="https://web.stanford.edu/class/ee269/Lecture2.pdf#page=31" target="_blank" rel="noopener">Stanford EE269, lecture 2, signal geometry</a>.</p>
+</details>
+</section>
+<details id="gridTask">
+<summary>Optional experiment · Audit all 600 settings</summary>
+<p>A published sweep crosses 30 steering scales with 20 amplification factors. Start with (2.1, 1.5). Two of these three settings have the same dose. <strong>Which one is the exception?</strong></p><div id="secondGuess" class="controls"><button>(0.7, 2.5)</button><button>(1.5, 1.7)</button><button>(1.5, 2.1)</button><button>Abstain</button></div><div id="gridReveal" hidden><p id="secondRecord" tabindex="-1"></p><p>Switch the grouping rule to λγ and inspect the same figure. Select a cell directly or use the two sliders.</p>
+<div class="grid">
+<div class="board">
+<div class="row"><span class="eyebrow">Settings with the same key</span><span id="panel" class="small"></span></div>
+<div class="frame"><div class="vert"><span>3.0</span><span>γ</span><span>1.1</span></div>
+<svg id="matrix" viewBox="0 0 600 400" role="img" aria-label="Setting grid. Use the sliders below or beside the grid to select any cell."></svg>
+<div class="horiz"><span>0.1</span><span>λ</span><span>3.0</span></div></div>
+<p class="small">White outline · your setting. <span class="mint">Mint · same plotted color.</span> <span class="amber">Amber · different plotted color.</span> Blue cells have other keys. Lighter blue means more settings share that key.</p>
+<p id="panelNote"></p>
+<table id="group" aria-label="Matching settings and comparison of displayed colors"><thead><tr><th scope="col">(λ, γ)</th><th scope="col">Dose</th><th scope="col">Color match?</th></tr></thead><tbody id="peers"></tbody></table>
+</div>
+<div>
+<label for="rule">Group settings by</label>
+<select id="rule"><option value="0">Dose · λ(γ − 1)</option><option value="10">Product · λγ</option></select>
+<label for="dataset">Compare colors in</label>
+<select id="dataset"><option>CIFAR-100</option><option>CUB-200</option><option>Tiny-ImageNet</option></select>
+<div class="row"><label for="i">Steering scale λ</label><output id="slambda" for="i"></output></div>
+<input id="i" type="range" min="1" max="30" value="21">
+<div class="row"><label for="j">Amplification γ</label><output id="sgamma" for="j"></output></div>
+<input id="j" type="range" min="1" max="20" value="5">
+<div class="controls"><button id="initial">Original pair</button><button id="largest">Largest group</button></div>
+<div aria-live="polite"><p id="count"></p><p id="score"></p></div>
+<p class="small">A repeated group contains two or more settings. A color match requires every member to have the same sampled RGB value.</p>
+</div>
+</div>
+<h3>Compare all three panels</h3>
+<table id="summary" aria-label="Counts of repeated groups with uniform color">
+<thead><tr><th scope="col">Rule</th><th scope="col">CIFAR-100</th><th scope="col">CUB-200</th><th scope="col">Tiny</th></tr></thead>
+<tbody id="counts"></tbody></table>
+<p>The axes use λ = i/10 and γ = 1 + j/10. Matching integer products ij keeps the comparison exact. The grid has <strong>255 distinct doses</strong>. Even this can overcount different edits. If Wc = x, every setting stretches the original ray and length restoration sends all 600 back to x.</p>
+<p>Repeated doses agree at the plotted color resolution. Distinct accuracies can share one color. Even identical accuracies can hide different mistakes. To check equality on a model, save the edited vectors and individual decisions from the same frozen inputs, dictionary and readout.</p>
+<details><summary>How the plotted colors were checked</summary>
+<p>For each panel, I sampled a centered 9 × 9 square in every cell. Each square had one RGB value. The page stores an arbitrary ID for each distinct color within a panel. Only equality matters. Neither the displayed grid nor the labels encode accuracy.</p>
+<p>Figure 5 source panels · <a href="https://arxiv.org/html/2506.01247v3/x8.png" target="_blank" rel="noopener">CIFAR-100</a>, <a href="https://arxiv.org/html/2506.01247v3/x9.png" target="_blank" rel="noopener">CUB-200</a>, <a href="https://arxiv.org/html/2506.01247v3/x10.png" target="_blank" rel="noopener">Tiny-ImageNet</a>. Save the exact originals as <code>x8.png</code>, <code>x9.png</code> and <code>x10.png</code> in one folder to run <code>python3 dose.py --verify-figures FOLDER</code>. The script checks the file hashes and recomputes all 1,800 labels offline.</p>
+</details>
+</div>
+</details>
+<details><summary>Transfer · Does useful steering require sparse features?</summary>
+<p>Fix the input, code, decoder and layer. Compare the full edit against the bias shift and a shuffled reconstruction error, all at the same dose and final length. Choose the dose on separate examples. On new sign families compare correct-versus-foil margins and count both repairs and losses.</p>
+<p>A true residual that beats a matched shuffle suggests useful information specific to that image. Test a dense reconstruction matched on residual norm and alignment before crediting sparsity. The derivation assumes an affine decoder, uniform scalar amplification and Euclidean length restoration. Check the actual implementation for other normalization layers or feature-specific gains.</p>
+<p>See <a href="https://arxiv.org/pdf/2506.01247v3#page=4" target="_blank" rel="noopener">Visual Sparse Steering, v3, Eqs. 1–3</a> and <a href="https://arxiv.org/pdf/2506.01247v3#page=16" target="_blank" rel="noopener">Figure 5</a>. The two-dimensional example is a teaching calculation.</p>
+</details>
+</div>
+<section id="python">
+<h3>Check it offline</h3>
+<p>Save <a href="dose.py" target="_blank" rel="noopener">dose.py</a> and run <code>python3 dose.py --check</code>. Python 3.10 or later is enough. You can check the numbers without the original figures.</p>
+<p id="commands" hidden></p>
+<p class="small">Optional W14 study · Delta 10, M05. The grid extends the short prediction. All external reading is optional.</p>
+</section>
+</main>
+<footer><nav aria-label="Return"><a href="../../research_track/blocks/B03/README.md#w14--what-shape-is-a-fact">← Week 14</a><a href="topics.html#studies">All math studies</a></nav><button id="reset">Start over</button></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const themePref=matchMedia("(prefers-color-scheme:dark)");
+function dark(){const mode=document.documentElement.dataset.skin;return mode?mode==="dark":themePref.matches}
+function paint(){ $("skin").textContent=dark()?"Light theme":"Dark theme" }
+$("skin").onclick=()=>{document.documentElement.dataset.skin=dark()?"light":"dark";paint()};
+themePref.addEventListener("change",paint);
+paint();
+const labels=["000102030405060708090a0b0c0d0d0e0f1010111213141516171818191a01030507090b0d0e1011131517181a1b1c1d1d1e1f2021222324252627280205080b0d101215181a1b1d291f2a222b252c282d2e2f3031313132333303070b0e1115181b1d1e2022242628343530313632333738393a3a393b3904090d11161a3c1e2a233d283e3f3136403338393a41393940423b3b4032050b10151a1d1f2225282e3031323338423a393933414333324445464435060d12183c1f47262d3f363240383a393933433b37304546444835462f46070e151b1e222634303633383a3939383b3336484644484835452e493e270810181d2a252d303133393a3b333b33364545353548452e492d4a272c4b09111a1e23283f3633394139423b32484435353546493e274c2c4b2b2b220a131b203d2e363339413b413330454448482f493e4a4a4b254d22474e4f0b151d22283032383a394133444635482f2e3427274b4d502251521d3c530c1729243e31403a3b42334444482f452e2d272c4b4d545152555656531b0d181f263f323839333b30464846464957274b2b23474e1d56565358595a0d1a2a2831333a393b3245352f4649274a4b4d224e4f5b535c1b595a5d5a0e1b223436383938334844484549274a2c50224e1d1c5c531a5d5d5d5e5e0f1c2b354042393b3644482f2e574a2c2b54525b535c58195e5a5e5e5f60101d2530333a33334535482e2d274b5054523c535361625d5a5e63646566101d2c313839433645352f34274b4d22523c535361625a5e5e5f67681269111e283639393b48353549272c2b224e5b53531a5a5e635e6a6b666c100f","000102030405050607080608090a0a0b0c0d0b0e09090e0b0c0c0e0c0e0b0103050608080a0b0d0e090b0c0c0b0c0e0e0e0c0b0e0f07071010060403020507080a0d090b0e0b090e0c0b110707100503120113141516171819190306080b0e0b0c0c0e0c0e071006031200141a1b181c1d1e1f202021222304080a0e0c0b0e0c110724030225151b26191d1f272829232a2b2c2d2e2f05080d0b0b0e0b07100301141618191e272030232a3132332f3435363738050a090c0e0b070612251b181c3927213a2a3b2d3c343d36373e3f404142060b0b0c0c070612141b1c1e202123432c33443d36374546474248494a4b070d0e0e1110121417194c204d2a2c334e354f383f47504851524b535455080e0b0c0703251b191f28232b2d2f3d4f3846474249564b4b54555758590609090e24011b1c4c2823315a3436373f474249564b5b5c5d5e595f6061080b0e070314181e20233133343638466248634b535c5764596566676869090c0c1002161c204d2b5a346a3e6b4249526c54575e59656d67686e6f700a0c0b06251839212a2d34363e4042496c537157725f6667686e6f7374750a0b1103151927232c2f36386b42514b5b555e597661776978707475797a0b0c07121b1e2143333d374642494b5455647b7c6768787d7e7f807a81820c0e070026273a2c4e4f3f62496c5b55587b6683697873847579858687880d0e101419202a3335384748525355647b6677696f898a807a8b8288888c0b0e051a1d303b444f4642636c715e7b6677696f7e8d7981868e8f9091920e0c031b1f232d3d3847494b5457597c83696f7e757981828f938c949295","00010203040506070809090a0a0b0c0c0d0e0f0f0f0f0e0f10101110100f01030507090a0b0c0e0f0f0f10100f10101111110f0e0d0d0d0d0d0d0b0a0205080a0c0e0f0f110f1011110f0f0d0c0d0c0a120a120805051303030103070a0c0f0f101011110e0d0d0d0a121208050403140015161718191a1b04090c0f100f11110f0d0d0a1212050403011c161d1e1a1b1f2021222324050a0e0f0f110f0d0d0a0a08050301152518261b27202829242a2b2c2d2e060b0f10110f0d0d12120503002f1d191b273022312a2b2c2d3233343536070c0f10110d0d120804141517191b373829392b2c3a3b3c3d3e3f404142080e11110f0d12081301161843272129442b452e33463e3f4748494a4b4c090f0f110d0a120401161e1b2022242b4d2e4e3d364f504251524c535455090f100e0d0a0514161e5620292a573a5846364f41595a5b5c5d5e5f60610a0f110d0a080315181b20292a2c2e3c623f63424a5b646555666768696a0a10110d120500174320292a4d326b3e4f486c526d5d5566676e6f7071720b100f0d12032f1927222a2c32343640734a7453755f76686970717778790c0f0f0a05011d1b2124572e6b3647427a4c7b557c617d6a7e727f7980810c100d1204151937292b3a3c3e4042826d658360686f848586878881898a0d100c1203251b38444d58624f737a6d545f678b8c8d778e8f90919293940e110d08011827292b2e463f484a4c655f678b6a7195878881969798999a0f110c051c263039454e36636c747b83678b9b9c95799d919e939fa0a1a20f110a04161b222b2e3d4f42525355608b6a9c86799d918aa3999aa4a5a6"].map(h=>h.match(/../g));
+const choices=Array.from(document.querySelectorAll("input[name=pred]"));
+const cells=Array.from({length:600},(_,k)=>[k%30+1,Math.floor(k/30)+1]);
+const fmt=(x,n=1)=>Number(x).toFixed(n);
+const pair=([i,j])=>"("+fmt(i/10)+", "+fmt(1+j/10)+")";
+const norm=([x,y])=>{const f=Math.sqrt(5)/Math.hypot(x,y);return [x*f,y*f]};
+const xy=([x,y])=>[36+x*100,282-y*100];
+const vec=([x,y],places)=>"("+fmt(x,places)+", "+fmt(y,places)+")";
+const groups=[0,10].map(shift=>{
+ const keys=cells.map(([i,j])=>i*(j+shift));
+ const buckets=new Map();
+ keys.forEach((v,k)=>{if(!buckets.has(v))buckets.set(v,[]);buckets.get(v).push(k)});
+ const repeated=Array.from(buckets.values()).filter(g=>g.length>1);
+ const counts=labels.map(panel=>repeated.filter(g=>g.every(k=>panel[k]===panel[g[0]])).length);
+ const largest=repeated.reduce((a,b)=>a.length>=b.length?a:b)[0];
+ return {keys,buckets,repeated,counts,largest};
+});
+$("counts").innerHTML=groups.map(({counts,repeated},index)=>'<tr><th scope="row">'+(index?"λγ":"λ(γ−1)")+'</th>'+counts.map(n=>'<td>'+n+'/'+repeated.length+'</td>').join("")+'</tr>').join("");
+$("matrix").innerHTML=cells.map(([i,j],k)=>'<rect x="'+(i-1)*20+'" y="'+(20-j)*20+'" width="20" height="20" rx="2" data-k="'+k+'"></rect>').join("");
+const rects=Array.from($("matrix").children);
+function commands(){
+ $("commands").innerHTML='Try <code>python3 dose.py --error '+$("error").value+'</code> for your current error in tenths or <code>python3 dose.py --grid '+$("i").value+' '+$("j").value+'</code> for your selected cell.';
+}
+function drawGrid(){
+ const {keys,buckets,repeated,counts}=groups[$("rule").selectedIndex];
+ const d=$("dataset").selectedIndex,colors=labels[d];
+ const idx=Number($("i").value)-1+30*(Number($("j").value)-1);
+ const key=keys[idx],group=buckets.get(key);
+ $("slambda").textContent=fmt(cells[idx][0]/10);
+ $("sgamma").textContent=fmt(1+cells[idx][1]/10);
+ $("i").setAttribute("aria-valuetext",$("slambda").textContent);$("j").setAttribute("aria-valuetext",$("sgamma").textContent);
+ $("panel").textContent=$("dataset").value;
+ rects.forEach((r,k)=>{
+  const n=buckets.get(keys[k]).length;
+  r.setAttribute('fill','hsl(202 32% '+(20+3*n)+'%)');
+  r.setAttribute('class',keys[k]===key?(colors[k]===colors[idx]?"equal":"diff")+(k===idx?" chosen":""):"");
+ });
+ $("panelNote").textContent="Key "+fmt(key/100,2)+" · "+group.length+(group.length===1?" setting":" settings");
+ $("peers").innerHTML=group.map(k=>'<tr><th scope="row">'+pair(cells[k])+'</th><td>'+fmt(groups[0].keys[k]/100,2)+'</td><td class="'+(colors[k]===colors[idx]?"mint":"amber")+'">'+(k===idx?"Selected":colors[k]===colors[idx]?"Yes":"No")+'</td></tr>').join("");
+ $("count").textContent=buckets.size+" distinct keys. "+repeated.length+" occur more than once, covering "+repeated.flat().length+" of the 600 cells.";
+ $("score").textContent=counts[d]+" of "+repeated.length+" repeated groups have one color in "+$("dataset").value+".";
+ $("matrix").setAttribute("aria-label","Selected "+pair(cells[idx])+". Matching settings including the selection: "+group.map(k=>pair(cells[k])).join(", ")+". The table lists color matches.");
+ commands();
+}
+function choose(k){const [i,j]=cells[k];$("i").value=i;$("j").value=j;drawGrid()}
+$("matrix").onclick=e=>{if(e.target.dataset.k!==undefined)choose(Number(e.target.dataset.k))};
+$("initial").onclick=()=>choose(140);
+$("largest").onclick=()=>choose(groups[$("rule").selectedIndex].largest);
+for(const id of ["i","j","rule","dataset"])$(id).oninput=drawGrid;
+const line=(x,y,u,v,cls,color)=>'<line class="'+cls+'" x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+color+'"></line>';
+const mark=(x,y,text,cls="")=>'<text class="'+cls+'" x="'+x+'" y="'+y+'">'+text+'</text>';
+let axes="";
+for(let i=0;i<5;i++){
+ axes+=line(36+100*i,10,36+100*i,282,"axes","")+mark(31+100*i,308,i);
+ if(i<3)axes+=line(36,282-100*i,436,282-100*i,"axes","")+(i?mark(11,287-100*i,i):"");
+}
+$("axes").innerHTML=axes;
+function drawVectors(){
+ const t=Number($("error").value)/10,post=$("restore").checked;
+ const shown=$("prompt").hidden;
+ const values=[[2+t,2],[2+1.5*t,2.5],[1,1]];
+ const colors=["#88eed4","#ffcc87","#cebfff"];
+ let svg="";
+ function arrow(v,color,kind){
+  const [x,y]=xy(v);
+  svg+=line(36,282,x,y,kind===2?"vec away":"vec",color);
+  if(kind===1)svg+='<path d="M'+x+' '+(y-7)+'l7 7 -7 7 -7 -7Z" class="cap" fill="'+color+'"></path>';
+  else if(kind===2)svg+='<circle cx="'+x+'" cy="'+y+'" r="9" stroke="'+color+'" stroke-width="2.5" fill="none"></circle>';
+  else svg+='<circle cx="'+x+'" cy="'+y+'" r="5.6" class="cap" fill="'+color+'"></circle>';
+ }
+ if(!shown){
+  arrow([2,0],colors[2],2);
+  arrow([2,1],colors[0],0);
+  svg+=mark(271,180,"x = (2, 1)","mark")+mark(271,269,"b = (2, 0)","mark")+mark(196,67,"length √5");
+  $("plotTitle").textContent="A two-dimensional example";
+  $("pictureText").textContent="The input x is (2,1) and the bias b is (2,0). The arc has radius square root of five.";
+ }else{
+  $("plotTitle").textContent=post?"After restoring length":"Before restoring length";
+  values.forEach((raw,k)=>{
+   const scaled=norm(raw);
+   const row=$("coords").tBodies[0].rows[k];
+   row.cells[1].textContent=vec(raw,2);row.cells[2].textContent=vec(scaled,3);
+   arrow(post?scaled:raw,colors[k],k);
+  });
+  $("pictureText").textContent=$("plotTitle").textContent+". "+values.map((p,k)=>["A and B","C","D"][k]+" "+vec(post?norm(p):p,3)).join(". ");
+ }
+ $("vectors").innerHTML=svg;
+ $("readout").textContent=fmt(t);$("error").setAttribute("aria-valuetext",fmt(t));
+ $("match").textContent=t===0?"A, B and D share a direction at zero error. C points elsewhere.":"A and B still coincide. D now points "+(t>0?"above":"below")+" their ray. C has its own direction.";
+ commands();
+}
+$("error").oninput=$("restore").onchange=drawVectors;
+$("perfect").onclick=()=>{$("error").value=0;drawVectors()};
+$("miss").onclick=()=>{$("error").value=10;drawVectors()};
+choices.forEach(choice=>choice.onchange=()=>{
+ if(choice.id==="none"){if(choice.checked)choices.slice(0,3).forEach(c=>c.checked=false)}
+ else if(choice.checked)$("none").checked=false;
+});
+const intro=$("message").textContent;
+function reveal(text){
+ $("prompt").hidden=true;$("pre").hidden=true;
+ for(const id of ["answer","lesson","commands","post"])$(id).hidden=false;
+ $("record").textContent=text;
+ drawVectors();drawGrid();
+ $("record").focus({preventScroll:true});
+ if(matchMedia("(max-width:840px)").matches)$("vector").scrollIntoView({block:"start"});
+}
+$("prompt").onsubmit=e=>{
+ e.preventDefault();
+ const selected=choices.filter(c=>c.checked).map(c=>c.value);
+ if(!selected.length){$("message").textContent="Choose one or more answers, select None, or abstain.";choices[0].focus();return}
+ reveal("You chose "+selected.join(" and ")+". "+(selected.join("")==="BD"?"Both are exact matches.":"Check the first calculation below."));
+};
+$("pass").onclick=()=>reveal("You abstained. Try the calculation one step at a time.");
+Array.from($("secondGuess").children).forEach((btn,idx)=>{btn.onclick=()=>{
+ $("secondGuess").hidden=true;$("gridReveal").hidden=false;
+ $("secondRecord").textContent=(idx===3?"You abstained. ":idx===2?"Correct. ":"You chose "+btn.textContent+". ")+"The exception is (1.5, 2.1). Its dose is 1.65. The reference and the other two have dose 1.05.";
+ $("secondRecord").focus({preventScroll:true});
+}});
+function init(){
+ $("secondGuess").hidden=false;$("gridReveal").hidden=true;$("secondRecord").textContent="";
+ $("prompt").reset();$("prompt").hidden=false;$("pre").hidden=false;
+ $("message").textContent=intro;$("record").textContent="";
+ for(const id of ["answer","lesson","commands","post"])$(id).hidden=true;
+ document.querySelectorAll("details").forEach(d=>d.open=false);
+ $("error").value=0;$("restore").checked=true;
+ $("rule").selectedIndex=0;$("dataset").selectedIndex=0;
+ choose(140);drawVectors();
+}
+$("reset").onclick=()=>{init();window.scrollTo(0,0);choices[0].focus({preventScroll:true})};
+init();document.body.dataset.ready="true";
+</script>
+</body>
+</html>

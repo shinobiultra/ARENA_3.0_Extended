@@ -1,0 +1,29 @@
+Torch 2.16.0+cpu cpu
+FP64 strict |effect| > .25 count 29
+Tied means a zero effect in the lower precision condition.
+Big miss counts sign changes, including ties, on the FP64-selected subset.
+Crossed counts changes in the subset. Top counts identical winning sites.
+torch.float32 maximum change from stacking scores 0.0
+Condition            Worst    Flips  Ties Big miss  Crossed   Top
+Store scores        0.0000004      0     0        0        0     8
+Store cut           0.0000000      0     0        0        0     8
+Store parameters    0.0000000      0     0        0        0     8
+Probe only          0.0000001      0     0        0        0     8
+Read in FP64        0.0000036      0     0        0        0     8
+Whole block         0.0000040      0     0        0        0     8
+torch.float16 maximum change from stacking scores 0.0
+Condition            Worst    Flips  Ties Big miss  Crossed   Top
+Store scores        0.0032753      0    22        0        0     8
+Store cut           0.0018824      0     0        0        0     8
+Store parameters    0.0006572      0     0        0        0     8
+Probe only          0.0004721      0     0        0        0     8
+Read in FP64        0.0084900     49     0        0        0     8
+Whole block         0.0082314     39    15        0        0     8
+torch.bfloat16 maximum change from stacking scores 0.0
+Condition            Worst    Flips  Ties Big miss  Crossed   Top
+Store scores        0.0292700      0   134        0        1     8
+Store cut           0.0139108      0     0        0        0     8
+Store parameters    0.0228768      0     0        0        0     8
+Probe only          0.0043075      0     0        0        0     8
+Read in FP64        0.0668385     99     0        0        1     8
+Whole block         0.0590038     57   105        0        1     8

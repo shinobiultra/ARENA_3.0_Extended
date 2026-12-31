@@ -1,0 +1,30 @@
+centered · separate, coupled
+familiar [1. 1.]
+distractor [1. 1.]
+target [0.98040771 0.79495239]
+pre [0.98040771 0.90252686]
+post [0.98025513 0.9211731 ]
+pre_changes [0.         7.16601562]
+post_changes [ 1.2890625  10.16796875]
+target_margin [6.06060202 3.33019968]
+pre_margin [6.06060206 5.27462563]
+post_margin [6.27782075 5.56536451]
+pre_rms [5.41164837e-08 1.54984387e-01]
+post_rms [0.22334306 0.56857783]
+failures [0.05078125 0.3671875 ] difference 0.31640625 positive blocks 32 worst control 1.0
+p 2.3283064365386963e-10 lower 0.9106318010137334
+Primary gates passed
+shuffled · separate, coupled
+familiar [1. 1.]
+distractor [1. 1.]
+target [0.97958374 0.81613159]
+pre [0.97958374 0.92260742]
+post [0.98397827 0.94091797]
+pre_changes [0.         7.50390625]
+post_changes [1.19726562 9.7734375 ]
+target_margin [5.98711837 3.41841598]
+pre_margin [5.98711837 5.39189664]
+post_margin [6.2938999  5.72901683]
+pre_rms [5.44114631e-08 1.52493623e-01]
+post_rms [0.22441447 0.55691083]
+failures [0.0546875  0.35351562] difference 0.298828125 positive blocks 31 worst control 1.0

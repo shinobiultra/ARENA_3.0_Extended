@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How much can seven switches cost? · ARENA Studio</title>
+<meta name="description" content="A paired W46 experiment. Change which pictures get steering, test a printed result and derive a probability bound. Works offline.">
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f8f6ef,#0e1e26);--ink:light-dark(#162c36,#f2f6ee);
+ --dim:light-dark(#465c65,#b9ccce);--line:light-dark(#bdcac7,#405b65);
+ --accent:light-dark(#00604f,#91e8d5);--soft:light-dark(#dfede7,#1b3938);
+ --field:light-dark(#fffefa,#152e3b);--focus:light-dark(#a03c18,#ffd298);
+ --navy:#122936;--tile:#1c3948;--rule:#476370;--chalk:#f4faf9;--hint:#c2d4d8;
+ --a:#cebfff;--b:#ffcc87;--both:#88eed4;--off:#344f61;
+ --display:Georgia,"Iowan Old Style","Times New Roman",serif;
+ --mono:ui-monospace,"DejaVu Sans Mono",Consolas,monospace;
+}
+:root[data-skin=dark]{color-scheme:dark}
+:root[data-skin=light]{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1100px,93%);font:1rem/1.53 system-ui,sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+button,input{font:inherit;accent-color:var(--accent)}
+button,input[type=number],input[type=text]{min-height:44px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.45rem .8rem;font-weight:600;font-size:.95rem;min-width:0}
+button:hover{border-color:var(--accent)}
+button,summary,label:has(input){cursor:pointer}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+header{min-height:70px;border-bottom:1px solid var(--line);padding:.5rem 0}
+nav a,.brand{font-weight:650;font-size:.94rem}
+.brand{font-weight:800;display:flex;align-items:center;gap:.5rem;text-decoration:none;color:var(--ink);letter-spacing:-.03em}
+.brand svg{color:var(--accent)}
+#skin{background:transparent;border:none;padding:.35rem}
+footer{padding:1.3rem 0 2.4rem;border-top:1px solid var(--line);font-size:.92rem}
+h1,h2,p{margin:0}
+h1,h2{font:normal clamp(1.7rem,3vw,2.4rem)/1.1 var(--display);letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(2.45rem,4.95vw,4.14rem);margin:.3rem 0 .65rem}
+h2{margin:.4rem 0 .8rem}
+h3{margin:.2rem 0 .45rem;font-size:1.06rem}
+.eyebrow,code,.num{font-family:var(--mono)}
+.eyebrow{font-size:.76rem;font-weight:bold;color:var(--accent);letter-spacing:.105em;text-transform:uppercase}
+code{font-size:.92em;overflow-wrap:anywhere}
+.intro{padding:clamp(1.45rem,3vw,2.4rem) 0 1.65rem}
+p{max-width:80ch}
+.intro p{font-size:clamp(1rem,1.45vw,1.1rem)}
+.grid{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(0,1fr);gap:clamp(1.3rem,3.8vw,3rem);align-items:start}
+.board{background:var(--navy);color:var(--chalk);border-radius:16px;padding:clamp(1rem,2.3vw,1.8rem);min-width:0;--focus:#ffcc87}
+.board .eyebrow,.board strong{color:var(--both)}
+.board .small{color:var(--hint)}
+.small{color:var(--dim);font-size:.915rem;line-height:1.46}
+p+p{margin-top:.7rem}
+details{border-top:1px solid var(--line);margin-top:1rem;padding:.7rem 0}
+summary{font-weight:660;color:var(--accent);min-height:37px;padding:.32rem .15rem;line-height:1.45}
+summary+*{margin-top:.6rem}
+.skip{position:absolute;left:-1000px}
+.skip:focus{top:.4rem;left:.5rem;background:var(--field);padding:10px;z-index:5}
+[hidden]{display:none!important}
+#chart{margin:1rem 0 .85rem}
+#chart .row{align-items:flex-end;gap:0}
+.tally b{display:block;font:normal clamp(2.15rem,4.5vw,3rem)/1.05 var(--display)}
+.tally{font-weight:590;font-size:.95rem}
+.a{color:var(--a)}.b{color:var(--b)}.mint{color:var(--both)}
+.axis{height:110px;margin:0 1.6rem;position:relative;font:.91rem var(--mono)}
+.axis::before,.ticks{position:absolute;inset:55% 0 auto;height:1px;background:var(--rule);content:""}
+.ticks{height:9px;background:linear-gradient(to right,var(--rule) 1px,transparent 1px) left top/12.5% 100% repeat-x;border-right:1px solid var(--rule)}
+.axis span{position:absolute;left:var(--x);transform:translateX(-50%);white-space:nowrap;top:calc(55% + 17px);color:var(--hint)}
+.axis .dot{position:absolute;top:calc(55% - 7px);left:var(--x);width:14px;height:14px;border:2px solid currentColor;background:var(--navy);border-radius:50%;transform:translateX(-50%)}
+.axis .dot.a{background:var(--a)}
+.axis .bracket{position:absolute;left:33.75%;width:45%;height:19px;border:1px solid var(--hint);border-bottom:none;top:calc(55% - 28px)}
+.axis .bracket span{top:-1.3rem;--x:50%;color:var(--chalk)}
+#range{position:absolute;left:70%;width:17.5%;top:calc(55% - 13px);height:26px;background:repeating-linear-gradient(130deg,#88eed42b 0 6px,#88eed454 6px 9px);border-inline:2px solid var(--both)}
+.numberline{display:flex;gap:.6rem;flex-wrap:wrap;margin:.6rem 0 .85rem}
+.numberline input{flex:1 1 5rem;width:5rem;font:1.1rem var(--mono)}
+.numberline button{flex:1 1 10rem;background:var(--accent);color:var(--paper);border:0}
+input[type=text]{width:100%;margin:.5rem 0}
+#prediction h2{font-size:clamp(1.6rem,2.4vw,2.06rem)}
+#prediction label{font-weight:600}
+#reason{font-weight:400}
+#prediction details{margin-top:.6rem;padding:.4rem 0}
+#record{margin-top:.1rem;color:var(--accent);font-weight:630;overflow-wrap:anywhere}
+aside{background:var(--soft);border:0;border-radius:12px;padding:1.2rem;margin:1.2rem 0}
+#experiment{margin:2rem 0 1.25rem;padding-top:1.8rem;border-top:1px solid var(--line)}
+#experiment>.grid{margin-top:1.2rem}
+table{width:100%;border-spacing:0;border-collapse:collapse;text-align:center;table-layout:fixed;font-size:.93rem;margin:.75rem 0}
+th{font-weight:630;color:var(--hint)}
+td,th{padding:.24rem .07rem;border-bottom:1px solid var(--rule)}
+tbody th{font-family:var(--mono)}
+td:nth-child(2),td:nth-child(3){font-size:1.17rem}
+td:last-child{font-family:var(--mono);font-size:.87rem}
+td button{min-width:46px;padding:.35rem .7rem;border:1px solid transparent;background:var(--a);color:var(--navy);font:bold 1rem var(--mono)}
+td button[data-route=P]{background:var(--b)}
+td button:hover{border-color:white;box-shadow:0 0 0 2px var(--rule)}
+tr.change{background:var(--tile)}
+tr:first-child th strong{font-size:.78rem}
+td .no{color:var(--hint)}.lost{color:var(--b)}.won{color:var(--both)}
+.controls{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0}
+.controls button{flex:1;padding:.42rem .5rem}
+#meters{padding:1rem;background:var(--field);border-radius:12px;margin:1rem 0;border:1px solid var(--line)}
+#meters .row{font-size:.93rem;font-weight:590;gap:.25rem}
+#meters .num{font-size:.93rem}
+.rail{height:12px;overflow:hidden;border-radius:4px;background:var(--line);margin:.35rem 0 .82rem}
+.rail:last-of-type{margin-bottom:0}
+.rail span{display:block;height:100%;background:var(--accent)}
+.rail #disagree{background:light-dark(#6d59a2,#cebfff)}
+.rail #flips{background:light-dark(#a65d13,#ffcc87)}
+#goal{font-weight:630;color:var(--accent);min-height:3em}
+#heavier{display:flex;gap:.6rem;align-items:center;min-height:45px;font-weight:610}
+#heavy{flex-shrink:0;width:1.15rem;height:1.15rem}
+.math span{display:inline-block}
+.math{background:var(--soft);font-family:var(--display);font-size:1.2rem;padding:.8rem;border-radius:8px;line-height:1.45}
+#python{margin:1.45rem 0;padding-top:1.3rem;border-top:1px solid var(--line)}
+#python .small{margin-top:.5rem}
+@media(max-width:840px){
+ .grid{grid-template-columns:1fr;gap:1.1rem}
+ .intro{padding-bottom:1.1rem}
+ .board{padding:1.1rem}
+ #goal{min-height:0}
+}
+@media(max-width:520px){
+ header{gap:.15rem;min-height:58px}nav{gap:.8rem}.brand,nav a,#skin{font-size:.86rem}
+ .brand svg{width:21px}
+ .intro p{font-size:.98rem}
+ h1{font-size:2.25rem}
+ .axis{font-size:.77rem;margin:0 1.2rem;height:96px}
+ .eyebrow{font-size:.7rem}
+ .small{font-size:.88rem}
+ .board{padding:.95rem}
+ .tally{font-size:.84rem}
+ th{font-size:.8rem}
+ td:last-child{font-size:.79rem}
+ .controls button{font-size:.87rem}
+ #tableBoard{padding:.85rem .55rem}
+}
+@media(max-width:380px){
+ header nav{order:3;flex-basis:100%;justify-content:start}
+ .axis span.even{display:none}
+ th,td:last-child{font-size:.73rem}
+ td button{padding:.25rem;min-width:40px}
+ .tally{font-size:.78rem}
+ .tally b{font-size:1.85rem}
+ .controls button{font-size:.82rem}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to study</a>
+<header>
+<a class="brand" href="../ARENA-V/READER.html"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>ARENA Studio</a>
+<nav aria-label="Studio"><a href="../../research_track/blocks/B10/README.md#w46--hide-the-object-keep-its-outline">Week 46</a><a href="topics.html#studies">Math</a></nav>
+<button id="skin">Dark theme</button>
+</header>
+<main id="main">
+<div class="intro">
+<div class="eyebrow">W46 &nbsp; / &nbsp; Probability &nbsp; · &nbsp; 10 minutes</div>
+<h1>How much can seven switches cost?</h1>
+<p>For each of 10,000 images, save two predictions. One comes from an ordinary classifier, the other from <strong>steering</strong> its internal representation. A rule called a gate sends seven images back to the ordinary prediction. Can that explain 36 fewer correct answers?</p>
+</div>
+<noscript>Enable JavaScript for the experiment or use the <a href="delta.py" target="_blank" rel="noopener">Python companion</a> offline.</noscript>
+<section class="grid" aria-labelledby="predict">
+<div class="board">
+<div class="row"><span class="eyebrow">CIFAR-100 &nbsp; / &nbsp; correct answers</span><span class="small">10,000 images</span></div>
+<div id="chart">
+<div class="row">
+<div class="tally b">With fallback<b>6,427</b></div>
+<div class="tally a" style="text-align:right">Always steer<b>6,463</b></div>
+</div>
+<div class="axis" aria-hidden="true">
+<div class="ticks"></div>
+<span style="--x:0%">6,400</span><span style="--x:25%" class="even">6,420</span><span style="--x:50%">6,440</span><span style="--x:75%" class="even">6,460</span><span style="--x:100%">6,480</span>
+<div class="bracket"><span>36 fewer</span></div>
+<div id="range" hidden></div>
+<div class="dot b" style="--x:33.75%"></div><div class="dot a" style="--x:78.75%"></div>
+</div>
+<div id="rangeLabel" class="mint" hidden>Striped interval · 6,456 to 6,470 possible hits</div>
+</div>
+<p class="small">Visual Sparse Steering reports 64.63% accuracy when steering every image and 64.27% when steering 99.93%. These counts assume one shared, equally weighted test set. We have the table, without its individual predictions.</p>
+</div>
+<div id="prediction">
+<div class="eyebrow">01 &nbsp; / &nbsp; Predict first</div>
+<h2 id="predict">Suppose only the gate changes.</h2>
+<p>Keep the labels and both saved predictions for every image fixed. A hit is one correct answer.</p>
+<form id="guessForm">
+<div style="margin-top:1rem"><label for="guess">What is the largest possible loss in hits?</label></div>
+<div class="numberline">
+<input id="guess" type="number" step="1" min="0" max="6463" inputmode="numeric" required autocomplete="off">
+<button>Check my prediction</button>
+</div>
+<details id="abstain"><summary>I need more information</summary>
+<label for="reason" class="small">What would you want to check?</label>
+<input id="reason" type="text" maxlength="160" autocomplete="off">
+<button type="button" id="pass">Record my reason and continue</button>
+</details>
+<p class="small">Your answer stays in this tab until reset or reload.</p>
+</form>
+<div id="reveal" hidden>
+<p id="record" tabindex="-1"></p>
+<p>The worst case loses one hit per switch. Even seven losses leave <strong>6,456 hits</strong>. The table sits <strong>29 hits below</strong> that minimum. Seven repairs would give 6,470.</p>
+<p class="small">A different set of predictions, image IDs or scoring weights could change the comparison. The table alone cannot tell us which assumption failed.</p>
+</div>
+</div>
+</section>
+<div id="rest" hidden>
+<details>
+<summary>Could rounding explain the gap? Check the source.</summary>
+<p>The reported drop is 0.36 percentage points. Rounding both accuracies to the nearest 0.01 point permits a drop as small as 0.35. Rounding the coverage permits at most 0.075 points of fallback. That still leaves at least <strong>0.275 points</strong> under the shared-panel assumptions.</p>
+<p>See <a href="https://arxiv.org/pdf/2506.01247v3#page=8" target="_blank" rel="noopener">Visual Sparse Steering, v3, Table 3 and §4.3</a>, generalized autoencoder, ungated versus <i>q</i> = 0.90. This is a check of the printed comparison. It cannot determine what happened inside the original runs.</p>
+</details>
+<section id="experiment" aria-labelledby="task">
+<div class="eyebrow">02 &nbsp; / &nbsp; Build a counterexample</div>
+<h2 id="task">What if both gates steer four signs?</h2>
+<p>These eight invented transit signs have two frozen answers each. ✓ means correct and × means wrong. Gate A steers the first four signs. <strong>Change Gate B so it still steers four signs but loses four hits relative to A.</strong> Use exactly four switches. Pick a sign whose two answers disagree to begin.</p>
+<div class="grid">
+<div class="board" id="tableBoard">
+<div class="row"><span class="eyebrow">Frozen answers</span><span class="small"><span class="a">S · Steer</span> &nbsp; <span class="b">P · Plain</span></span></div>
+<table aria-label="Correctness of the two answers and gate choice for every sign">
+<thead><tr><th scope="col">Sign</th><th scope="col">Steer</th><th scope="col">Plain</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Hits Δ</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<p class="small">Press a button in column B to switch that sign. The last column shows B minus A in hit units.</p>
+</div>
+<div>
+<h3>Compare the same images</h3>
+<div class="controls"><button id="same">Copy A</button><button id="one">Flip first</button><button id="flip">Flip all</button></div>
+<div id="scores" aria-live="polite" aria-atomic="true">
+<p id="tallies"></p>
+<div id="meters">
+<div class="row"><span>Routes switched</span><span class="num" id="routeCount"></span></div><div class="rail"><span id="disagree"></span></div>
+<div class="row"><span>Correctness changed</span><span class="num" id="flipCount"></span></div><div class="rail"><span id="flips"></span></div>
+<div class="row"><span>Absolute accuracy gap</span><span class="num" id="gapCount"></span></div><div class="rail"><span id="gap"></span></div>
+</div>
+<p class="small" id="balance"></p>
+<p id="goal"></p>
+</div>
+<details id="hint"><summary>Hint and worked sign choices</summary>
+<p>To lose a hit, A must select the only correct answer. Pair each S → P switch with a P → S switch.</p>
+<details><summary>Show one solution</summary>
+<p>Switch signs 1, 2, 5 and 6. Gate B becomes <code>PPSSSSPP</code>. A gets 5 hits, B gets 1 and both steer 4 of 8. Now flip all eight from A. Why is the loss smaller?</p>
+</details>
+</details>
+</div>
+</div>
+<aside>
+<h3>Stress test · Make one sign count nine times</h3>
+<p>Choose <button id="stress">Flip first only</button> and predict the new accuracy gap before changing the weight.</p>
+<label id="heavier"><input type="checkbox" id="heavy">Give sign 1 weight 9 in both scores</label>
+<p id="effect" class="small"></p>
+</aside>
+</section>
+<section>
+<div class="eyebrow">03 &nbsp; / &nbsp; Derive the bound</div>
+<h2>Which two events are you pairing?</h2>
+<p>Draw one image using the same weights for both gates. Let <i>G</i> and <i>H</i> be their route choices, and let <i>X</i> and <i>Y</i> equal 1 when their chosen answers are correct and 0 otherwise. Explain each inequality. When can the first one be strict?</p>
+<p class="math"><span>|P(X = 1) − P(Y = 1)|</span> <span>≤ P(X ≠ Y)</span> <span>≤ P(G ≠ H)</span></p>
+<details><summary>Work through the proof and the equal-coverage trap</summary>
+<p>The signed difference is the probability of losing a hit minus the probability of repairing one. Its absolute value is at most their sum. That sum is the probability that correctness changes. Simultaneous losses and repairs make the first inequality strict. A changed route can select a different answer with the same correctness, making the second inequality strict.</p>
+<p>Pairing the two results on one image is a <strong>coupling</strong>. For binary correctness, total variation distance is the absolute accuracy gap. Pairing by image can give more disagreements than the minimum over all couplings. Try <strong>Flip all</strong> with equal weights. There are four losses, two repairs and two ties. The three terms above are 2/8, 6/8 and 8/8.</p>
+<p>The absolute difference in steering coverage is a <em>lower</em> bound on route disagreement. Equality holds when all switches go the same way, as with always steering versus a fallback. With two arbitrary gates the same coverage can hide completely different choices.</p>
+<p>Adapted from the probability method in <a href="https://www.statslab.cam.ac.uk/~as2572/MixingNotes.pdf#page=12" target="_blank" rel="noopener">Cambridge Part III, Mixing Times of Markov Chains, §1.2</a>. Their Bernoulli example uses one shared uniform draw to achieve the minimum. For the accuracy bound here, one direction of change would have to vanish. Either every loss disappears or every repair does.</p>
+</details>
+<details><summary>Take it back to W46 · What records would settle this?</summary>
+<p>Request image IDs, weights, original and steered predictions, labels, fitted model IDs and the gate scores. Replay all thresholds from the same two predictions per image. Count repairs and losses separately. Compare against random gates that steer the same number per dataset.</p>
+<p>For a test of visual sensitivity, tune prompting and steering with equal budgets. On held-out sign families, reverse only the arrow and count pairs where each method gets <em>both</em> directions right. Include a matched background edit. A valid fallback bound alone says nothing about whether the model reads the arrow.</p>
+</details>
+</section>
+</div>
+<section id="python">
+<h3>Check it offline</h3>
+<p>Save <a href="delta.py" target="_blank" rel="noopener">delta.py</a> and run <code>python3 delta.py --check</code> with Python 3.10 or later. No packages or model required.</p>
+<p id="command" hidden></p>
+<p class="small">Optional W46 study · Delta 10, G5. Use in place of a longer comparison. The paper and course notes are optional online reading.</p>
+</section>
+</main>
+<footer><nav aria-label="Return"><a href="../../research_track/blocks/B10/README.md#w46--hide-the-object-keep-its-outline">← Week 46</a><a href="topics.html#studies">All math studies</a></nav><button id="reset">Start over</button></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const themePref=matchMedia("(prefers-color-scheme:dark)");
+function dark(){const mode=document.documentElement.dataset.skin;return mode?mode==="dark":themePref.matches}
+function paint(){ $("skin").textContent=dark()?"Light theme":"Dark theme" }
+$("skin").onclick=()=>{document.documentElement.dataset.skin=dark()?"light":"dark";paint()};
+themePref.addEventListener("change",paint);
+paint();
+const a="SSSSPPPP", steer="11010010", plain="00111100";
+const swap=x=>x==="S"?"P":"S";
+const correct=(route,i)=>Number((route==="S"?steer:plain)[i]);
+const mark=x=>x==="1"?'<span class="mint" aria-label="correct" role="img">✓</span>':'<span class="no" aria-label="incorrect" role="img">×</span>';
+let b=[...a];
+for(let i=0;i<8;i++){
+ const row=$("rows").insertRow();
+ row.innerHTML='<th scope="row">'+(i+1)+'</th><td>'+mark(steer[i])+'</td><td>'+mark(plain[i])+'</td><td class="'+(a[i]==="S"?"a":"b")+'">'+a[i]+'</td><td><button></button></td><td></td>';
+ row.querySelector("button").onclick=()=>{b[i]=swap(b[i]);draw()};
+}
+function draw(){
+ const heavy=$("heavy").checked;
+ const total=heavy?16:8;
+ let switches=0,repairs=0,losses=0,hitsA=0,hitsB=0,coverageA=0,coverageB=0;
+ for(let i=0;i<8;i++){
+  const w=(heavy&&i===0)?9:1;
+  const x=correct(a[i],i),y=correct(b[i],i),diff=w*(y-x);
+  hitsA+=w*x;hitsB+=w*y;
+  if(a[i]==="S")coverageA+=w;
+  if(b[i]==="S")coverageB+=w;
+  if(a[i]!==b[i])switches+=w;
+  if(diff<0)losses-=diff;
+  if(diff>0)repairs+=diff;
+  const row=$("rows").rows[i],button=row.querySelector("button");
+  row.classList.toggle("change",a[i]!==b[i]);
+  if(i===0)row.cells[0].innerHTML=heavy?'1<strong>×9</strong>':'1';
+  button.textContent=b[i]; button.dataset.route=b[i];
+  button.setAttribute("aria-label","Sign "+(i+1)+", Gate B, "+(b[i]==="S"?"steered, switch to plain":"plain, switch to steered"));
+  row.cells[5].textContent=diff>0?"+"+diff:diff<0?"−"+(-diff):"0";
+  row.cells[5].className=diff<0?"lost":diff>0?"won":"";
+ }
+ function bar(id,label,n){
+  $(id).style.width=(n*100/total)+"%";
+  $(label).textContent=n+"/"+total;
+ }
+ bar("disagree","routeCount",switches);
+ bar("flips","flipCount",losses+repairs);
+ bar("gap","gapCount",Math.abs(hitsA-hitsB));
+ $("tallies").textContent=(heavy?"Weighted scores. ":"")+"A steers "+coverageA+"/"+total+" and gets "+hitsA+"/"+total+" right. B steers "+coverageB+"/"+total+" and gets "+hitsB+"/"+total+" right.";
+ $("balance").textContent="Lost "+losses+" · Repaired "+repairs+" · Switched without changing correctness "+(switches-losses-repairs)+(heavy?" (weighted)":"");
+ $("goal").textContent=heavy?"Turn off weighting to return to the four-switch challenge.":coverageA===coverageB&&switches===4&&hitsA-hitsB===4?"Solved. Equal coverage allowed a 50-point drop. Which signs made the bound tight?":switches===0?"Start by switching one correct answer to a wrong one.":switches>4?"Try fewer switches. Can you avoid repairs and ties?":coverageA!==coverageB?"Restore equal coverage by switching a route the other way.":"Coverage matches. Aim for four losses and no repairs in four switches.";
+ $("effect").textContent=heavy?"The denominator is now 16 weight units. "+(a[0]!==b[0]?"The first switch costs 9/16 by itself.":"Sign 1 stays on its original route. Its weight still changes the denominator."):"All eight signs count equally. You can compare the number of switches with the number of lost hits.";
+ $("command").innerHTML='Try your current gates with <code>python3 delta.py --gate '+b.join("")+(heavy?" --heavy":"")+'</code>. Use <code>--paper</code> on its own for the printed contrast.';
+}
+function preset(routes){b=[...routes];draw()}
+$("same").onclick=()=>preset(a);
+$("one").onclick=()=>preset("PSSSPPPP");
+$("flip").onclick=()=>preset([...a].map(swap));
+$("stress").onclick=()=>{$("heavy").checked=false;preset("PSSSPPPP");$("heavy").focus({preventScroll:true})};
+$("heavy").onchange=draw;
+function reveal(message){
+ $("reason").setCustomValidity("");
+ $("guessForm").hidden=true;
+ $("record").textContent=message;
+ for(const id of ["range","rangeLabel","reveal","rest","command"])$(id).hidden=false;
+ $("record").focus({preventScroll:true});
+ if(matchMedia("(max-width:840px)").matches)$("chart").scrollIntoView({block:"start"});
+}
+$("guessForm").onsubmit=e=>{
+ e.preventDefault();
+ const n=$("guess").valueAsNumber;
+ reveal(n===7?"Your prediction of 7 is exact.":"You predicted a maximum loss of "+n+".");
+};
+$("reason").oninput=$("guess").oninput=()=>$("reason").setCustomValidity("");
+function abstain(){
+ const reason=$("reason").value.trim();
+ if(!reason){$("reason").setCustomValidity("Name one missing detail.");$("reason").reportValidity();return}
+ reveal("You wanted to check “"+reason+"”.");
+}
+$("reason").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();abstain()}};
+$("pass").onclick=abstain;
+function init(){
+ $("guessForm").reset();$("reason").setCustomValidity("");
+ $("guessForm").hidden=false;
+ $("heavy").checked=false;
+ $("record").textContent="";
+ for(const id of ["range","rangeLabel","reveal","rest","command"])$(id).hidden=true;
+ document.querySelectorAll("details").forEach(d=>d.open=false);
+ preset(a);
+}
+$("reset").onclick=()=>{init();window.scrollTo(0,0);$("guess").focus({preventScroll:true})};
+init();document.body.dataset.ready="true";
+</script>
+</body>
+</html>

@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>How lucky was the winning head? · ARENA maths</title>
+<style>
+:root{
+ --paper:#f9f6ec;--sheet:#fffdf6;--ink:#17392f;--sub:#496258;--teal:#086760;--orange:#9a461c;
+ --pale:#e7efe6;--warm:#f6e8d6;--rule:#c5ccbf;--grid:#a4b4a9;--ring:#b34e14;
+ --body:system-ui,-apple-system,"Segoe UI",sans-serif;
+ --serif:Georgia,"Iowan Old Style","Palatino Linotype","Liberation Serif",serif;
+ --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+ color-scheme:light dark
+}
+@media (prefers-color-scheme:dark){
+ :root{--paper:#132721;--sheet:#192f28;--ink:#fcf5e1;--sub:#c0d0c2;--teal:#8ce4d4;--orange:#f4ae75;
+ --warm:#372e22;--pale:#1b3c34;--grid:#658174;--rule:#425c50;--ring:#f7b478}
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:1.04rem/1.62 var(--body);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+main,body>nav,footer{max-width:67rem;width:calc(100% - clamp(2.15rem,9vw,8rem));margin:auto}
+a{color:var(--teal);text-underline-offset:.19em;text-decoration-thickness:1px}
+a:hover,a:active{color:var(--orange);text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ring);outline-offset:4px}
+.skip{position:absolute;top:-99rem;background:var(--sheet);padding:1rem}
+.skip:focus{top:0;left:.75rem}
+nav,footer{display:flex;align-items:center;gap:.5rem 1.5rem;flex-wrap:wrap;font-size:.93rem;font-weight:650}
+nav{padding:1.1rem 0;border-bottom:1px solid var(--rule)}
+nav a:first-child,footer a:first-child{margin-right:auto}
+footer{margin-top:3rem;padding:1.6rem 0 3rem;border-top:1px solid var(--rule)}
+h1,h2,h3{font-family:var(--serif);font-weight:500;line-height:1.08;text-wrap:balance;letter-spacing:-.03em;margin:0}
+h1{font-size:clamp(2.6rem,5.4vw,4.6rem);max-width:18ch}
+h1 em{color:var(--teal)}
+h2{font-size:clamp(2rem,4vw,3rem);margin:.35rem 0 1.2rem}
+h3{font-size:1.58rem;margin:1.3rem 0 .45rem}
+p{margin:.78rem 0;max-width:74ch}
+ul,ol{padding-left:1.25rem}
+li{margin:.45rem 0}
+code,.label,.num{font-family:var(--mono)}
+code{background:var(--pale);font-size:.92em;padding:.1em .22em}
+.label{text-transform:uppercase;letter-spacing:.082em;font:650 .78rem/1.35 var(--mono);color:var(--orange);margin-bottom:.8rem}
+header,.pair{display:grid;grid-template-columns:1.12fr 1fr;gap:clamp(1.7rem,5.7vw,5.5rem);align-items:start}
+header{padding:clamp(1.8rem,4.5vw,4rem) 0}
+.lede{font-size:1.13rem;margin:1.3rem 0 0}
+section{padding:2.4rem 0;border-top:1px solid var(--grid)}
+section:first-of-type{border-top:2px solid var(--ink)}
+figure{margin:0;min-width:0}
+figcaption,caption{color:var(--sub);font-size:.9rem;text-align:left}
+figcaption{margin-top:.7rem}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.4}
+td,th{padding:.49rem .55rem;border-bottom:1px solid var(--rule);text-align:right}
+th:first-child{text-align:left}
+th{font-size:.89rem;font-weight:580}
+caption{margin-bottom:.4rem;font-weight:650}
+thead th,tfoot th,tfoot td{background:var(--pale)}
+.matrix th,.matrix td{text-align:center}
+.matrix th:first-child{text-align:left}
+.matrix td{font:600 1.03rem/1.4 var(--mono);color:var(--teal)}
+.matrix .minus{color:var(--orange);background:var(--warm)}
+.matrix tfoot td{color:var(--ink)}
+.panel{border:1px solid var(--rule);padding:clamp(.85rem,2vw,1.35rem);background:var(--sheet);min-width:0}
+.panel p:first-child,.panel h3:first-child{margin-top:0}
+.panel p:last-child{margin-bottom:0}
+aside,.small{font-size:.94rem;color:var(--sub)}
+.call{background:var(--warm);padding:1rem 1.15rem;border-left:3px solid var(--orange);margin:1rem 0}
+.call p{margin:0}
+.call .label{margin-bottom:.3rem}
+details{border-top:1px solid var(--rule);margin-top:1rem}
+summary{display:flex;gap:.7rem;align-items:center;cursor:pointer;font-weight:650;color:var(--teal);padding:.75rem 0;line-height:1.45;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";font:500 1.3rem/1.2 var(--mono)}
+details[open]>summary:before{content:"−"}
+details[open]>summary,summary:hover{color:var(--orange)}
+details p:first-of-type{margin-top:0}
+.math{background:var(--pale);font-size:1.08rem;padding:.65rem .95rem;font-family:var(--serif)}
+fieldset{padding:0;border:0;margin:.4rem 0;min-width:0}
+legend{font-weight:650;padding:0;margin-bottom:.5rem;line-height:1.45}
+label{display:flex;align-items:baseline;gap:.46rem;margin:.18rem 0;min-height:2.4rem;line-height:1.4;padding:.45rem .45rem;cursor:pointer;border:1px solid transparent}
+label:hover,label:has(input:checked){background:var(--pale);border-color:var(--rule)}
+input{accent-color:var(--teal);margin:.2em 0;align-self:start;flex-shrink:0}
+button,select{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--teal);color:var(--teal);background:var(--sheet);padding:.55rem .85rem;line-height:1.3;min-height:2.8rem;border-radius:.22rem}
+button:hover,button:focus-visible{background:var(--pale)}
+button.primary{background:var(--teal);color:var(--sheet)}
+button.primary:hover{background:var(--ink)}
+.feedback{color:var(--teal);font-size:.98rem;font-weight:550;margin:.65rem 0}
+.feedback:empty{margin:0}
+.controls,.readout,.metrics{display:flex;align-items:center;gap:.6rem 1rem;flex-wrap:wrap}
+.controls{margin:.85rem 0}
+.controls label{margin:0;min-height:2.7rem}
+.controls select{align-self:center;max-width:100%;padding:.4rem}
+.controls .label{margin:0}
+#modes{display:flex;gap:.3rem .6rem;flex-wrap:wrap;margin:.65rem 0}
+#modes label{font-size:.97rem}
+#tiles{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.38rem;margin:1.1rem 0 .6rem}
+#tiles button{font:550 .98rem/1.3 var(--mono);min-width:0;text-align:center;padding:.5rem 0;background:var(--sheet);color:var(--sub);border-color:var(--grid);position:relative}
+#tiles b{display:block;color:var(--ink);font:650 1.2rem/1.45 var(--body);font-variant-numeric:tabular-nums}
+#tiles button.hit{background:var(--pale);border-color:var(--teal);color:var(--teal)}
+#tiles button.hit b:before{content:"• ";color:var(--teal)}
+#tiles button[aria-pressed=true]{border-color:var(--orange);box-shadow:inset 0 0 0 2px var(--orange);color:var(--orange);background:var(--warm)}
+#tiles button:hover{border-color:var(--orange);text-decoration:underline}
+.metrics{align-items:flex-start;gap:.55rem;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:.95rem 0}
+.metrics>div{border-top:2px solid var(--grid);padding-top:.6rem;min-width:0}
+.metrics>div.chosen{border-color:var(--orange)}
+.metrics>div.chosen .metric{color:var(--orange)}
+.metric{font:500 clamp(1.75rem,4vw,2.65rem)/1.15 var(--serif);color:var(--teal)}
+.metrics small{color:var(--sub);display:block;line-height:1.3;font-size:.88rem}
+.readout{justify-content:space-between;font-size:.98rem;border-bottom:1px solid var(--rule);padding-bottom:.8rem}
+.counter{line-height:1.45;background:var(--warm);padding:.8rem 1rem;color:var(--ink);font-size:.95rem}
+.further{max-width:74ch}
+@media(max-width:52rem){
+ header,.pair{grid-template-columns:minmax(0,1fr);gap:1.5rem}
+ header{padding:1.6rem 0}
+ section{padding:1.75rem 0}
+ body{font-size:1rem}
+ #tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #modes{display:block}
+ .controls{gap:.3rem}
+ th,td{padding:.42rem .3rem}
+ nav,footer{font-size:.89rem;gap:.5rem 1rem}
+}
+@media(max-width:28rem){
+ #tiles button{font-size:.81rem}
+ .matrix td{font-size:.97rem}
+ .small,aside{font-size:.91rem}
+ .controls label{flex-wrap:wrap}
+ .metrics small{font-size:.81rem}
+ .metrics .metric{font-size:1.55rem}
+ .panel{padding:.75rem}
+ .readout{gap:.45rem}
+ .lede{font-size:1.05rem}
+}
+@media(forced-colors:active){
+ #tiles button[aria-pressed=true]{outline:3px solid ButtonText;outline-offset:-4px}
+}
+</style><noscript><style>button[data-check]{display:none}</style></noscript></head>
+<body>
+<a href="#assignment" class="skip">Skip to the first prediction</a>
+<nav aria-label="Studio"><a href="../ARENA-V/READER.html">← Research Studio</a><a href="#experiment">Try the experiment</a><a href="#transfer">Transfer</a><a href="uncertainty.py" download>Python check ↓</a></nav>
+<main>
+<header>
+<div>
+<p class="label">Optional maths lab · Randomization</p>
+<h1>How lucky was the <em>winning head?</em></h1>
+<p class="lede">Five photographs. Four attention heads. One head points the same way on every photograph. Would you trust that pattern as much if you chose the head after looking?</p>
+<p>Work through the table by hand, then try changing the comparison. The numbers are constructed for this exercise. They are separate from the Studio’s CLIP measurements.</p>
+</div>
+<figure class="panel">
+<table class="matrix">
+<caption>Constructed scores · CAT minus DOG</caption>
+<thead><tr><th scope="col">Photo</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">D</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>+1</td><td>+1</td><td>+1</td><td>+1</td></tr>
+<tr><th scope="row">2</th><td>+1</td><td>+1</td><td>+1</td><td>+1</td></tr>
+<tr><th scope="row">3</th><td>+1</td><td>+1</td><td class="minus">−1</td><td>+1</td></tr>
+<tr><th scope="row">4</th><td>+1</td><td class="minus">−1</td><td class="minus">−1</td><td class="minus">−1</td></tr>
+<tr><th scope="row">5</th><td>+1</td><td class="minus">−1</td><td>+1</td><td class="minus">−1</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Sum</th><td>5</td><td>1</td><td>1</td><td>1</td></tr></tfoot>
+</table>
+<figcaption>Each number is a difference in a head’s score, averaged over two identical readings. Head B and head D have the same pattern on purpose.</figcaption>
+</figure>
+</header>
+<section class="pair" id="assignment">
+<div>
+<p class="label">01 · Design</p>
+<h2>What can you flip?</h2>
+<p>For each photo, imagine two fixed layouts. A fair coin chooses which layout gets the printed word CAT. The other gets DOG. Use an independent coin for each photo. Read all four heads twice on each layout.</p>
+<p>Suppose changing the word has <strong>no effect on any score</strong> in any layout. This is the sharp joint null hypothesis. A score can still vary with layout. Reversing the coin exchanges which layout supplies each term in CAT minus DOG.</p>
+<p class="math">For photo 3, reversing the coin turns<br>(+1, +1, −1, +1) into (−1, −1, +1, −1).</p>
+<p>The same coin governs both readings and all heads. The duplicate readings are exact copies.</p>
+</div>
+<div class="panel">
+<p class="label">Make a prediction</p>
+<fieldset id="q1">
+<legend>How many equally likely assignments belong in the null comparison?</legend>
+<label><input name="unit" type="radio" value="10">10, one per reading</label>
+<label><input name="unit" type="radio" value="32">32, one sign pattern per five coin tosses</label>
+<label><input name="unit" type="radio" value="1024">1,024, one sign pattern per ten readings</label>
+</fieldset>
+<button type="button" class="primary" data-check="q1">Check the design</button>
+<p class="feedback" role="status" id="q1-feedback"></p>
+<details><summary>Why a whole photo moves together</summary>
+<p>Each of five coins can land two ways, giving 2⁵ = <strong>32 assignments</strong>. Flipping individual heads or readings would generate layouts that cannot occur under this design. Copying a row cannot create another random assignment.</p>
+</details>
+</div>
+</section>
+<section id="experiment">
+<p class="label">02 · Selection</p>
+<h2>Which comparison did you plan?</h2>
+<div class="pair">
+<div>
+<p><strong>Plan A.</strong> Name head A and the positive direction before seeing the scores. Sum its five differences.</p>
+<p><strong>Plan B.</strong> Decide before collecting data to search all four heads for the largest positive-direction sum. Redo that search for each possible assignment.</p>
+<p>Both plans give 5 in the displayed table. A one-sided randomization <em>p</em>-value counts every assignment scoring <strong>at least</strong> this high, including ties and the original assignment. Divide by the total number of assignments.</p>
+</div>
+<div>
+<div class="call"><p class="label">Try it on paper</p><p>Would each plan cross a 5% threshold? Count the sign patterns that let a head reach 5. What changes if you could also choose the direction after looking?</p></div>
+<details><summary>Hint · Read a column as a code</summary>
+<p>Head B reads +++−−. To make every signed entry positive, keep the first three rows and reverse the last two. Which other head wins on exactly that assignment?</p></details>
+</div>
+</div>
+<details id="bench"><summary>Open the 32 assignments and check your prediction</summary>
+<div class="panel" id="interactive" hidden>
+<fieldset id="modes">
+<legend>Choose the rule applied to every assignment</legend>
+<label><input type="radio" name="mode" value="fixed">Head A, positive</label>
+<label><input type="radio" name="mode" value="search" checked>Largest sum</label>
+<label><input type="radio" name="mode" value="absolute">Largest absolute sum</label>
+</fieldset>
+<div class="controls">
+<label><input type="checkbox" id="drop">Remove duplicate head D</label>
+<label>Copies per photo <select id="copies"><option>1</option><option selected>2</option><option>4</option></select></label>
+<button type="button" id="reset">Reset</button>
+</div>
+<div class="metrics" aria-label="Exact tail counts">
+<div id="box-fixed"><small>Head A</small><span class="metric" id="fixed"></span><small id="fixed-p"></small></div>
+<div id="box-search"><small>Largest sum</small><span class="metric" id="search"></span><small id="search-p"></small></div>
+<div id="box-absolute"><small>Either direction</small><span class="metric" id="absolute"></span><small id="absolute-p"></small></div>
+</div>
+<div class="readout"><span id="status" role="status"></span><span class="num" id="head-sums"></span></div>
+<p class="small">Choose a tile to treat that assignment as observed. From left to right, + keeps a photo’s row and − reverses it. The number below is the statistic. A dot marks every assignment that meets or beats your choice. The orange outline marks your choice.</p>
+<div id="tiles" role="group" aria-label="Choose an observed assignment"></div>
+<p class="counter" id="invalid"></p>
+</div>
+<noscript><p>The interactive controls need JavaScript. The complete hand calculation follows, and the Python check runs offline.</p></noscript>
+<h3>Count distinct patterns</h3>
+<div class="pair">
+<div>
+<p>Head A reaches its maximum only for <code>+++++</code>. A search also succeeds for <code>+++−−</code> and <code>++−−+</code>. Heads B and D share the second assignment. Count it once.</p>
+<p>Searching either direction adds the three reversed patterns. No reversed pattern is already in this set.</p>
+</div>
+<div>
+<table>
+<caption>Original all-plus assignment · exact arithmetic</caption>
+<thead><tr><th scope="col">Rule</th><th scope="col">Tail</th><th scope="col">Probability</th></tr></thead>
+<tbody>
+<tr><th scope="row">Fixed A</th><td>1/32</td><td>3.125%</td></tr>
+<tr><th scope="row">Search four</th><td>3/32</td><td>9.375%</td></tr>
+<tr><th scope="row">Search both signs</th><td>6/32</td><td>18.75%</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<p>Only the genuinely preselected A test crosses 5%. If you always report the winning head as if you had named it first, you reject on 3 of 32 assignments under this null. That is a 9.375% false positive probability. The exact search test rejects on none at 5% because its smallest possible tail is 3/32.</p>
+<p><strong>Control.</strong> Drop D, then double the readings. Neither changes the valid search result. Any change would signal a failure to retain dependence.</p>
+<details><summary>Derive the statistic and its limits</summary>
+<p>Let <em>d</em><sub>ih</sub> be the difference for photo <em>i</em> and head <em>h</em>. Let <em>s</em><sub>i</sub> be independently +1 or −1. A fixed head has statistic <em>T</em><sub>h</sub>(<em>s</em>) = ∑<sub>i</sub> <em>s</em><sub>i</sub><em>d</em><sub>ih</sub>. The positive search uses <em>M</em>(<em>s</em>) = max<sub>h</sub> <em>T</em><sub>h</sub>(<em>s</em>). For either direction, maximize the absolute value instead.</p>
+<p>Each mismatch between a column and the assignment costs two units. In this example <em>T</em><sub>h</sub> = 5 − 2 × mismatches. That gives a second way to enumerate the scores. The reference distribution uses a shared sign vector across columns. A separate sign vector per head would destroy their dependence.</p>
+<p>This is a global test of the sharp joint null. It gives no confidence interval for the winning head and does not identify a unique cause. Searching layers, prompts or image transformations too would require the corresponding search in every assignment, or a fresh independent evaluation.</p>
+</details>
+</details>
+</section>
+<section id="sampling">
+<p class="label">03 · Sampling</p>
+<h2>How much does a photograph count?</h2>
+<div class="pair">
+<div>
+<p>Now change the question. Imagine two independent photos drawn from a population. We want the average score difference for a new <strong>photo</strong>, with equal weight on its available views. These are new toy values.</p>
+<table>
+<caption>Second constructed example · unequal numbers of views</caption>
+<thead><tr><th scope="col">Photo</th><th scope="col">View scores</th><th scope="col">Photo mean</th></tr></thead>
+<tbody><tr><th scope="row">P</th><td>+2</td><td>+2</td></tr>
+<tr><th scope="row">Q</th><td>−1, −1, −1</td><td>−1</td></tr></tbody>
+</table>
+<p>In a photo bootstrap, draw two photo IDs independently with replacement. Keep every view of each drawn ID together and count a repeated draw twice. Average the two photo means.</p>
+</div>
+<div class="panel">
+<p class="label">Make a prediction</p>
+<fieldset id="q2">
+<legend>Which mean targets an equally weighted photo? Could the sign change if you pooled the views?</legend>
+<label><input name="weights" type="radio" value="row">−0.25, because each recorded view gets a vote</label>
+<label><input name="weights" type="radio" value="photo">+0.5, and pooling views reverses the sign</label>
+<label><input name="weights" type="radio" value="zero">0, because one photo is positive and one negative</label>
+</fieldset>
+<button type="button" class="primary" data-check="q2">Check the weights</button>
+<p class="feedback" role="status" id="q2-feedback"></p>
+<details><summary>Enumerate the bootstrap by hand</summary>
+<p>The four ordered draws PP, PQ, QP and QQ are equally likely. They give means 2, 0.5, 0.5 and −1. Their average is <strong>+0.5</strong>, the original photo mean. The view mean is (2 − 1 − 1 − 1)/4 = <strong>−0.25</strong>.</p>
+<p>The bootstrap reuses sampled photos to describe sampling variability. The earlier randomization test kept photos fixed and reassigned words. Two photos illustrate the weighting arithmetic, far too few to trust a population interval.</p>
+</details>
+</div>
+</div>
+</section>
+<section id="transfer">
+<p class="label">04 · Transfer</p>
+<h2>Would this test work on CLIP?</h2>
+<div class="pair">
+<div>
+<p>In <a href="../ARENA-V/Studio/Coalitions/01-Players.ipynb">Coalitions 01 · Players</a>, every display has 8,192 possible interventions on the 12 heads and the residual. Those interventions describe the behavior of one display.</p>
+<p>In <a href="../ARENA-V/Studio/Coalitions/02-Search.ipynb">Coalitions 02 · Search</a>, 74 discovery photos and 148 evaluation photos have separate roles. The evaluation photos each appear in two displays. Both printed words are observed for each photo. The design has no fair coin assigning words to layouts.</p>
+<p class="small">Try the exercise notebook before consulting its solution. The two links return to the local Studio map.</p>
+</div>
+<div class="panel">
+<p class="label">Choose a review plan</p>
+<fieldset id="q3">
+<legend>You can inspect all heads on discovery photos. How would you assess transfer to new photos?</legend>
+<label><input name="transfer" type="radio" value="rows">Resample individual interventions across displays.</label>
+<label><input name="transfer" type="radio" value="picked">Choose the best head on the evaluation photos and report a fixed-head test there.</label>
+<label><input name="transfer" type="radio" value="lock">Freeze the discovery choice. Keep both displays and all interventions together for each evaluation photo.</label>
+</fieldset>
+<button type="button" class="primary" data-check="q3">Check the plan</button>
+<p class="feedback" role="status" id="q3-feedback"></p>
+<details><summary>Transfer answer and stop rule</summary>
+<p>Freeze the head, pair, sign, score, comparison and panel before evaluating. Keep sign disagreements. To assess sampling variability for new photos of the represented breeds, a possible analysis resamples whole photos within breed, preserving equal weight by species, then breed within species, then photo. It needs a defensible sampling model. Retain all displays and paired contexts together.</p>
+<p>The benchmark uses a fixed roster. Describe it as such unless a broader population and a sampling assumption are justified. Repeated images, related subjects or shared lineages may require larger clusters. The two displays also change position, case and occlusion together.</p>
+<p><strong>Stop</strong> if the held panel influenced the choice. Label that comparison exploratory and obtain genuinely untouched photos for confirmation. Without randomized assignments or a justified joint sign symmetry, the five-coin reference distribution does not apply to the real benchmark.</p>
+</details>
+</div>
+</div>
+</section>
+<section id="sources" class="further">
+<p class="label">Reproduce and go deeper</p>
+<h2>Two ways to check the argument</h2>
+<p>Save <a href="uncertainty.py" download>uncertainty.py</a> and run <code>python uncertainty.py</code> with Python 3.10 or later. It uses only the standard library. The page calculates dot products. The script counts mismatches and checks all 32 patterns against dot products with <code>python uncertainty.py --self-test</code>.</p>
+<p>To compare a different tile, try <code>python uncertainty.py --signs=+++-- --copies 4 --drop-duplicate</code>. The copy diagnostic always refers to the original all-plus example.</p>
+<p class="small">Optional university readings open online. The example, calculations and exercises on this page are original.</p>
+<ul>
+<li><a href="https://www.stat.berkeley.edu/~stark/Teach/S240/Notes/ch6.htm" rel="noreferrer">UC Berkeley · Statistics 240, Chapter 6</a> develops paired randomized comparisons. Identify the coin tosses before deciding which signs may change.</li>
+<li><a href="https://web.stanford.edu/class/stats364/index.html" rel="noreferrer">Stanford · STATS 364, Selective Inference</a> distinguishes simultaneous comparisons from inference conditional on selection. Ask which claim a maximum statistic tests and which claims about the winning head remain unsupported.</li>
+</ul>
+</section>
+</main>
+<footer><a href="../ARENA-V/READER.html">← Research Studio</a><a href="#assignment">First prediction ↑</a><a href="#experiment">Experiment ↑</a></footer>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const replies = {
+ q1:{
+  "10":"Ten counts the readings. Count the independently assigned labels first, then the possible combinations of those assignments.",
+  "32":"Yes. Five independent coins produce 32 assignments. All the paired differences from a photo share its assignment.",
+  "1024":"That would require ten independent coins. Both readings here come from the same assigned layouts."
+ },
+ q2:{
+  row:"That average gives Q three times the weight of P. Check the target population before choosing the denominator.",
+  photo:"Yes. Each photo gets half the weight. Pooling views instead gives Q three quarters of the weight.",
+  zero:"One positive and one negative would cancel in a sign count. The mean here keeps their unequal magnitudes."
+ },
+ q3:{
+  rows:"The 8,192 interventions reuse the same photo and display. Which unit brings a new visual subject?",
+  picked:"This uses the evaluation outcomes twice. A preselected-head reference cannot account for choosing the winner on those outcomes.",
+  lock:"Yes. A frozen comparison on separate photos protects the evaluation. The real design still needs its own uncertainty argument."
+ }
+};
+for (const button of document.querySelectorAll("[data-check]")){
+ const key = button.dataset.check;
+ const result = byId(key+"-feedback");
+ button.addEventListener("click",()=>{
+  const selected = byId(key).querySelector("input:checked");
+  result.textContent = selected ? replies[key][selected.value] : "Choose one option first.";
+ });
+ byId(key).addEventListener("change",()=>{ result.textContent=""; });
+}
+const rows = Array.from(document.querySelectorAll(".matrix tbody tr"),row=>
+ Array.from(row.querySelectorAll("td"),cell=>Number(cell.textContent.replace("−","-"))));
+const names = ["fixed","search","absolute"];
+const signs = Array.from({length:2**rows.length},(_,k)=>
+ Array.from({length:rows.length},(_,i)=>(k & (1<<(rows.length-1-i))) ? -1 : 1));
+const marks = v => v.map(x=>x===1?"+":"−").join("");
+const accessible = v => v.map(x=>x===1?"keep":"reverse").join(", ");
+function applyRule(v,omitD){
+ const sums = rows[0].slice(0,omitD?3:4).map((_,h)=>
+  rows.reduce((acc,row,i)=>acc+row[h]*v[i],0));
+ return {sums, fixed:sums[0], search:Math.max(...sums), absolute:Math.max(...sums.map(Math.abs))};
+}
+function experiment(omitD){
+ const scores = signs.map(v=>applyRule(v,omitD));
+ return scores.map(score=>{
+  const tails = {};
+  for (const mode of names) tails[mode] = scores.filter(r=>r[mode]>=score[mode]).length;
+  return {score,tails};
+ });
+}
+const full = experiment(false);
+const trimmed = experiment(true);
+let observed = 0;
+const tiles=signs.map((v,i)=>{
+ const b=document.createElement("button");
+ b.type="button";
+ b.append(document.createTextNode(marks(v)),document.createElement("b"));
+ b.addEventListener("click",()=>{observed=i; draw();});
+ byId("tiles").appendChild(b);
+ return b;
+});
+function draw(){
+ const selected=document.querySelector("input[name=mode]:checked").value;
+ const panel=byId("drop").checked?trimmed:full;
+ const copies=Number(byId("copies").value);
+ const here=panel[observed];
+ const threshold=here.score[selected];
+ for(const mode of names){
+  const n=here.tails[mode];
+  byId(mode).textContent=n+"/"+signs.length;
+  byId(mode+"-p").textContent=Number((100*n/signs.length).toFixed(3))+"%";
+  byId("box-"+mode).classList.toggle("chosen",mode===selected);
+ }
+ byId("head-sums").textContent=here.score.sums.map((n,i)=>"ABCD"[i]+" "+n).join(" · ");
+ byId("status").textContent="Observed "+marks(signs[observed])+" · statistic "+threshold+" · "+here.tails[selected]+" of "+signs.length+" in the tail";
+ tiles.forEach((b,i)=>{
+  const stat=panel[i].score[selected];
+  const hit=stat>=threshold;
+  b.classList.toggle("hit",hit);
+  b.setAttribute("aria-pressed",String(i===observed));
+  b.setAttribute("aria-label","Rows one to five: "+accessible(signs[i])+". Statistic "+stat+(hit?". In tail.":". Below threshold."));
+  b.lastChild.textContent=String(stat);
+ });
+ const bogus=2**(rows.length*copies);
+ byId("invalid").textContent="Copy control for +++++ and the positive search. "+
+  (copies===1?"One reading gives the valid 3/32. Try two copies.":
+  "Counting "+copies+" copies per photo as independent would give 3/"+bogus.toLocaleString("en-US")+
+  ". That smaller value uses imaginary coin tosses. The valid tail stays 3/32.");
+}
+for(const id of ["modes","drop","copies"])byId(id).addEventListener("change",draw);
+byId("reset").addEventListener("click",()=>{
+ observed=0;
+ byId("copies").value="2";
+ byId("drop").checked=false;
+ document.querySelector("input[value=search]").checked=true;
+ draw();
+});
+draw();
+byId("interactive").hidden=false;
+</script>
+</body></html>

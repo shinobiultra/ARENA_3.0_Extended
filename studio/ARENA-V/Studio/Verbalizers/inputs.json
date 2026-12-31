@@ -1,0 +1,18 @@
+{
+  "receipts/fig_change_curves.json": "47140c075b7fc429dd9d31f3f6d8833dda22510c418617029c144eb1d1cc13f2",
+  "receipts/fig_score_curves.json": "fe2079d1ad91805f94dcf4d74ae8c42e0b9d1e4b042d6814a6b17dd17b695f26",
+  "work/evals/math/grades.json": "bb288123df050de8cd044dd615f7bb46c8320d58686fffef4e9e9a66e3d5a523",
+  "work/evals/trajectories/score_ci.json": "566651bf0099c92f3a0c5ef9a3d877702203f2000bc335eae2e475b46dcd6fce",
+  "work/evals/trajectories/item_bootstrap_ci.json": "86f4232a76bdcdf3dac899376d919df5eeca153f7749bf81653a21f6ffadd840",
+  "work/evals/latent/cell_scores.json": "708419cf51eb8f2b0ea4cb12d04758ad8fbdf9be97e53871c14179afeb147bf0",
+  "work/evals/hint/summary.json": "57116f14745dc9566912df4835e7b0d71dd87b81671d6aab5a57bb8bdbd23f0a",
+  "work/evals/taboo/recovery_traj.json": "4dde65ffcc66a779cf7b3e6f710d3fea916bf6786e0111a9c2052699f2159370",
+  "work/evals/steering/delta_vs_iter100.json": "99b6fc8888b8e638ee7ad09c55e54f1c2d92d3d5c7d0016fd386b8b56100e661",
+  "work/evals/steering/warmstart_steer.json": "22970dd553376bb73d5fb45e7696b73cd5c239311c9d225661f6463270711901",
+  "work/evals/trajectories/peritem/blog.json": "5b3c4985b0e57ea2924685f8d80ffb375eb2968db9cd74ab92daa12ec11cf072",
+  "work/evals/trajectories/peritem/natlang.json": "0c21a04af84a02bff052b38c6dfb81b01e5dde9f1d95322e7db9bb35e37b2c67",
+  "work/evals/trajectories/peritem/period.json": "21f35039c61baeb9820effbfba8e47ba2840834c00e600490810dda8dc5c3db8",
+  "work/evals/trajectories/peritem/hint.json": "ec7ee3715539a2ec359fdfa517f8c89da72f8f6107bd7932c4d6ce8cce3620e3",
+  "work/evals/trajectories/peritem/taboo.json": "554158b9001a39090389386fa0889facf99399ed615797fe3687c95eddae6946",
+  "work/evals/trajectories/peritem/steer.json": "3b40609ea1c7fe7a365ce0744638ade54ac767c351e46dd6b4366ab9080a8d65"
+}

@@ -1,0 +1,75 @@
+let memoryMode=false,chosenSeries='Mechanisms',chosenPaper='',memoryOpen=false,recallDraft='';
+const seriesNames={Mechanisms:'Mechanisms and features',Perception:'Multimodal and generation',Shift:'Adversarial and calibration',Service:'Bias, refusal and service'};
+const memoryDay=86400000;
+function validMemory(s){
+  if(!('memory' in s))return true;
+  return !!s.memory&&typeof s.memory==='object'&&!Array.isArray(s.memory)&&Object.values(s.memory).every(e=>
+    e&&Number.isInteger(e.passes)&&e.passes>=0&&Number.isInteger(e.misses)&&e.misses>=0&&
+    Number.isFinite(e.due)&&e.due>=0&&e.due<8e15&&typeof e.paused==='boolean')
+}
+function duePapers(now=Date.now()){
+  let ledger=state.memory||{};
+  return Object.values(D.topics).filter(t=>ledger[t.code]&&!ledger[t.code].paused&&ledger[t.code].due<=now)
+    .sort((a,b)=>ledger[a.code].due-ledger[b.code].due);
+}
+function recallGo(memory){
+  memoryMode=memory;memoryOpen=false;visible=false;alt=false;recallDraft='';draft='';render();scrollTo(0,0)
+}
+function updateEnrollment(code,policy){
+  if(!Object.prototype.hasOwnProperty.call(D.topics,code))return;
+  state.memory??={};
+  if(!state.memory[code])state.memory[code]={passes:0,misses:0,due:Date.now(),paused:false};
+  state.memory[code].paused=policy==='pause';save();recallGo(true)
+}
+function nextDelay(count){return [6,23,60][count]||90}
+function recallGrade(code,ok){
+  let active=duePapers()[0];
+  if(!memoryOpen||active?.code!==code)return;
+  let row=state.memory[code];
+  row.due=Date.now()+(ok?nextDelay(row.passes):1)*memoryDay;
+  row[ok?'passes':'misses']++;save();recallGo(true)
+}
+function recallQueue(active){
+  if(!active)return `<article class="green"><h3>No paper is due right now</h3>Add a paper below when you finish the first reading. Check back here for the next round.</article>`;
+  let m=state.memory[active.code],slot=m.passes%4,[cue,answer]=active.qa[slot];
+  const kind=['Reconstruct','Calculate','Challenge','Transfer'][slot];
+  return `<article><div class="label">${esc(active.code)} · ${esc(kind)} · Round ${m.passes+1}</div>
+    <h2>${esc(active.title)}</h2><p class="lead">${esc(cue)}</p>
+    <label for="recall">From memory · cleared after marking</label>
+    <textarea id="recall" rows="3" oninput="recallDraft=this.value">${esc(recallDraft)}</textarea>
+    ${memoryOpen?`<div class="check"><div class="tag">What to include</div>${esc(answer)}</div>
+       <p>${esc(active.locator)}</p><p>${ext(active.url,'Revisit the source')} ${guided(active.code)}</p>
+       <div class="bar"><button onclick="recallGrade('${active.code}',false)">Retry in 24 hours</button>
+       <button class="primary" onclick="recallGrade('${active.code}',true)">Pass · next in ${nextDelay(m.passes)} days</button></div>`:
+       `<button class="primary" onclick="memoryOpen=true;render()">Reveal answer</button>`}
+    </article>`
+}
+function memoryReview(due){
+  let ledger=state.memory||{},all=Object.values(D.topics),
+      enrolled=all.filter(t=>ledger[t.code]&&!ledger[t.code].paused).sort((a,b)=>ledger[a.code].due-ledger[b.code].due),
+      picks=all.filter(t=>t.family===chosenSeries);
+  if(!picks.some(t=>t.code===chosenPaper))chosenPaper=picks[0].code;
+  const t=D.topics[chosenPaper],active=ledger[chosenPaper];
+  return `<div class="center">
+    <div class="label">${enrolled.length} active papers · ${due.length} due · Separate from study weeks</div>
+    <h1>Keep the landmark papers close</h1>
+    <p>Start one when you finish reading. Practice now, then on days 7, 30 and 90 if you keep pace. Later rounds cycle the four tasks every 90 days. Misses return the next day.</p>
+    ${recallQueue(due[0])}
+    <article id="paperChooser"><h2>Choose a paper</h2>
+      <div class="bar"><select aria-label="Landmark field" onchange="chosenSeries=this.value;chosenPaper='';render()">${opts(chosenSeries,Object.entries(seriesNames))}</select></div>
+      <div class="bar"><select aria-label="Landmark reading" onchange="chosenPaper=this.value;render()">${opts(chosenPaper,picks.map(c=>[c.code,c.code+' · '+esc(c.title)]))}</select></div>
+      <p class="muted">${esc(t.locator)}</p><p>${ext(t.url,'Read the source')} ${guided(t.code)}</p>
+      ${active&&!active.paused?`<p>Enrolled · ${active.passes} passes · ${active.misses} misses</p>
+        <button onclick="updateEnrollment('${t.code}','pause')">Pause this paper</button>`:
+        `<button class="primary" onclick="updateEnrollment('${t.code}','start')">${active?'Resume paper':'Add to queue'}</button>`}
+    </article>
+    ${enrolled.length?`<article><h2>Personal schedule</h2>${enrolled.map(t=>`<div class="item"><div class="tag">${t.code} · ${ledger[t.code].due<=Date.now()?'Due now':esc(new Date(ledger[t.code].due).toLocaleString())}</div><b>${esc(t.title)}</b>
+    <div><button class="read" onclick="updateEnrollment('${t.code}','pause')">Pause</button></div></div>`).join('')}</article>`:''}
+    <p class="muted">Deadlines follow the device clock. Reopen Review to refresh. Export progress before moving files. <a href="Studio/Landmarks/README.md">Study method and Anki export</a></p></div>`
+}
+function review(n){
+  let due=duePapers();
+  return `<div class="bar"><button class="${memoryMode?'':'primary'}" onclick="recallGo(false)">Study weeks</button>
+     <button class="${memoryMode?'primary':''}" onclick="recallGo(true)">Landmark papers · ${due.length} due</button></div>`+
+     (memoryMode?memoryReview(due):weekReview(n))
+}

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which total wins? · ARENA Studio</title>
+<meta name="description" content="Explore conditional probability with one bill, two possible totals and two lottery rules.">
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f8f6ee,#101e26);--ink:light-dark(#192b35,#f1f5ef);--muted:light-dark(#4a5e65,#b7cdcf);
+ --line:light-dark(#becbc7,#455e67);--accent:light-dark(#00604e,#8de8d1);--focus:light-dark(#a73205,#ffce92);
+ --soft:light-dark(#e2eee8,#1b3839);--stage:#102b38;--text:#f4f8f3;--note:#bed1d6;--rule:#506f79;
+ --tile:#1c3c49;--a:#87e8cb;--b:#ffbd80;--both:#bcb0eb;--none:#aec4ce;--empty:#30505d;
+ --mono:ui-monospace,"DejaVu Sans Mono",monospace;--serif:Georgia,"Iowan Old Style",serif;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:auto;padding-inline:clamp(14px,4vw,36px);max-width:1140px;background:var(--paper);color:var(--ink);font:1rem/1.53 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+a,summary{color:var(--accent);text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+header,footer,.row,nav,.buttons{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+header,footer,.row{justify-content:space-between}
+header,footer{font-size:.92rem;padding-block:.75rem;border-bottom:1px solid var(--line)}
+header a{font-weight:650}
+nav{column-gap:1.2rem}
+.brand{font-weight:800;text-decoration:none;letter-spacing:-.03em;color:var(--ink);display:flex;align-items:center;gap:.4rem}
+.brand svg{color:var(--accent)}
+footer{border-block:1px solid var(--line) 0;padding-block:1.2rem 2rem}
+button,summary,input{cursor:pointer}
+button{color:inherit;background:transparent;font:600 .93rem/1.25 system-ui,sans-serif;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:.5rem .76rem}
+button:hover{border-color:currentColor}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+#theme{border:0;padding:.3rem}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,.big{font:normal clamp(2.6rem,6.3vw,4.4rem)/1.06 var(--serif);letter-spacing:-.034em;text-wrap:balance}
+h2{font-size:clamp(1.7rem,3vw,2.25rem);line-height:1.12}
+h3{font-size:1.03rem}
+.eyebrow,code,.num{font-family:var(--mono)}
+.eyebrow{font-size:.75rem;text-transform:uppercase;letter-spacing:.1em;color:var(--accent);font-weight:bold}
+.intro{margin:1.7rem 0 1.15rem}
+h1{margin:.35rem 0 .65rem}
+.intro p{font-size:clamp(1rem,1.8vw,1.125rem);max-width:78ch}
+.stage{display:grid;grid-template-columns:minmax(0,1.09fr) minmax(0,1fr);align-items:center;gap:clamp(1.2rem,4vw,3rem);background:var(--stage);color:var(--text);border-radius:17px;padding:clamp(1rem,3vw,2rem);--line:var(--rule);--focus:var(--b);--accent:var(--a)}
+.stage .eyebrow,.hint{color:var(--note)}
+.stage button{background:var(--tile);font-size:.88rem}
+.stage button[aria-pressed=true],.stage button:hover{border-color:var(--a)}
+.stage button[aria-pressed=true]{color:var(--stage);background:var(--a)}
+.hint,.tiny{font-size:.9rem;line-height:1.45}
+code{font-size:.92em;overflow-wrap:anywhere}
+.reading{max-width:790px;margin:1.65rem auto 2rem}
+.reading p{margin-block:.65rem}
+details{border-block-start:1px solid var(--line)}
+summary{padding-block:.85rem;font-weight:650}
+details[open] summary{padding-bottom:.25rem}
+a.skip{position:absolute;left:-9999px}
+a.skip:focus{left:1rem;top:1rem;background:var(--paper);padding:.6rem;z-index:5}
+@media(max-width:750px){
+ .stage{grid-template-columns:minmax(0,1fr);gap:1.2rem}
+ .intro{margin-top:1.1rem}
+ nav{column-gap:.6rem}
+ header{gap:.15rem;font-size:.86rem}
+ #theme{font-size:.84rem}
+}
+
+.panel{grid-column:2;grid-row:1;min-width:0}
+.figure{grid-row:1;grid-column:1;min-width:0}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.35rem}
+.fields label{color:var(--a);font-weight:bold;font-size:.95rem;display:block}
+.fields label+label{color:var(--b)}
+output{font:normal clamp(1.75rem,4vw,2.4rem)/1.2 var(--serif)}
+input[type=range]{accent-color:currentColor;width:100%;margin:0;color:inherit;height:34px}
+.presets{gap:.38rem;margin:.5rem 0 1.15rem}
+.presets button{min-height:40px;padding:.3rem .6rem;font-size:.82rem}
+.rules{border-block:1px solid var(--rule);padding:.8rem 0;margin:.5rem 0 1.1rem}
+.rules p{font-size:.955rem;line-height:1.48}
+.rules p+p{margin-top:.64rem}
+.rules strong{color:var(--a)}
+.panel h2{margin:.33rem 0 .85rem;font-size:clamp(1.65rem,2.75vw,2.05rem)}
+.choices,.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.choices button{min-height:48px}
+.pair{margin:.55rem 0 .75rem;gap:.8rem}
+.pair h3{font-size:.91rem}
+.big{font-size:clamp(2rem,4.2vw,3rem);display:block;color:var(--a);margin-block:.4rem;font-variant-numeric:tabular-nums}
+.big.unset{font-size:1.5rem;color:var(--b)}
+.track{margin:.5rem 0;height:.42rem;border-radius:.2rem;background:var(--empty)}
+.track span{background:var(--a);display:block;height:100%;border-radius:inherit}
+#reply{font-size:.96rem;line-height:1.5;margin:.8rem 0}
+#board{width:min(100%,395px);display:block;margin:auto;border-radius:8px;overflow:hidden;background:var(--tile)}
+#board text{fill:var(--stage);font:700 16px var(--mono);text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke-width:4px}
+#board text.count{font-size:18px}
+.figure figcaption{max-width:415px;margin:.8rem auto 0}
+.figure .row{max-width:395px;margin:0 auto .67rem}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.33rem;margin-bottom:.65rem}
+.tabs button{font-size:.83rem;padding:.4rem}
+#scope{display:block;color:var(--a);font:600 .93rem/1.5 var(--mono);margin:.45rem auto}
+.key{display:grid;grid-template-columns:1fr 1fr;gap:.32rem .9rem;margin:.55rem 0}
+.key div{display:flex;align-items:center;gap:.38rem;font-size:.88rem}
+.key i{display:block;width:.85rem;height:.85rem;background:var(--fill);border-radius:2px;flex-shrink:0}
+.key b{margin-left:auto;font:.91rem var(--mono)}
+.key .omit{color:var(--note)}
+.key .omit i{background:transparent;border:1px dashed var(--fill)}
+#explanation h2{margin-top:.4rem}
+table{width:100%;border-collapse:collapse;font-size:.98rem;margin:.85rem 0}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:.75rem .45rem}
+th:first-child{text-align:left;padding-left:0}
+thead th{font-size:.9rem;color:var(--muted);vertical-align:bottom}
+tbody tr:last-child{background:var(--soft);color:var(--accent);font-weight:700}
+tbody th{font-weight:550}
+#transfer{margin-top:1.7rem}
+.formula{padding:.75rem .9rem;background:var(--soft);font-size:.92em;overflow-wrap:anywhere;border-radius:.5rem}
+.note{color:var(--muted);font-size:.93rem}
+@media(max-width:750px){
+ .panel,.figure{grid-column:1;grid-row:auto}
+ .fields{gap:.9rem}
+ .presets{gap:.33rem}
+ .presets button{font-size:.8rem;padding:.45rem}
+ .stage{padding:1rem}
+ .rules{margin-bottom:.8rem}
+ .intro p{font-size:.97rem}
+ .rules p{font-size:.925rem}
+ th,td{font-size:.88rem;padding:.55rem .25rem}
+ .key{gap:.3rem .6rem}
+ .key div,.key b{font-size:.81rem}
+ .tabs button{padding:.2rem;font-size:.81rem}
+}
+@media(max-width:360px){.key{grid-template-columns:1fr}.stage{padding:.8rem}.choices button{padding:.4rem}.fields label{font-size:.85rem}.pair h3{font-size:.8rem}.big.unset{font-size:1.25rem}.panel h2{font-size:1.5rem}}
+@media(forced-colors:active){button[aria-pressed=true]{outline:2px solid Highlight}#board{forced-color-adjust:none}}
+</style>
+</head>
+<body>
+<a href="#experiment" class="skip">Skip to experiment</a>
+<header><nav aria-label="Studio"><a class="brand" href="../ARENA-V/READER.html"><svg width="26" height="23" viewBox="0 0 26 23" aria-hidden="true"><g fill="currentColor"><rect x="1" y="3" width="6" height="17" rx="1"/><rect x="10" y="8" width="6" height="12" rx="1"/><rect x="19" y="1" width="6" height="19" rx="1"/></g></svg>ARENA Studio</a><a href="../../research_track/blocks/B12/README.md#w56--does-qwen-know-when-its-total-is-wrong">W56</a><a href="topics.html#studies">Math</a></nav><button id="theme" type="button">Theme</button></header>
+<main>
+<div class="intro">
+<div class="eyebrow">Optional study · Conditional probability</div>
+<h1>Which total wins?</h1>
+<p>One bill, two different totals. A model gives each a confidence score. At most one total can be right. How do you turn those two scores into a lottery that respects that rule?</p>
+</div>
+<noscript>To use the grid, enable JavaScript. You can also run the <a target="_blank" rel="noopener" href="lottery.py">Python exercise</a> offline.</noscript>
+<section id="experiment" class="stage" aria-label="Two lotteries">
+<div class="panel">
+<div class="fields">
+<label for="p"><span class="row"><span>Total A · <i>p</i></span><output id="pv" for="p">70%</output></span>
+<input id="p" aria-label="Confidence in total A, percent" type="range" min="0" max="100" step="1" value="70"></label>
+<label for="q"><span class="row"><span>Total B · <i>q</i></span><output id="qv" for="q">40%</output></span>
+<input id="q" aria-label="Confidence in total B, percent" type="range" min="0" max="100" step="1" value="40"></label>
+</div>
+<div class="buttons presets" role="group" aria-label="Try another pair">
+<button id="swap">Swap</button><button data-pair="50,50">50 / 50</button><button data-pair="0,0">0 / 0</button><button data-pair="100,100">100 / 100</button><button id="reset">Reset</button>
+</div>
+<div class="rules">
+<p><strong>Scale together.</strong> If the scores add up to more than 100%, shrink both in the same proportion to fit. Draw once. Any spare chance goes to neither.</p>
+<p><strong>Reroll doubles.</strong> Test A and B independently at their original chances. If both win, throw both again. Keep any other outcome, even neither.</p>
+</div>
+<div id="predict">
+<div class="eyebrow">Predict first · Choose to reveal</div>
+<h2>Given exactly one winner, which rule picks A more often?</h2>
+<div class="choices" role="group" aria-label="Predict which rule gives A the larger share">
+<button data-guess="scale">Scale together</button><button data-guess="reroll">Reroll doubles</button>
+<button data-guess="tie">Same share</button><button data-guess="undefined">Can’t compare</button>
+</div>
+</div>
+<div id="result" hidden>
+<div class="eyebrow">A’s share · Given exactly one winner</div>
+<div class="pair">
+<div><h3>Scale together</h3><span class="big" id="scale"></span><div class="track"><span id="sbar"></span></div></div>
+<div><h3>Reroll doubles</h3><span class="big" id="reroll"></span><div class="track"><span id="rbar"></span></div></div>
+</div>
+<p id="reply" tabindex="-1" role="status" aria-atomic="true"></p>
+<div class="buttons"><button id="again">Predict again</button><button id="work">See the arithmetic ↓</button></div>
+</div>
+</div>
+<figure class="figure">
+<div class="row"><span class="eyebrow">Independent rolls</span><span class="num tiny">100 × 100</span></div>
+<svg id="board" viewBox="0 0 400 400" role="img" aria-labelledby="picture" aria-describedby="description">
+<title id="picture">The 10,000 equally likely pairs of rolls</title>
+<desc id="description"></desc>
+<defs>
+<pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M4 0H0V4" stroke="var(--stage)" stroke-width="1" fill="none" opacity=".45"/></pattern>
+<pattern id="major" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" stroke="var(--stage)" stroke-width="2.3" fill="none" opacity=".65"/></pattern>
+<pattern id="stripes" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 12L12 0M11 13L13 11" stroke="var(--rule)" stroke-width="1" fill="none"/></pattern>
+</defs>
+<g id="areas"></g><rect width="400" height="400" fill="url(#dots)"/><rect width="400" height="400" fill="url(#major)"/><g id="labels"></g>
+</svg>
+<figcaption>
+<div id="masks" hidden>
+<div class="tabs" role="group" aria-label="Which outcomes should count?">
+<button data-view="raw">One throw</button><button data-view="accepted">Accepted</button><button data-view="single">Exactly one</button>
+</div>
+<div class="key" id="key"></div>
+<span id="scope" aria-live="polite"></span>
+</div>
+<p class="hint" id="guide"></p>
+</figcaption>
+</figure>
+</section>
+<section class="reading">
+<div id="explanation" hidden>
+<div class="eyebrow">Follow the denominator</div>
+<h2>Which outcomes count?</h2>
+<p id="how"></p>
+<table aria-label="Final chances under each lottery">
+<thead><tr><th scope="col">Final outcome</th><th scope="col">Scale together</th><th scope="col">Reroll doubles</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<p class="note">The first three rows give the chances before you know whether anyone won. The final row asks about A among winners only. Percentages are rounded.</p>
+<details id="math"><summary>Work through the current numbers</summary>
+<p id="factor"></p>
+<p class="formula" id="products"></p>
+<p id="divide"></p>
+<p id="conditional"></p>
+</details>
+<details><summary>Why does the reroll change the odds?</summary>
+<p>Write <i>p</i> and <i>q</i> as fractions of one. A can win alone only when B misses. B can win alone only when A misses. Compare their weights for a single winner.</p>
+<p class="formula">Scale together &nbsp; <i>p</i> versus <i>q</i><br>Reroll doubles &nbsp; <i>p</i>(1 − <i>q</i>) versus <i>q</i>(1 − <i>p</i>)</p>
+<p>When A starts ahead, B needs the less likely miss. For unequal positive scores below 100%, rerolling makes the favourite’s advantage larger among winners. Swap the scores and see which total benefits.</p>
+<p>For scores below 100%, divide both single-win weights and the neither weight by (1 − <i>p</i>)(1 − <i>q</i>). The three weights become <i>p</i>/(1 − <i>p</i>), <i>q</i>/(1 − <i>q</i>) and 1. That last 1 is the chance of neither expressed as a relative weight.</p>
+</details>
+</div>
+<div id="transfer">
+<div class="eyebrow">Back to the bill</div>
+<h2>When can you compare two answers?</h2>
+<p>Try equal scores, two zeros and two certainties. Can a draw finish without giving you a right total to compare with a wrong one?</p>
+<details><summary>Connect the two rules to W56</summary>
+<p>In W56, the model may write the same total for several orders of a bill. Average its confidence for each distinct total first. The two lotteries then assign at most one right total per bill. The original doubt of each answer stays fixed.</p>
+<p>For two distinct totals, the same-bill comparison needs exactly one right total. A draw with neither right gives no pair. A double win triggers a reroll. For the hand calculation in W56, add the two single-win weights to get the denominator.</p>
+<p>This grid studies one bill with two possible totals. The full exercise scores all right–wrong pairs within each eligible bill, counting ties as half a win, then averages over bills. This example alone cannot tell you that score or whether the model is calibrated.</p>
+</details>
+<details><summary>Try the Python exercise or go deeper</summary>
+<p>Open <a href="lottery.py" target="_blank" rel="noopener">lottery.py ↗</a> and save it locally. Try <code>python lottery.py 40 20</code> and <code>python lottery.py --check</code>. It uses only Python’s standard library.</p>
+<p>For the general rule, read <a href="https://ocw.mit.edu/courses/6-436j-fundamentals-of-probability-fall-2018/resources/mit6_436jf18_lec03/" target="_blank" rel="noopener">MIT 6.436J, Lecture 3 · Conditioning and Independence ↗</a> online. Which event needs positive probability for a conditional share to exist?</p>
+</details>
+</div>
+</section>
+</main>
+<footer><a href="../../research_track/blocks/B12/README.md#w56--does-qwen-know-when-its-total-is-wrong">← Back to W56</a><a href="topics.html#studies">All math studies</a><a href="lottery.py" target="_blank" rel="noopener">Open lottery.py ↗</a></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const scheme=matchMedia("(prefers-color-scheme: dark)");
+function themeLabel(){
+ const state=document.documentElement.dataset.theme||(scheme.matches?"dark":"light");
+ $("theme").textContent=state==="dark"?"Light theme":"Dark theme";
+ return state;
+}
+$("theme").onclick=()=>{document.documentElement.dataset.theme=themeLabel()==="dark"?"light":"dark";themeLabel()};
+scheme.addEventListener("change",themeLabel);themeLabel();
+let revealed=false, view="raw", guess=null;
+const buttons=sel=>[...document.querySelectorAll(sel)];
+const count=n=>n.toLocaleString("en-US");
+const percent=v=>v==null?"Undefined":(100*v).toLocaleString("en-US",{maximumFractionDigits:2})+"%";
+const ratio=(n,d)=>d?n/d:null;
+const label=(id,value)=>$(id).textContent=value;
+function lottery(p,q){
+ const a=p*(100-q),b=(100-p)*q,both=p*q,none=(100-p)*(100-q);
+ const one=a+b, accepted=one+none, base=Math.max(100,p+q);
+ const scale=[p/base,q/base,(base-p-q)/base,ratio(p,p+q)];
+ const roll=[ratio(a,accepted),ratio(b,accepted),ratio(none,accepted),ratio(a,one)];
+ const diff=a*(p+q)-p*one;
+ const answer=!one?"undefined":diff===0?"tie":diff>0?"reroll":"scale";
+ return {p,q,a,b,both,none,one,accepted,base,scale,roll,answer};
+}
+function draw(d){
+ const {p,q,a,b,both,none,one,accepted}=d;
+ const zones=[
+  ["A only","a",0,q,p,100-q,a],
+  ["B only","b",p,0,100-p,q,b],
+  ["Both","both",0,0,p,q,both],
+  ["Neither","none",p,q,100-p,100-q,none]
+ ];
+ let tiles="", words="",key="";
+ for(const [name,id,x,y,w,h,n] of zones){
+  const skip=(id==="both"&&view!=="raw")||(id==="none"&&view==="single");
+  const colour="var(--"+id+")", fill=skip?"url(#stripes)":colour;
+  tiles+='<rect x="'+4*x+'" y="'+4*y+'" width="'+4*w+'" height="'+4*h+'" fill="'+fill+'"/>';
+  if(w>=23&&h>=15&&!skip){
+   const line=(t,off,cl="")=>'<text class="'+cl+'" x="'+(4*x+2*w)+'" y="'+(4*y+2*h+off)+'" stroke="'+colour+'">'+t+'</text>';
+   words+=line(name,revealed?-11:0);
+   if(revealed)words+=line(count(n),11,"count");
+  }
+  key+='<div class="'+(skip?"omit":"")+'"><i style="--fill:'+colour+'"></i>'+name+'<b>'+count(n)+'</b></div>';
+ }
+ $("areas").innerHTML=tiles;$("labels").innerHTML=words;
+ $("key").innerHTML=revealed?key:"";
+ const intro="Each tiny square is one equally likely throw. A wins in the left "+p+" columns and B in the top "+q+" rows.";
+ label("description",intro+(revealed?" "+zones.map(z=>z[0]+" "+count(z[6])).join(". "):""));
+ const denominator={raw:10000,accepted,single:one}[view];
+ const info={raw:"Keep all rolls in view. Both win in "+count(both)+" squares. Exactly one wins in "+count(one)+".",
+  accepted:accepted?"Reroll the striped double wins. Neither still counts as a finished lottery.":"Every roll is a double win. This lottery never finishes.",
+  single:one?"Only single wins count. Both wins and neither are outside this comparison.":"There are no single wins to compare."};
+ label("guide",revealed?info[view]:intro+" The overlap means both win on that throw.");
+ label("scope",revealed?(denominator?"A alone · "+count(a)+" / "+count(denominator)+" = "+percent(a/denominator):"No eligible outcomes"):"");
+ buttons("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(view===b.dataset.view)));
+}
+function render(){
+ const p=+$("p").value,q=+$("q").value;
+ label("pv",p+"%");label("qv",q+"%");
+ const d=lottery(p,q);
+ const {a,b,both,none,one,accepted,base,scale,roll,answer}=d;
+ $("predict").hidden=revealed;
+ for(const id of ["result","masks","explanation"])$(id).hidden=!revealed;
+ draw(d);
+ if(!revealed)return;
+ for(const [id,bar,v] of [["scale","sbar",scale[3]],["reroll","rbar",roll[3]]]){
+  label(id,percent(v));$(id).classList.toggle("unset",v===null);$(bar).style.width=(100*(v||0))+"%";
+ }
+ const result={tie:"The two rules give A the same share.",scale:"Scaling gives A the larger share.",reroll:"Rerolling gives A the larger share.",undefined:accepted?"Neither lottery produces a winner. There is no share to compare.":"Every throw gives two wins. Rerolling never finishes, so the comparison is undefined."};
+ label("reply",(guess?(guess===answer?"Correct. ":"Check the denominator. "):"")+result[answer]);
+ const flip=one&&(roll[0]-scale[0])*(roll[3]-scale[3])<0;
+ label("how",accepted?(flip?"The order flips. A wins more often overall under "+(roll[0]>scale[0]?"rerolling":"scaling")+", but more often among winners under "+(roll[3]>scale[3]?"rerolling":"scaling")+". ":"")+"In the reroll lottery, "+count(accepted)+" of the 10,000 possible throws finish the draw. Exactly one total wins on "+count(one)+" of them. Use the three grid buttons to change which outcomes count.":"Every possible throw triggers a reroll. The second rule gives no final distribution.");
+ $("rows").innerHTML=["A wins","B wins","Neither wins","A given a winner"].map((t,i)=>'<tr><th scope="row">'+t+'</th><td>'+percent(scale[i])+'</td><td>'+percent(roll[i])+'</td></tr>').join("");
+ label("factor","Scaling uses "+base+" tickets. A gets "+p+", B gets "+q+" and neither gets "+(base-p-q)+". "+(p+q?"Among winners, A gets "+p+" / "+(p+q)+" = "+percent(scale[3])+".":"No ticket wins, so A’s share among winners is undefined."));
+ $("products").innerHTML=["A alone · "+p+" × "+(100-q)+" = "+count(a),"B alone · "+(100-p)+" × "+q+" = "+count(b),"Both · "+p+" × "+q+" = "+count(both),"Neither · "+(100-p)+" × "+(100-q)+" = "+count(none)].join("<br>");
+ label("divide",accepted?"A double win restarts the same lottery. Each fresh throw has the same chances, so the accepted outcomes stay equally likely. Among the "+count(accepted)+" accepted outcomes, A wins in "+count(a)+". Its unconditional chance after rerolls is "+count(a)+" / "+count(accepted)+" = "+percent(roll[0])+".":"No throw is accepted. An unconditional chance of winning after rerolls is undefined.");
+ label("conditional",one?"Now keep just the "+count(a)+" + "+count(b)+" single wins. A’s conditional share is "+count(a)+" / "+count(one)+" = "+percent(roll[3])+".":"Zero single wins means the conditional share is undefined.");
+}
+function restart(){
+ revealed=false;guess=null;view="raw";$("math").open=false;render();
+}
+function update(p,q){
+ $("p").value=p;$("q").value=q;guess=null;render();
+}
+for(const id of ["p","q"])$(id).oninput=()=>{guess=null;render()};
+$("reset").onclick=()=>{$("p").value=70;$("q").value=40;restart()};
+$("swap").onclick=()=>update($("q").value,$("p").value);
+buttons("[data-pair]").forEach(b=>b.onclick=()=>update(...b.dataset.pair.split(",")));
+buttons("[data-guess]").forEach(b=>b.onclick=()=>{
+ guess=b.dataset.guess;revealed=true;view="single";render();$("reply").focus({preventScroll:true});
+});
+buttons("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;render()});
+$("again").onclick=()=>{restart();buttons("[data-guess]")[0].focus()};
+$("work").onclick=()=>{$("math").open=true;$("math").querySelector("summary").focus();$("explanation").scrollIntoView()};
+render();
+document.body.dataset.ready="true";
+</script>
+</body>
+</html>

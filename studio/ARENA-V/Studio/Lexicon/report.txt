@@ -1,0 +1,29 @@
+Assigned 224 blank positive 218 ties 0
+New, old
+endpoints [  0 224]
+all [  0 224]
+certain [  0 224]
+possible [  0 224]
+failed [458752      0]
+ties [0 0]
+T>1 [224 224] T=1 [0 0]
+minimum slack [-6.73798525  0.82187152]
+means T [13.41169294 12.34700688]
+means mean [3.17851459 8.62178664]
+means first [3.10300952 8.62949349]
+means last [3.16534614 8.55556163]
+median of scene median contributions [3.04372028 8.5657537 ]
+neither,new only,old only,both [  0   0 224   0]
+primary decision False
+max errors [1.38282776e-05 1.51462938e-08 1.38282776e-05 1.84902222e-08
+ 1.31130219e-05 2.72695315e-08 2.07668060e-05 8.50891230e-07]
+pairs with unequal by-class pass count 0
+held energy by dimension, 1, 2, 7, best possible held 1
+direction 0 [0.25761597 0.45092842 0.98047372 0.25869902]
+direction 1 [0.98602487 0.99081882 0.99486488 0.98622022]
+projected 0 [0.26103411 0.44653279 0.98184888 0.26194029]
+projected 1 [0.98706269 0.99148337 0.99515712 0.98724336]
+explained energy word 0.969552556529543
+explained energy omitted 0.968229693536028
+explained energy pair 0.9657200732047292
+explained energy common 0.08230332313486055

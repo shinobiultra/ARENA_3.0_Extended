@@ -1,0 +1,11 @@
+# If the motion is predictable, is the score predictable?
+
+**Exploratory calculation on already examined photos.** The main comparison and the distribution of score changes are known. The unregularized reader used a surprisingly small fraction of its norm bound. This motivates a different way of looking at the same movements. No new confirmation or inference is intended.
+
+Split all 2,368 within breed by rank, first 32 for fitting and last 32 for comparison. Give species, breeds within species and photos within breed the same balanced treatment as before. Use all eight matched one-pixel displacements per photo. The orientation is right minus centered, in unit features. Read the stored FP32 features as before. No species sign is used in the loss. It would cancel in squared errors.
+
+On the fitting half compute the uncentered second moment of movements and its ordered eigenvectors. Try ranks 1, 2, 4, 8, 16, 32, 64, 128, 256, 512. Test on the other half. Show the fraction of total mean squared movement reconstructed. Then predict each of the four affine score changes with the projected movement, reporting one minus mean square error divided by the zero-prediction error. This uses the new displacement to reconstruct a response in a reduced space. It does not predict a new photo from scratch. Also test a model that uses only the mean movement from fitting for each of the eight display settings, with no access to the second photo in a pair. It has eight distinct vectors and makes a different kind of prediction.
+
+For each reader report actual RMS change, RMS bound from chord times norm, and expected squared change under an isotropic displacement with the same length, averaged over test displacements. The isotropic law spreads probability over all ambient directions even if a point would leave the unit sphere. Interpret it only as a linear algebra baseline.
+
+**Bets.** I expect isotropic RMS to be too high for least change and too low for ridge. I give 65% to the first eight directions capturing more than half of total movement energy and 60% to at least one of the four scores retaining less than half of its predictable variation at that rank. Compare every rank and avoid retroactively selecting a winner. There is no reason to expect the score recovery ratio to increase monotonically.

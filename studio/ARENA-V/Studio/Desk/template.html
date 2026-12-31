@@ -1,0 +1,211 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARENA · Multimodal research studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172e32;background:#f6f5ee;font:16px/1.53 system-ui,sans-serif;--line:#d6dace;--pine:#104f48;--rust:#aa3e24}
+header{background:#102e32;color:#fff;padding:19px max(5vw,16px);display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+.logo{font-size:21px;letter-spacing:3px;font-weight:800}.logo:before{content:"";display:inline-block;width:21px;height:20px;margin-right:10px;background:repeating-linear-gradient(120deg,#ff996b 0 4px,transparent 4px 7px)}
+header small{color:#cbddd7}nav{display:flex;gap:3px;flex-wrap:wrap;margin-left:auto}button,select,input{font:inherit;color:inherit;padding:8px 13px;border:1px solid #becbc0;border-radius:7px;background:white;max-width:100%}button,select,summary{cursor:pointer}button:hover,select:hover{border-color:var(--pine);box-shadow:0 2px 6px #002f2918}nav button{color:#eee;border-color:transparent;background:none;font-size:15px}nav button.on,button.primary{color:white;background:var(--pine);border-color:var(--pine)}nav button.on{background:#285257}nav button:hover{border-color:#9ab7ac}
+main,footer{max-width:1160px;margin:auto;padding:30px 32px}footer{border-top:1px solid var(--line);font-size:14px;color:#49605f}
+h1,h2,h3,p{margin:0 0 .7em}h1{font:normal clamp(34px,4.2vw,56px)/1.07 Georgia,serif;letter-spacing:-.03em;max-width:830px}h2{font:normal 29px/1.15 Georgia,serif;letter-spacing:-.02em}h3{font-size:19px;line-height:1.28}a{color:var(--pine);text-underline-offset:3px}a:hover{color:var(--rust)}
+.label,.tag{font:bold 12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.3px;color:var(--rust);margin:0 0 10px}.tag{color:var(--pine);letter-spacing:.6px}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:20px}.bar select{flex:1;min-width:170px}.bar>*{min-width:0}.bar button{font-size:15px}.muted,small{font-size:14px;color:#496160}
+.ticks{display:grid;grid-template-columns:repeat(60,1fr);gap:3px;margin:0 0 28px}.ticks button{padding:0;height:12px;border:0;border-radius:2px;background:#d6dbcd}.ticks button:nth-child(5n){margin-right:4px}.ticks .seen{background:#74aaa1}.ticks .now{background:#c84928;height:18px;margin-top:-3px}
+.cols{display:grid;grid-template-columns:1.45fr 1fr;gap:22px;align-items:start}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:16px}
+article,.box{background:#fffefa;border:1px solid var(--line);padding:24px;border-radius:12px;overflow-wrap:anywhere}article{margin-bottom:18px}article>:last-child,.box>:last-child{margin-bottom:0}.lead{font:normal 23px/1.35 Georgia,serif}.green{background:#e2eee7;border-color:#cddfd4}.lab{border-top:4px solid #d96e45}.item{border-top:1px solid var(--line);padding:15px 0 0;margin-top:16px}summary{font-weight:600;color:var(--pine);margin:10px 0}textarea{width:100%;margin:7px 0;padding:13px;font:inherit;border:1px solid #c5cfc7;background:#fff;border-radius:7px;color:inherit}.paper{font-weight:620}.center{max-width:800px;margin:0 auto}.counter{margin-left:auto;font-size:14px}.check{padding:13px 15px;border-left:3px solid #398174;background:#ecf4ed;margin:15px 0}.spacer{margin:0 0 18px}.box{display:flex;flex-direction:column}.box .item{margin-top:auto}.warn{color:var(--rust)}:focus-visible{outline:3px solid #f59154}button:disabled{opacity:.45;cursor:default}
+@media(max-width:760px){.cols{grid-template-columns:1fr;gap:0}main,footer{padding:20px 14px}article,.box{padding:18px}nav{margin:0}nav button{padding:7px 9px}.ticks{gap:1px}.ticks button:nth-child(5n){margin-right:1px}.bar select{width:100%}header{gap:7px}.lead{font-size:21px}}
+dialog{width:min(720px,94%);max-height:91dvh;background:#fffefa;color:inherit;padding:0 clamp(16px,3vw,34px) 25px;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 100px #102e3260;overscroll-behavior:contain;overflow-wrap:anywhere}
+dialog::backdrop{background:#102e328c}body:has(dialog[open]){overflow:hidden}dialog h2:focus{outline:none}.read{font-weight:550;font-size:14px;padding:5px 10px;color:var(--pine);background:#e2eee7;border-color:#cddfd4;margin:5px 0}
+.chapter{border-top:1px solid var(--line);margin:16px 0;padding-top:16px;overflow-wrap:anywhere}.chapter .tag{margin-bottom:4px}.chapter a{font-weight:620}.chapter .muted{margin:5px 0}#results .item{display:grid;align-items:center;gap:14px;grid-template-columns:66px 1fr auto;padding-bottom:5px}
+@media(max-width:650px){#results .item{grid-template-columns:58px 1fr;gap:8px}#results .read{grid-column:2;justify-self:start}}
+.stop{padding:18px 22px;margin-bottom:10px;scroll-margin-top:12px}.stopname,.stoph{display:flex;align-items:center;gap:12px}.stoph{justify-content:space-between;margin-bottom:8px;flex-wrap:wrap}.stopname{background:transparent;font-weight:650;text-align:left;border:none;padding:0;max-width:85%}.stopname b{font:600 16px ui-monospace,monospace;color:var(--rust)}.stopname:hover{text-decoration:underline;box-shadow:none}.stop .tag{font-size:11px}.stop pre{background:#102e32;color:#e4faea;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px 21px;font:14px/1.65 ui-monospace,monospace;overflow:auto}.stop h3{margin-top:1.2em}
+@media(max-width:650px){.stop{padding:15px}.stopname{max-width:100%}.stoph{gap:6px}.stop pre{font-size:12px;padding:12px}}
+
+#articleView{width:min(865px,95vw);padding:0 clamp(16px,4vw,48px) 25px;scroll-padding-top:72px}
+.topline{display:flex;align-items:center;gap:12px;padding:12px 0;margin-bottom:26px;position:sticky;top:0;background:#fffefa;z-index:2;border-bottom:1px solid var(--line)}
+.topline .tag{margin-bottom:0}.topline button{padding:5px 10px;flex-shrink:0}.prose{font-size:17px;line-height:1.62;overflow-wrap:anywhere}
+.prose h1{font-size:clamp(29px,4.2vw,43px);outline:none}.prose h2{margin-top:1.1em;font-size:28px}.prose h3{margin-top:1.35em}
+.prose li{margin-bottom:.55em}.prose img{width:100%;height:auto}.prose blockquote{margin:12px 0 16px;padding:12px 18px;border-left:3px solid #629989;background:#edf5ee}
+.tablewrap,.prose pre,.equation.wide{display:block;max-width:100%;overflow-x:auto;margin:15px 0;padding-bottom:6px}
+.prose table{font-size:14px;line-height:1.46;border-collapse:collapse;min-width:100%;overflow-wrap:normal}
+.prose th,.prose td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.prose th{text-align:left;color:var(--pine);background:#e5efea}.prose tr:nth-child(even){background:#f9f8f2}
+.prose pre{padding:15px;border-radius:8px;background:#102e32;color:#fbfbef;font-size:14px}
+.prose :not(pre)>code{background:#edefe7;color:#195450;padding:2px 4px;font-size:.88em;border-radius:4px}
+.prose .equation:not(.wide){max-width:100%;overflow:auto;display:inline-block;vertical-align:middle}
+.prose math{font-size:1.09em}.prose .wide math{padding:8px 0}.prose summary{line-height:1.4;padding-bottom:8px}
+@media(max-width:600px){.prose{font-size:16px}.prose h2{font-size:23px}.prose ul,.prose ol{padding-left:22px}.topline .tag{font-size:10px}}
+.pgrid{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 15px}.pgrid button{font:600 14px ui-monospace,monospace;min-width:45px;padding:10px 8px}.pgrid [aria-pressed=true]{color:white;background:#145e53;border-color:#145e53}.pgrid.bg [aria-pressed=true]{background:#aa3e24;border-color:#aa3e24}.pguess{display:block;width:130px;margin-top:3px}.prow{display:grid;grid-template-columns:20px auto 70px;gap:6px;align-items:center;font-size:13px;font-variant-numeric:tabular-nums;margin:4px 0}.prow b{text-align:right}.pbar{height:13px;background:linear-gradient(to right,#f1eee5 49.5%,#6e847d 49.5% 50.5%,#f1eee5 50.5%)}.pbar>div{height:100%}
+.scenePair,.sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.scene{text-align:center}.scene svg{display:block;width:100%;margin:auto;max-width:224px;border-radius:6px}.sides{gap:4px;margin:6px auto 0}.sides button{padding:9px 2px;font-size:14px}.sides button[aria-pressed=true]{color:white;background:var(--pine)}.sides button:disabled{opacity:.72}.sceneVerdict{font-size:14px;margin-top:8px}.sceneMargin{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:7px 0;gap:8px;font-variant-numeric:tabular-nums}
+.tileGrid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:16px}.tileGrid button{border:2px solid transparent;font-size:14px;padding:5px 1px}.tileGrid [aria-current=true]{border-color:#b33914}.tile1{background:#ffdfca}.tile3{background:var(--pine);color:white}
+@media(max-width:980px){#positionPanel .cols{grid-template-columns:1fr;gap:0}}
+@media(max-width:510px){.sides{grid-template-columns:1fr}.scenePair{gap:9px}.scene .tag{font-size:11px}}
+.wmatrix,.wline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:center;text-align:center;margin:15px 0}
+.wchoice{font-size:15px;font-weight:650;min-height:44px;padding:8px 4px;line-height:1.3}
+.wtag{display:inline-block;background:#eeeee9;font-weight:600;padding:5px 10px;border-radius:6px}
+.wtag.yes,.wchoice.yes{background:#d3ebe1;color:#154e41;border-color:#50957e}
+.wchoice.no{background:#fae3d8;color:#8f321d;border-color:#cc836c}
+.wchoice:hover,.wchoice:focus-visible{outline:2px solid #123437;outline-offset:1px}
+@media(max-width:480px){.wmatrix,.wline,.wchoice{font-size:13px}.wmatrix,.wline{gap:4px}.wtag{font-size:13px}}
+#saveNotice{position:sticky;top:0;z-index:5;background:#fff0d6;color:#63320c;border-bottom:2px solid #9b501e;padding:9px max(5vw,16px);font-size:14px}
+#saveNotice button{padding:4px 8px;font-size:14px;margin:2px 3px}
+</style>
+<header><span class="logo">ARENA</span><small>Multimodal research studio</small><nav id="nav"></nav></header>
+<div role="alert" id="saveNotice" hidden><span></span> <button onclick="backup()">Export this tab</button></div>
+<main id="app"></main><footer><div class="bar"><button onclick="backup()">Export progress</button><button id="importRecord" onclick="document.getElementById('load').click()">Import progress</button><input hidden id="load" type="file" accept=".json"><a href="READER.html">Delta reader</a> · <a href="Studio/README.md">Setup &amp; routes</a> · <a href="Studio/Research/Residency.md">Research plan</a></div>
+<span id="status">Use one study tab. Saved in this browser when available. Export before moving this file or changing browsers. Use a private device.</span> Keep sensitive records outside the reader. Source links open online.</footer>
+<dialog id="articleView" aria-label="Course reading"></dialog><dialog id="guide" aria-label="Guided reading"></dialog><script>
+const D=/*COURSE*/;
+const app=document.querySelector('#app'), key='arenaStudio01', tabs=['Week','Labs','Review','Library','Notebook','Experiment','Syllabus'];
+const fresh=()=>({week:1,grades:{},notes:{},labs:{},bets:[],pages:{},route:{},version:1});
+let state=fresh(),tab=0,mode='week',deck='all',alt=false,visible=false,course='',entry='',draft='';
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const recordOf=(o,test)=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.values(o).every(test);
+const valid=s=>s?.version===1&&validPredictions(s)&&validCalls(s)&&validMemory(s)&&
+  Number.isInteger(s.week)&&s.week>=1&&s.week<=60&&
+  recordOf(s.notes,n=>typeof n==='string')&&recordOf(s.labs,l=>typeof l==='boolean')&&
+  (!('pages' in s)||recordOf(s.pages,t=>typeof t==='string'))&&
+  (!('route' in s)||recordOf(s.route,z=>typeof z==='boolean'))&&
+  recordOf(s.grades,g=>g&&['pass','again'].includes(g.score)&&Number.isFinite(g.time));
+const notice=document.querySelector('#saveNotice'),saveInfo=document.querySelector('#status'),normalStatus=saveInfo.textContent;
+let stale=false,unreadable=false;
+function localCopy(){try{return localStorage.getItem(key)}catch{return undefined}}
+function warnSave(text){
+  if(notice.querySelector('span').textContent===text)return;
+  notice.querySelector('span').textContent=text;
+  notice.hidden=!text;
+  saveInfo.textContent=text?text+' ':normalStatus
+}
+// Keep a copy of the exact string this tab loaded or last wrote. A stale tab
+// may continue to edit its private copy and export it, but cannot overwrite another.
+let previous=localCopy();
+if(previous!=null){
+  try{const x=JSON.parse(previous);if(!valid(x))throw Error();state=x}
+  catch{
+    unreadable=true;
+    warnSave('Saved progress could not be read. Automatic saving is paused. Export your work or import a valid backup.')
+  }
+}
+function changedElsewhere(){
+  if(stale)return true;
+  const current=localCopy();
+  if(previous!==undefined&&current!==undefined&&previous!==current){
+    stale=true;
+    document.querySelector('#importRecord').disabled=true;
+    warnSave('Saved progress changed elsewhere. Saving and import are paused in this tab. Export any edits here before reloading. Keep one study tab open.')
+  }
+  return stale
+}
+addEventListener('storage',e=>{if(e.key===key||e.key===null)changedElsewhere()});
+function save(){
+  if(changedElsewhere()||unreadable)return;
+  try{
+    if(previous===undefined)throw Error();
+    const next=JSON.stringify(state);
+    if(next!==previous)localStorage.setItem(key,next);
+    previous=next;warnSave('')
+  }catch{warnSave('Browser storage unavailable or full. Export progress before closing.')}
+}
+function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));a.download='arena-progress.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+document.querySelector('#load').onchange=async e=>{
+  try{
+    const x=JSON.parse(await e.target.files[0].text());
+    if(!valid(x))throw Error();
+    if(!changedElsewhere()&&confirm('Replace local notes and grades with this export?')&&!changedElsewhere()){
+      unreadable=false;state=x;go(0)
+    }
+  }catch{alert('Invalid progress file')}
+  finally{e.target.value=''}
+};
+const pad=n=>String(n).padStart(2,'0'),wk=n=>'W'+pad(n), passed=c=>state.grades[c.id]?.score==='pass';
+const ext=(u,t)=>D.essays[(u||'').split('#')[0]]?`<a href="${esc(u)}">${esc(t)} →</a>`:u?`<a target="_blank" rel="noopener noreferrer" href="${esc(u)}">${esc(t)} ↗</a>`:esc(t);
+const count=n=>D.cards.filter(c=>c.week===n&&!passed(c)).length;
+function go(t,n=state.week){previewWeek=0;state.week=n;tab=t;visible=alt=false;draft='';mode='week';save();render();scrollTo(0,0)}
+function weekStatus(n,section='all',now=Date.now()){
+  const items=D.cards.filter(c=>c.week===n&&inDeck(c,section));
+  const misses=items.filter(c=>state.grades[c.id]?.score==='again');
+  const due=misses.filter(c=>now-state.grades[c.id].time>=86400000).length;
+  return {fresh:items.filter(c=>!state.grades[c.id]).length,due,wait:misses.length-due}
+}
+function weekButton(n){
+  let s=weekStatus(n);
+  return `Review · ${s.fresh} new${s.due?' · '+s.due+' due again':''}${s.wait?' · '+s.wait+' waiting':''}`
+}
+function inDeck(c,selection){
+  return selection==='all'||selection===(['seminar','refusal','multimodal'].includes(c.kind)?c.kind:'core')
+}
+const deckChoices=[['all','All decks'],...[
+  ['core','Original'],['seminar','Seminar'],['refusal','Refusal'],['multimodal','Multimodal']
+].map(([key,title])=>[key,title+' · '+D.cards.filter(c=>inDeck(c,key)).length])];
+function weeklyGo(n){
+  memoryMode=false;deck='all';go(2,n)
+}
+function picker(n){return `<div class="bar"><button aria-label="Previous week" onclick="go(tab,${n-1})" ${n===1?'disabled':''}>←</button><select aria-label="Week" onchange="go(tab,+this.value)">${D.weeks.map((w,i)=>`<option value="${i+1}" ${n===i+1?'selected':''}>${wk(i+1)} · ${esc(w.name)}</option>`).join('')}</select><button aria-label="Next week" onclick="go(tab,${n+1})" ${n===60?'disabled':''}>→</button><button class="primary" onclick="weeklyGo(${n})">${weekButton(n)}</button></div><div class="ticks">${D.weeks.map((w,i)=>`<button class="${n===i+1?'now':count(i+1)?'':'seen'}" title="${wk(i+1)} · ${esc(w.name)}" aria-label="Go to ${wk(i+1)}" onclick="go(tab,${i+1})"></button>`).join('')}</div>`}
+function lab(l){
+const path='Studio/'+l.path,folder='Studio/'+l.course,done=!!state.labs[l.path];
+return `<section class="box lab">
+  <div class="label">${l.week?wk(l.week):'Start'} &nbsp; / &nbsp; ${esc(l.course)} · ${esc(l.path.split('/')[1].slice(0,2))}</div>
+  <h3>${esc(l.title)}</h3><p>${esc(l.sub)}</p>
+  <div class="item">
+    <p class="muted">Jupyter folder · <code>${esc(folder)}/</code></p>
+    <div class="bar">
+      ${notebookLink(path+'.ipynb','Exercise',l.title,true)}
+      ${notebookLink(path+'-solutions.ipynb','Solution',l.title)}
+      <a href="${esc(folder)}/README.md">Guide</a>
+    </div>
+    <label class="muted"><input type="checkbox" data-lab="${esc(l.path)}" ${done?'checked':''} onchange="state.labs[this.dataset.lab]=this.checked;save();render()"> Defended from memory</label>
+  </div>
+</section>`}
+function paper(r,id,mode){return `<div class="item"><div class="tag">${id} · ${esc(mode||r.mode)}</div><div class="paper">${ext(r.url,r.title)}</div><p>${esc(r.task||'Read selectively. Close the text and reconstruct the argument before the recall card.')}</p>${guided(id)} ${extras(id)}</div>`}
+function note(n){return `<label class="tag" for="n${n}">${wk(n)} · Lab notebook</label><textarea rows="5" id="n${n}" oninput="state.notes[${n}]=this.value;save()" placeholder="I expect … because …&#10;My strongest rival is …&#10;I would change my mind if …&#10;After the test …">${esc(state.notes[n])}</textarea>`}
+/*WEEKS*/
+function week(n){
+let w=D.weeks[n-1],s=w.statistics,b=Math.floor((n-1)/5),o=D.weeks[n-3]?.statistics,L=D.labs.filter(l=>l.week===n),R=D.seminar.filter(l=>l.week===n);
+return (previewWeek?weekPreview(n):picker(n))+`<div class="label">Block ${pad(b+1)} &nbsp; / &nbsp; ${esc(D.units[b])} &nbsp; / &nbsp; Lesson ${esc(w.host)}</div><h1>${esc(w.name)}</h1>${n===1?`<div class="bar"><button class="read" onclick="launchLabs('','Zero')">15-minute PyTorch check</button><button onclick="go(6)">Plan a research route</button><button onclick="showGuide('L1')">First guided reading</button><a href="Studio/Research/Deadline.md">My deadline is this week →</a></div>`:''}<div class="cols"><div>
+<article class="green"><div class="tag">Investigation &nbsp; · &nbsp; ${wk(n)}</div><p class="lead">${esc(w.investigation)}</p><p>${esc(w.output)}</p><details><summary>Check the hand-in</summary>${esc(w.check)}</details>${weeklyMaterials(n,w,b)}</article>
+<article>${note(n)}</article>
+<article><div class="label">Statistics · five minutes</div><h2>${esc(s.family)}</h2><p>${statText(s.case)}</p><details><summary>Reveal the reasoning</summary><p>${statText(s.check)}</p><p>${statText(s.connection)}</p></details>${o?.variation?`<details><summary>Try ${wk(n-2)} again</summary>${statText(o.variation)}<details><summary>Worked answer</summary>${statText(o.variation_check)}</details></details>`:''}</article></div>
+<div>${L.length?'<div class="label">Optional Studio labs · separate from the hand-in</div>':''}${L.map(l=>`<div class="spacer">${lab(l)}</div>`).join('')}
+<article><div class="label">Reading list · ${wk(n)}</div><h2>Start with ${w.focus}</h2><p class="muted">Budget one hand-in. Use the other readings when they would change a prediction or control. <a href="Studio/Research/Deadline.md">Choose a stopping point</a>.</p>${[w.focus,...w.assignments.filter(x=>x!==w.focus)].map(k=>paper(D.readings[k],k,n>58?'Revisit':null)).join('')}${R.map(r=>paper(r,r.code,r.topic||(r.code.startsWith('R')?'Refusal seminar':'Optional seminar'))).join('')}</article></div></div>`}
+/*LABMENU*/
+function queue(n){
+return D.cards.filter(c=>{
+if(!inDeck(c,deck))return false;
+let g=state.grades[c.id];
+if(mode==='passed')return c.week===n&&passed(c);
+if(mode==='again')return g?.score==='again';
+if(mode==='due')return c.week<=n&&!passed(c)&&(!g||Date.now()-g.time>=86400000);
+return c.week===n&&(!g||(g.score==='again'&&Date.now()-g.time>=86400000));
+}).sort((a,b)=>(state.grades[a.id]?.time||0)-(state.grades[b.id]?.time||0))}
+let reopenId='';
+function selectQuestion(q){
+  return (mode==='passed'?q.find(c=>c.id===reopenId):null)||q[0]
+}
+function grade(score){let c=selectQuestion(queue(state.week));if(!c)return;state.grades[c.id]={score,time:Date.now(),attempts:(Number(state.grades[c.id]?.attempts)||0)+1};visible=alt=false;draft='';save();render()}
+function opts(k,pairs){return pairs.map(([v,t])=>`<option value="${v}" ${v===k?'selected':''}>${t}</option>`).join('')}
+function weekReview(n){
+let q=queue(n),c=selectQuestion(q),x=D.examples[c?.code];if(x?.stage!==c?.stage)x=null;
+let miss=D.cards.filter(c=>inDeck(c,deck)&&state.grades[c.id]?.score==='again').length;
+let progress=weekStatus(n,deck);
+let status=`<p class="muted">${wk(n)} in this deck · ${progress.fresh} new · ${progress.due} due again · ${progress.wait} waiting for 24 hours. <b>Due through this week</b> includes prior weeks you skipped. Use this week's queue for a focused visit.</p>`;
+let filters=`<div class="bar"><select aria-label="Queue" onchange="mode=this.value;draft='';visible=alt=false;render()">${opts(mode,[['week','This week · new and due again'],['due','Due through this week'],['again','Retry all misses · '+miss],['passed','Reopen passed this week']])}</select><select aria-label="Deck" onchange="deck=this.value;draft='';visible=alt=false;render()">${opts(deck,deckChoices)}</select><span class="counter">${q.length} in queue</span></div>`;
+if(mode==='passed'&&q.length>1)filters+=`<label class="bar">Passed question
+<select aria-label="Passed question" onchange="reopenId=this.value;draft='';visible=alt=false;render()">
+${q.map(x=>`<option value="${esc(x.id)}" ${x.id===c.id?'selected':''}>${esc(x.code+' · '+x.stage+' · '+x.title)}</option>`).join('')}</select></label>`;
+return picker(n)+`<div class="center">${filters}${status}${!c?`<article><h2>Queue clear</h2>${progress.wait?'Waiting cards return here 24 hours after your last attempt. ':''}For earlier cards, choose “Due through this week”. For immediate practice, choose “Retry all misses”.</article>`:
+`<article><div class="label">${wk(c.week)} / ${c.kind} / ${c.code} / ${c.stage==='change'?'contrast':c.stage}</div><h2>${esc(c.title)}</h2>${x?`<button onclick="alt=!alt;draft='';visible=false;render()">${alt?'Use original':'Try alternate case'} · same credit</button>`:''}<p class="lead" style="margin-top:20px">${esc(alt?x.prompt:c.question)}</p>
+<textarea rows="3" oninput="draft=this.value" placeholder="Answer from memory. This scratch space clears after grading.">${esc(draft)}</textarea>
+${visible?`<div class="check"><div class="tag">${alt||['seminar','refusal','multimodal'].includes(c.kind)?'Answer key':'Reference principle'}</div>${esc(alt?x.check:c.principle)}</div><p class="muted">${afterCard(c)} Pass only if you can explain the principle, name a concrete control and give a result that would change your claim.</p><div class="bar">${mode==='again'?'':'<button onclick="grade(\'again\')">Again tomorrow</button>'}${mode==='passed'?'':'<button class="primary" onclick="grade(\'pass\')">Pass</button>'}${mode==='again'?'<button onclick="grade(\'again\')">Keep for later</button>':''}</div>`:'<button class="primary" onclick="visible=true;render()">Reveal reasoning</button>'}</article>`}
+<p class="muted">Recall later in the introduction week. Contrast and transfer on their assigned weeks. Use the week selector as your study clock. The original deck gives principles for open questions. The optional decks add worked answers. History and seminar cards are optional.</p></div>`}
+/*LIBRARY*/
+function notes(n){let active=D.weeks.map((_,i)=>i+1).filter(i=>state.notes[i]||i===n);
+return `<div class="label">Local record / ${D.cards.filter(passed).length} card${D.cards.filter(passed).length===1?"":"s"} passed</div><h1>Research notebook</h1><p>Keep forecasts and corrections here. Export progress to carry them between devices. Try the <a href="Studio/Research/Methods.md">math exam</a>, the <a href="Studio/Research/Service.md">joint fairness and robustness exam</a> or the <a href="Studio/Research/Defense.md">branching oral defense</a>.</p>${forecasts()}<div class="grid">${active.map(i=>`<div class="box">${note(i)}<button onclick="visitWeek(${i})">Preview ${wk(i)}</button></div>`).join('')}</div>${readingNotes()}`}
+function render(){document.querySelector('#nav').innerHTML=tabs.map((x,i)=>`<button class="${tab===i?'on':''}" onclick="go(${i})">${x}</button>`).join('');app.innerHTML=[week,labs,review,library,notes,experiment,syllabus][tab](previewWeek||state.week);if(tab===3)results();if(tab===6)drawStops()}
+/*ATLAS*/
+/*FORECASTS*/
+/*GUIDES*/
+/*ESSAYS*/
+/*BENCH*/
+/*TRIALS*/
+/*MEMORY*/
+save();render()
+</script></html>

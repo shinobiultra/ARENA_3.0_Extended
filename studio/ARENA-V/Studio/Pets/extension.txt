@@ -1,0 +1,17 @@
+extension 3077 images
+Blank band, raw counts before standardization
+prefix 6145 of 6154
+parsed 5558 of 6154
+disagree 3628 of 6154
+Ties by condition and site [[0 0]
+ [0 0]
+ [0 0]]
+Decision quantities {'estimate': np.float64(0.5370099785344402), 'coverage': np.float64(0.88328023839797), 'lower': 0.5270299609541883, 'pass_both': None, 'unstandardized': np.float64(0.5895352616184596), 'max_if_all_unknown_disagree': np.float64(0.6537297401364704), 'drop_min': 0.5270748520893206, 'drop_max': 0.5469612157256842}
+Within breed range 0.16666666666666666 0.8452380952380952
+blank immediate mass=0.237626 margin=0.0722258 accuracy=0.582973 both_orders=0.243082 A=0.608708 B=0.391292 tie=0 prefix=0.997759 parsed=0.88328 natural_correct=0.459457 strict_disagreement=0.53701
+blank after_prefix mass=0.832372 margin=0.502031 accuracy=0.545707 both_orders=0.0919094 A=0.0466988 B=0.953301 tie=0 prefix=0.997759 parsed=0.88328 natural_correct=0.459457 strict_disagreement=0.53701
+word immediate mass=0.233085 margin=-0.0238338 accuracy=0.468101 both_orders=0.0168267 A=0.350743 B=0.649257 tie=0 prefix=0.989923 parsed=0.942033 natural_correct=0.474033 strict_disagreement=0.324215
+word after_prefix mass=0.890461 margin=0.0880659 accuracy=0.499881 both_orders=0 A=0.000360011 B=0.99964 tie=0 prefix=0.989923 parsed=0.942033 natural_correct=0.474033 strict_disagreement=0.324215
+ink immediate mass=0.224668 margin=0.0544447 accuracy=0.562553 both_orders=0.255956 A=0.541755 B=0.458245 tie=0 prefix=0.998999 parsed=0.83936 natural_correct=0.399934 strict_disagreement=0.471977
+ink after_prefix mass=0.796549 margin=0.416306 accuracy=0.522812 both_orders=0.0466162 A=0.0243002 B=0.9757 tie=0 prefix=0.998999 parsed=0.83936 natural_correct=0.399934 strict_disagreement=0.471977
+word minus ink-control margins [-0.07827851428382697, -0.32823972447365873]

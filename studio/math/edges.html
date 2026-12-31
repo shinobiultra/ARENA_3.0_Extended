@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which cells did you actually patch? · ARENA Studio</title>
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f7f6f1,#141c22);--ink:light-dark(#172738,#f7f5e9);--dim:light-dark(#506071,#c0cad4);
+ --line:light-dark(#c8cfcf,#47545e);--inklink:light-dark(#075d56,#89eee1);--hot:light-dark(#a7431d,#ffb07a);
+ --stage:#102434;--pale:#eaf4f5;--quiet:#b2c8d3;--grid:#496275;--tile:#183143;--active:#254f59;
+ --mark:#73efd3;--pixel:#ffac6f;--btn:#213e50;--mono:ui-monospace,"Liberation Mono",monospace;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:1rem/1.53 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{max-width:1020px;margin:auto;padding-inline:clamp(12px,4vw,36px)}
+header,footer,.line,.key,.toolrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between;font-size:.925rem}
+header{padding-block:14px;border-bottom:1px solid var(--line)}
+footer{padding-block:20px 34px;border-top:1px solid var(--line)}
+a{color:var(--inklink);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+header a{font-weight:650;text-decoration:none}
+button,summary,input{cursor:pointer}
+button{color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;min-height:42px;padding:7px 12px;font:inherit;font-weight:600;line-height:1.28}
+button:hover{border-color:currentColor}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+h1,h2,.big{font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1.08;letter-spacing:-.03em}
+h1{font-size:clamp(2.15rem,5.2vw,3.8rem);margin:.18em 0}
+h2{font-size:clamp(1.7rem,3.6vw,2.4rem);margin:7px 0 12px}
+p{margin:.65em 0 1em}
+.lead{font-size:clamp(1rem,1.9vw,1.12rem);max-width:76ch;color:var(--dim)}
+.eyebrow,.small{font:600 .76rem/1.5 var(--mono);letter-spacing:.085em;text-transform:uppercase}
+.eyebrow{color:var(--hot);margin:28px 0 0}
+.stage{display:grid;grid-template-columns:1.08fr 1fr;gap:clamp(18px,3vw,34px);background:var(--stage);color:var(--pale);padding:clamp(14px,3vw,28px);border-radius:16px;align-items:center}
+.stage>*{min-width:0}
+.stage button{border-color:var(--grid);background:var(--btn);font-size:.9rem;min-height:43px;padding:7px 10px}
+.stage button:hover{border-color:var(--pale)}
+.stage button[aria-pressed=true]{color:var(--stage);background:var(--mark);border-color:var(--mark)}
+.stage :focus-visible{outline-color:var(--pixel)}
+.stage .small,.stage .key,.stage .hint{color:var(--quiet)}
+.toolrow{grid-column:1/-1;gap:9px}
+.toolrow label{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:.93rem;min-height:40px}
+input[type=checkbox]{accent-color:var(--mark);height:18px;width:18px}
+.key{justify-content:center;gap:16px;font-size:.9rem}
+.key span{display:inline-flex;align-items:center;gap:7px}
+.key span::before{content:"";width:12px;height:12px;background:var(--pixel);border-radius:2px}
+.key span+span::before{content:"✓";display:grid;place-content:center;color:var(--mark);background:transparent;border:1.7px solid currentColor;font-size:.67rem;font-weight:bold}
+#board{display:block;width:100%;margin:auto auto 12px;max-width:425px;touch-action:manipulation}
+#board text,.band text{font:600 12px var(--mono);fill:var(--quiet)}
+@media (max-width:380px){#board text{font-size:14px}}
+.cell{cursor:pointer;outline:none}
+.cell .base{fill:var(--tile);stroke:var(--grid)}
+.cell[aria-pressed=true] .base{fill:var(--active)}
+.cell .highlight{fill:transparent;stroke:none}
+.cell[aria-pressed=true] .highlight{stroke:var(--mark);stroke-width:2.4}
+.cell:hover .highlight,.cell:focus-visible .highlight{stroke:var(--pale);stroke-width:3}
+.cell:focus-visible .base{stroke:var(--pixel);stroke-width:3}
+.score{display:flex;justify-content:space-between;align-items:end;gap:10px}
+.big{font-size:clamp(2.5rem,5.3vw,3.7rem);color:var(--mark);display:block;text-wrap:nowrap}
+#chosen{color:var(--pale)}
+.measure{display:block;font:normal .82rem/1.35 var(--mono);margin-top:7px;color:var(--quiet)}
+.track{background:var(--grid);height:5px;border-radius:4px;overflow:hidden;margin:16px 0}
+#bar{height:100%;background:var(--mark)}
+#feedback{font-size:1rem;min-height:4.7em;margin:0 0 10px}
+.options{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0 15px}
+.hint{font-size:.91rem;margin:0;line-height:1.42}
+#cellinfo{font:.86rem/1.45 var(--mono);color:var(--pixel);margin:10px 0 0;text-align:center;min-height:1.45em}
+section.text{max-width:780px;margin:28px auto 36px}
+details{border-block-start:1px solid var(--line);padding:0 4px}
+details:last-child{border-bottom:1px solid var(--line)}
+summary{color:var(--inklink);padding:13px 0;font-weight:650}
+details[open] summary{padding-bottom:3px}
+li{margin:6px 0}
+code{font: .92em var(--mono);overflow-wrap:anywhere}
+.band{padding:18px clamp(12px,3vw,28px);background:var(--stage);border-radius:12px;color:var(--pale)}
+.band svg{display:block;width:100%;margin:0}
+.band line{stroke:var(--grid)}
+.band label{display:flex;gap:12px;align-items:center}
+.band input{flex:1;min-width:60px;height:38px;accent-color:var(--mark)}
+.band output{font:600 1rem var(--mono);color:var(--mark)}
+#where{margin:8px 0 2px;min-height:3em}
+li::marker{color:var(--hot)}
+@media(max-width:720px){
+ .stage{grid-template-columns:minmax(0,1fr);gap:14px}
+ .stage .toolrow{gap:7px;justify-content:center}
+ .stage .toolrow label{font-size:.89rem}
+ #feedback{min-height:0}
+ .eyebrow{margin-top:19px}
+ #board{max-width:355px}
+ .key{font-size:.82rem}
+ #cellinfo{font-size:.79rem}
+ .stage button{padding-inline:7px}
+ .stage .toolrow .small{display:none}
+}
+@media(max-width:370px){
+ .stage .toolrow label{margin:auto}
+ .stage button{font-size:.84rem}
+}
+</style>
+</head>
+<body>
+<header><a href="../../research_track/blocks/B01/README.md#w01--read-the-clock-then-try-the-sky">← ARENA Studio · W01</a><button type="button" id="theme">Theme</button></header>
+<main>
+<p class="eyebrow">Optional lab · Visual tokens · 8 minutes</p>
+<h1>Which cells did you actually patch?</h1>
+<p class="lead">You recolour a shape. Each 4 × 4 cell feeds one image token. Tap cells to mark them. Can you cover every orange pixel with the fewest cells possible?</p>
+<noscript>This grid needs JavaScript. You can also <a href="edges.py" target="_blank" rel="noopener">open edges.py</a> and run it offline.</noscript>
+<section class="stage" aria-label="Interactive pixel coverage exercise">
+<div class="toolrow">
+<span class="small">Shape</span>
+<button type="button" data-shape="circle" aria-pressed="true">Circle</button>
+<button type="button" data-shape="square" aria-pressed="false">Square</button>
+<label><input id="shift" type="checkbox"> Shift right 1 px</label>
+</div>
+<div>
+<svg id="board" viewBox="0 0 342 342" role="group" aria-label="Mark cells on the 8 by 8 grid" aria-describedby="keys"></svg>
+<div class="key"><span>Changed pixel</span><span>Selected cell</span></div>
+<p id="cellinfo"></p>
+</div>
+<div>
+<div aria-live="polite" aria-atomic="true">
+<div class="score">
+<div><span id="pct" class="big"></span><span id="fraction" class="measure"></span></div>
+<div><span id="chosen" class="big"></span><span class="measure">cells selected</span></div>
+</div>
+<div class="track"><div id="bar"></div></div>
+<p id="feedback"></p>
+</div>
+<div class="small">Compare selections</div>
+<div class="options">
+<button type="button" data-rule="sample">Sample 12</button>
+<button type="button" data-rule="eligible">All ≥ half</button>
+<button type="button" data-rule="touch">Any overlap</button>
+<button type="button" data-rule="far">Far only</button>
+<button type="button" data-rule="plus">≥ half + far</button>
+<button type="button" data-rule="empty">Clear</button>
+</div>
+<p class="hint" id="keys">Tap a cell to toggle it, or use the arrow keys and Space. The numbers count input pixels. No model runs here.</p>
+</div>
+</section>
+<section class="text">
+<p class="eyebrow">01 / Read the mask</p>
+<h2>What did the sample miss?</h2>
+<p>Choose <strong>Sample 12</strong> and switch shapes. A cell qualifies if at least half its pixels change. Why are some orange pixels still uncovered? Did some cells fall below half, did the sample skip qualifying cells, or both? Try the shifted square too.</p>
+<details><summary>Work through cell C3</summary>
+<p id="example"></p>
+<p>Switch on the one-pixel shift and inspect C4. Exactly half its pixels change for both shapes. The rule includes a cell on the threshold.</p>
+</details>
+<details><summary>How the sample and the two controls work</summary>
+<p>The sample takes twelve qualifying cells. We fix the order so you can repeat each comparison. Number the cells across each row from zero, sort by <code>(17 × index + 11) mod 64</code>, then take the first twelve that qualify.</p>
+<p><strong>Any overlap</strong> includes every cell containing a changed pixel. Both controls match its cell count. A far cell has a gap of at least one full cell from every touched cell, including diagonals.</p>
+<ul>
+<li><strong>Far only</strong> picks that many far cells. This negative control should cover zero changed pixels. A positive count would expose an error in the position sets.</li>
+<li><strong>≥ half + far</strong> keeps every qualifying cell and fills the remaining slots with far cells. Compare it with <strong>Any overlap</strong> to hold the count fixed while swapping just the extra cells. If every touched cell qualifies, there are no extra slots.</li>
+</ul>
+<p>Coverage divides the number of changed pixels in the selection by the number of changed pixels in the image. An empty selection gives zero here. If no pixels had changed, that fraction would be undefined.</p>
+</details>
+</section>
+<section class="text">
+<p class="eyebrow">02 / Check the boundaries</p>
+<h2>Can neighbouring pixels go to different tokens?</h2>
+<p>A 14-pixel strip gives three tokens. You draw three nearly equal columns. The actual filter takes four pixels at a time, steps four pixels and drops any incomplete window. Predict where pixel 8 goes.</p>
+<div class="band">
+<svg id="strip" role="img" aria-label="A rounded grid compared with actual four-pixel windows"></svg>
+<label for="point">Pixel <output id="pixel" for="point">7</output><input id="point" type="range" min="0" max="13" value="7" step="1"></label>
+<p id="where" aria-live="polite"></p>
+</div>
+<p>Try pixels 7, 8 and 13. A token’s <strong>receptive field</strong> is the input region it can read. Check the actual window boundaries before calling a token untouched. After tokens interact, even a distant token can carry information about the edit.</p>
+</section>
+<section class="text">
+<p class="eyebrow">03 / Transfer to ARENA 12.4</p>
+<h2>Would the extra tokens change the answer?</h2>
+<p>Suppose you copy clean activations into a model reading a recoloured image. Adding lightly covered cells improves the answer. A classmate thinks any equally large selection would have helped. Which two runs separate those explanations?</p>
+<details><summary>Reveal the comparison</summary>
+<p>Start both runs with all cells at least half covered. In one run add every remaining touched cell. In the other add the same number of far cells. Use only examples with extra cells for this contrast. Keep the image pair, question, layer and patch direction fixed. Repeat the far draw to check sensitivity.</p>
+<p>For each pair, subtract the alternative colour’s logit from the original colour’s logit. Compare the change in this margin across the two runs. A larger gain for edge cells supports a location effect on those examples. Equal gains leave the cell-count explanation open.</p>
+<p>As a check, copying a run into itself should leave the margin unchanged. A distant patch can still alter a model’s answer even when its input coverage is zero. Measuring that effect takes a model run.</p>
+</details>
+<details><summary>Try it in plain Python</summary>
+<p><a href="edges.py" target="_blank" rel="noopener">Open edges.py</a>. It uses only the standard library. Run <code>python edges.py square --shift 1 --grid</code> to inspect all 64 counts, or <code>python edges.py --check</code> to verify the examples.</p>
+<p>For a challenge, change the ranking rule in <code>choose</code>. Which coverage values move, and which stay fixed?</p>
+</details>
+<p class="lead">Further reading · <a href="https://introml.mit.edu/notes/convolutional_neural_networks.html">MIT 6.390, chapter 7</a> explains stride and receptive fields in sections 7.1–7.2.</p>
+</section>
+</main>
+<footer><a href="../../research_track/blocks/B01/README.md#w01--read-the-clock-then-try-the-sky">← Week 1</a><a href="../ARENA-V/Studio/Processor/01-Trace.ipynb">Open the processor lab →</a></footer>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
+const theme=()=>document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+function themeName(){$("#theme").textContent=theme()==="dark"?"Light mode":"Dark mode"}
+themeName();
+$("#theme").onclick=()=>{document.documentElement.dataset.theme=theme()==="dark"?"light":"dark";themeName()};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",themeName);
+// This invented exercise uses 32 pixels per side, 4 pixels per cell and a fixed 12-cell sample.
+let shape="circle",mode="sample",picked=new Set(),cells=[],sets={},focus=18;
+const tag=i=>"ABCDEFGH"[i%8]+(Math.floor(i/8)+1);
+const choose=(arr,n)=>[...arr].sort((a,b)=>(17*a+11)%64-(17*b+11)%64).slice(0,n);
+const board=$("#board");
+function create(){
+ let html="";
+ for(let i=0;i<8;i++){
+   html+='<text x="'+(40+40*i)+'" y="13" text-anchor="middle">'+"ABCDEFGH"[i]+'</text><text x="8" y="'+(44+40*i)+'" text-anchor="middle">'+(i+1)+'</text>';
+ }
+ for(let i=0;i<64;i++){
+   const x=20+(i%8)*40,y=20+Math.floor(i/8)*40;
+   html+='<g class="cell" role="button" tabindex="-1" transform="translate('+x+' '+y+')"><rect class="base" width="40" height="40"/><g class="ink"></g><rect class="highlight" x="1.8" y="1.8" width="36.4" height="36.4" rx="3"/><g class="tick"><circle cx="36" cy="4" r="4.3" fill="var(--stage)"/><path d="M33.5 4l1.8 1.8 3.2-3.5" stroke="var(--mark)" fill="none" stroke-width="1.5"/></g></g>';
+ }
+ board.innerHTML=html;
+ $$(".cell").forEach((el,i)=>{
+   el.addEventListener("click",()=>{inspect(i);el.focus();toggle(i)});
+   el.addEventListener("pointerenter",()=>info(i));
+   el.addEventListener("focus",()=>inspect(i));
+   el.addEventListener("keydown",ev=>{
+     if(ev.key===" "||ev.key==="Enter"){ev.preventDefault();toggle(i);return}
+     const next={ArrowLeft:Math.max(i-i%8,i-1),ArrowRight:Math.min(i-i%8+7,i+1),ArrowUp:Math.max(i%8,i-8),ArrowDown:Math.min(56+i%8,i+8),Home:0,End:63}[ev.key];
+     if(next!==undefined){
+       ev.preventDefault();
+       const target=$$(".cell")[next];
+       target.focus();
+       target.scrollIntoView({block:"nearest",inline:"nearest"});
+     }
+   });
+ });
+ board.addEventListener("pointerleave",()=>info(board.contains(document.activeElement)?focus:null));
+}
+function inspect(i){const grid=$$(".cell");grid[focus].setAttribute("tabindex","-1");focus=i;grid[i].setAttribute("tabindex","0");info(i)}
+function info(i){$("#cellinfo").textContent=i===null?"Inspect a cell for its pixel count.":tag(i)+" · "+cells[i].length+"/16 changed · "+(cells[i].length>=8?"qualifies":"below half")}
+function toggle(i){mode="manual";if(picked.has(i))picked.delete(i);else picked.add(i);paint()}
+function rebuild(){
+ const shift=Number($("#shift").checked);
+ // Compute each cell separately using pixel centres rather than geometric area.
+ cells=Array.from({length:64},(_,i)=>{
+   const px=[];
+   for(let j=0;j<16;j++){
+     const x=(i%8)*4+j%4+.5-16-shift, y=Math.floor(i/8)*4+Math.floor(j/4)+.5-16;
+     if(shape==="circle"?Math.hypot(x,y)<=7.5:Math.abs(x)<=7&&Math.abs(y)<=7)px.push(j);
+   }
+   return px;
+ });
+ const ids=cells.map((_,i)=>i),eligible=ids.filter(i=>cells[i].length>=8),touch=ids.filter(i=>cells[i].length);
+ const far=ids.filter(i=>touch.every(j=>Math.abs(i%8-j%8)>1||Math.abs((i>>3)-(j>>3))>1));
+ sets={sample:choose(eligible,12),eligible,touch,far:choose(far,touch.length),plus:[...eligible,...choose(far,touch.length-eligible.length)],empty:[]};
+ if(mode==="manual")mode="sample";
+ picked=new Set(sets[mode]);
+ $$(".cell").forEach((el,i)=>{
+   el.querySelector(".ink").innerHTML=cells[i].map(j=>'<rect x="'+(1+j%4*10)+'" y="'+(1+Math.floor(j/4)*10)+'" width="8" height="8" rx=".8" fill="var(--pixel)"/>').join("");
+   el.setAttribute("aria-label",tag(i)+", "+cells[i].length+" of 16 pixels changed");
+ });
+ $$("[data-shape]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.shape===shape));
+ const missed=eligible.filter(i=>!sets.sample.includes(i));
+ $("#example").textContent="For this "+shape+", C3 contains "+cells[18].length+" changed pixels out of 16. It "+(eligible.includes(18)?"qualifies":"falls below half")+". The sample skips "+missed.length+" qualifying cells"+(missed.length?" ("+missed.map(tag).join(", ")+")":"")+". Another "+(touch.length-eligible.length)+" touched cells fall below half.";
+ $$(".cell")[focus].setAttribute("tabindex","0");
+ info(null);
+ paint();
+}
+function paint(){
+ const all=cells.flat().length, covered=[...picked].reduce((n,i)=>n+cells[i].length,0),missing=sets.touch.filter(i=>!picked.has(i)),extra=[...picked].filter(i=>!cells[i].length);
+ $$(".cell").forEach((el,i)=>{el.setAttribute("aria-pressed",picked.has(i));el.querySelector(".tick").style.display=picked.has(i)?"":"none"});
+ $$("[data-rule]").forEach(b=>b.setAttribute("aria-pressed",mode===b.dataset.rule));
+ $("#pct").textContent=(100*covered/all).toFixed(1)+"%";
+ $("#fraction").textContent=covered+" / "+all+" pixels";
+ $("#chosen").textContent=picked.size;
+ $("#bar").style.width=(100*covered/all)+"%";
+ const n=sets.touch.length-sets.eligible.length;
+ const feedback={
+ sample:"Find the unmarked cells that contain orange pixels. Can you tell why the sample missed them?",
+ eligible:"All qualifying cells are selected. "+(n?"Another "+n+" cells touch the shape but fall below half.":"Every cell that touches this shape qualifies."),
+ touch:"Every changed pixel is covered. Removing any one of these cells would leave a gap.",
+ far:"Both this control and Any overlap select "+sets.touch.length+" cells. The distant cells should miss every orange pixel.",
+ plus:n?"We added "+n+" far cells to the qualifying ones. Compare the same cell count in Any overlap.":"Every touched cell qualifies, so this control adds no cells. Try the circle.",
+ empty:"Mark the cells that touch the shape. A single orange pixel counts.",
+ manual:missing.length?missing.length+" cells with orange pixels still need a mark. "+extra.length+" selected cells have no orange pixels.":extra.length?"Full coverage. Remove "+extra.length+" empty cells to reach the minimum.":"Exactly right. Every chosen cell contains a changed pixel, and none are missing."
+ };
+ $("#feedback").textContent=feedback[mode];
+}
+$$("[data-rule]").forEach(b=>b.onclick=()=>{mode=b.dataset.rule;picked=new Set(sets[mode]);paint()});
+$$("[data-shape]").forEach(b=>b.onclick=()=>{if(shape!==b.dataset.shape){shape=b.dataset.shape;rebuild()}});
+$("#shift").onchange=rebuild;
+function strip(){
+ const p=+$("#point").value,svg=$("#strip"),width=Math.max(200,svg.getBoundingClientRect().width),dx=width/14;
+ svg.setAttribute("viewBox","0 0 "+width+" 172");
+ let html="",lookup=[];
+ const cell=(x,y,w,h,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="3" fill="'+fill+'"/>';
+ const text=(x,y,str,anchor="middle",color="var(--pale)")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" style="fill:'+color+'">'+str+'</text>';
+ for(let i=0;i<14;i++){
+   html+=cell(i*dx+1,2,dx-2,24,i===p?"var(--pixel)":"var(--btn)");
+   html+=text((i+.5)*dx,18,i,"middle",i===p?"var(--stage)":"var(--pale)");
+ }
+ [[0,5,9,14],[0,4,8,12,14]].forEach((edges,r)=>{
+   const y=54+r*65;
+   html+=text(1,y-9,r?"Actual windows":"Rounded grid","start","var(--quiet)");
+   for(let i=1;i<edges.length;i++){
+     const a=edges[i-1],b=edges[i],active=p>=a&&p<b,letter="ABC"[i-1]||"–";
+     if(active)lookup.push(letter);
+     html+=cell(a*dx+1,y,(b-a)*dx-2,31,active?"var(--mark)":i===4?"var(--grid)":"var(--btn)");
+     html+=text((a+b)*dx/2,y+20,letter,"middle",active?"var(--stage)":"var(--pale)");
+   }
+ });
+ svg.innerHTML=html;
+ $("#pixel").textContent=p;
+ $("#where").textContent="Pixel "+p+" falls in drawn cell "+lookup[0]+". "+(lookup[1]==="–"?"It lies beyond the last complete window, so no token reads it.":"The filter reads it in window "+lookup[1]+". "+(lookup[0]===lookup[1]?"Both assignments agree.":"The drawn grid assigns it to the wrong token."));
+}
+$("#point").oninput=strip;
+create();rebuild();strip();
+new ResizeObserver(strip).observe($("#strip"));
+document.body.dataset.ready="true";
+</script>
+</body>
+</html>
