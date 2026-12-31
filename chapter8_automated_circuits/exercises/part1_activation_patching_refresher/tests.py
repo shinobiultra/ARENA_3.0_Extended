@@ -173,7 +173,9 @@ def test_layer_position_sweep(layer_position_sweep: Callable, PatchingTask: type
         # Shuffled source, still normalised with the unshuffled metrics
         perm = t.tensor([1, 2, 0])
         result = layer_position_sweep(model, task, "attn_out", "denoise", source_perm=perm)
-        permuted_cache = ActivationCache({k: v[perm.to(v.device)] for k, v in clean_cache.items()}, model)
+        # TL4 also caches shared position indices with a leading size of one.
+        # Slice the prompt batch while keeping these broadcast entries intact.
+        permuted_cache = clean_cache.apply_slice_to_batch_dim(perm)
         oracle = tl_patching.get_act_patch_attn_out(
             model, task.corrupted_tokens, permuted_cache, lambda lg: (task.metric(lg).mean() - m_corr) / (m_clean - m_corr)
         )
