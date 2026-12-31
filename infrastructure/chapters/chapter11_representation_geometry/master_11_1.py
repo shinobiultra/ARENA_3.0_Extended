@@ -3329,7 +3329,10 @@ Use the probe fitted on training prompts. The receiver's original fitted coordin
 | Two months | 8 | 15 | 27 | 217 |
 | Six months | 0 | 0 | 309 | 221 |
 
-Each entry counts the requested month winning among twelve names on the same 432 prompts. With the target set, resetting the complement gained 190 successes at two months and lost 88 at six. Subtract the reset effect with the original coordinates and you get `(217 − 27) − (15 − 8) = 183` and `(221 − 309) − (0 − 0) = −88`. Divide each by 432 to get the interaction in success rates, about +42.4 and −20.4 percentage points.
+Each entry counts the requested month winning among twelve names on the same 432 prompts.
+With the target set, resetting the complement gained 190 successes at two months and lost 88 at six.
+Subtract the reset effect with the original coordinates and you get `(217 − 27) − (15 − 8) = 183` and `(221 − 309) − (0 − 0) = −88`.
+Divide each by 432 to get the interaction in success rates, about +42.4 and −20.4 percentage points.
 
 The last column uses the centered target. Q5 used the paper's raw coordinates. This follow-up reuses the prompts that suggested the question. Test your explanation on fresh wordings before generalizing it.
 
