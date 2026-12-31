@@ -30,7 +30,10 @@ def test_solutions_pass_every_test():
     tests.test_correspondence_accuracy(S.correspondence_accuracy)
     tests.test_norm_outliers(S.norm_outliers)
     tests.test_ridge_probe(S.ridge_probe)
-    tests.test_group_probe(S.group_probe)
+    tests.test_find_pair(S.find_pair)
+    tests.test_paired_probe(S.paired_probe)
+    tests.test_paired_gap(S.paired_gap)
+    tests.test_many_token_guesses(S.many_token_guesses)
     tests.test_prompt_point(S.prompt_point)
     tests.test_mask_iou(S.mask_iou)
     tests.test_replace_region(S.replace_region)
@@ -127,15 +130,132 @@ def _ridge_penalises_intercept(x_train, y_train, x_test, lam=10.0):
     return (t.cat([x_test, t.ones(len(x_test), 1)], 1).double() @ w).float()
 
 
-def _group_probe_same_photos(x, y, image_of, train_images, n, kind="class", lam=10.0, seed=0):
-    """Wrong: tests on tokens of the photos it was fitted on."""
+def _pair_with(ratio, patches, clean, factor=2.5, ordinary=1.5, near=None, usable=None, key=None):
+    """`find_pair` with one rule replaced; with no replacement it is a second correct solution, written differently."""
+    n = len(ratio)
+    cells = [(r, c) for r in range(n) for c in range(n)]
+    giants = [cell for cell in cells if clean[cell] and ratio[cell] > factor]
+    if not giants:
+        return None
+    giant = max(giants, key=lambda cell: float(ratio[cell]))
+    near = near or (lambda a, b: a != b and max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1)
+    usable = usable or (lambda cell: bool(clean[cell]) and float(ratio[cell]) < ordinary)
+    key = key or (lambda cell: float((patches[cell] - patches[giant]).norm()))
+    options = [cell for cell in cells if near(giant, cell) and usable(cell)]
+    return (giant, min(options, key=key)) if options else None
+
+
+def _pair_as_tensors(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    """Right: the same cells, but returned as tensors instead of tuples of ints."""
+    pair = S.find_pair(ratio, patches, clean, factor, ordinary)
+    return None if pair is None else (t.tensor(pair[0]), t.tensor(pair[1]))
+
+
+def _pair_no_diagonals(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    return _pair_with(ratio, patches, clean, factor, ordinary, near=lambda a, b: abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1)
+
+
+def _pair_anywhere(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    """Wrong: the most similar patch of the whole photo, not of the neighbourhood."""
+    return _pair_with(ratio, patches, clean, factor, ordinary, near=lambda a, b: a != b)
+
+
+def _pair_twin_may_touch_object(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    return _pair_with(ratio, patches, clean, factor, ordinary, usable=lambda cell: float(ratio[cell]) < ordinary)
+
+
+def _pair_twin_may_be_giant(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    return _pair_with(ratio, patches, clean, factor, ordinary, usable=lambda cell: bool(clean[cell]))
+
+
+def _pair_giant_may_touch_object(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    return S.find_pair(ratio, patches, clean, factor, ordinary) if clean.flatten()[ratio.argmax()] else None
+
+
+def _pair_wraps_around(ratio, patches, clean, factor=2.5, ordinary=1.5):
+    """Wrong: neighbours in the flattened grid, so the last column touches the first."""
+    n = len(ratio)
+    return _pair_with(ratio, patches, clean, factor, ordinary, near=lambda a, b: a != b and abs((a[0] - b[0]) * n + a[1] - b[1]) in (1, n - 1, n, n + 1))
+
+
+def _paired_scores_fit_photos(x_a, x_b, y, is_fit, lam=10.0):
+    return tuple(S.ridge_probe(x[is_fit], y[is_fit], x[is_fit], lam).argmax(1) for x in (x_a, x_b))
+
+
+def _paired_fits_on_everything(x_a, x_b, y, is_fit, lam=10.0):
+    """Wrong: the test photos are in the training set."""
+    return tuple(S.ridge_probe(x, y, x[~is_fit], lam).argmax(1) for x in (x_a, x_b))
+
+
+def _paired_one_probe_for_both(x_a, x_b, y, is_fit, lam=10.0):
+    x, yy = t.cat([x_a[is_fit], x_b[is_fit]]), t.cat([y[is_fit], y[is_fit]])
+    return tuple(S.ridge_probe(x, yy, z[~is_fit], lam).argmax(1) for z in (x_a, x_b))
+
+
+def _paired_first_probe_only(x_a, x_b, y, is_fit, lam=10.0):
+    return tuple(S.ridge_probe(x_a[is_fit], y[is_fit], x[~is_fit], lam).argmax(1) for x in (x_a, x_b))
+
+
+def _gap_unpaired(a, b, n_draws=4000, seed=0):
+    """Wrong: resamples the two scores on their own, which forgets that they come from the same photos."""
     g = t.Generator().manual_seed(seed)
-    tr = t.where(train_images[image_of])[0]
-    tr = tr[t.randperm(len(tr), generator=g)[: 2 * n]]
-    pred = S.ridge_probe(x[tr[:n]], y[tr[:n]], x[tr[:n]], lam)
-    return (pred.argmax(1) == y[tr[:n]].argmax(1)).float().mean() if kind == "class" else 1 - ((pred - y[tr[:n]]) ** 2).sum() / (
-        (y[tr[:n]] - y[tr[:n]].mean(0)) ** 2
-    ).sum()
+    a, b = a.float(), b.float()
+    draw = lambda v: v[t.randint(len(v), (n_draws, len(v)), generator=g)].mean(1)  # noqa: E731
+    low, high = (draw(a) - draw(b)).quantile(t.tensor([0.025, 0.975])).tolist()
+    return (a.mean() - b.mean()).item(), low, high
+
+
+def _gap_reversed(a, b, n_draws=4000, seed=0):
+    return S.paired_gap(b, a, n_draws, seed)
+
+
+def _gap_without_replacement(a, b, n_draws=4000, seed=0):
+    gap = (a.float() - b.float()).mean().item()
+    return gap, gap, gap
+
+
+def _gap_standard_deviation(a, b, n_draws=4000, seed=0):
+    """Wrong: the spread of single photos, not of the mean."""
+    d = a.float() - b.float()
+    return d.mean().item(), (d.mean() - 1.96 * d.std()).item(), (d.mean() + 1.96 * d.std()).item()
+
+
+def _gap_numpy(a, b, n_draws=4000, seed=0):
+    """Right, in numpy, with another random generator."""
+    d = a.numpy().astype(float) - b.numpy().astype(float)
+    rng = np.random.default_rng(seed)
+    draws = np.array([rng.choice(d, len(d)).mean() for _ in range(n_draws)])
+    return d.mean(), np.quantile(draws, 0.025), np.quantile(draws, 0.975)
+
+
+def _many_by_loop(tokens, usable, y, x_test, k, lam=10.0, seed=0):
+    """Right: photo by photo, with another way to draw."""
+    g = t.Generator().manual_seed(seed)
+    xs, ys = [], []
+    for i in range(len(tokens)):
+        cells = t.where(usable[i])[0]
+        cells = cells[t.randperm(len(cells), generator=g)[:k]]
+        xs.append(tokens[i, cells])
+        ys.append(y[i].expand(len(cells), -1))
+    return S.ridge_probe(t.cat(xs), t.cat(ys), x_test, lam).argmax(1)
+
+
+def _many_ignores_usable(tokens, usable, y, x_test, k, lam=10.0, seed=0):
+    return S.many_token_guesses(tokens, t.ones_like(usable), y, x_test, k, lam, seed)
+
+
+def _many_takes_the_first(tokens, usable, y, x_test, k, lam=10.0, seed=0):
+    return S.many_token_guesses(tokens, usable & (usable.cumsum(1) <= k), y, x_test, k, lam, seed)
+
+
+def _many_averages(tokens, usable, y, x_test, k, lam=10.0, seed=0):
+    """Wrong: averages each photo's tokens, so the probe still sees one example per photo."""
+    w = usable.float()[..., None]
+    return S.ridge_probe((tokens * w).sum(1) / w.sum(1), y, x_test, lam).argmax(1)
+
+
+def _many_uses_all(tokens, usable, y, x_test, k, lam=10.0, seed=0):
+    return S.many_token_guesses(tokens, usable, y, x_test, usable.shape[1], lam, seed)
 
 
 def _point_centroid(mask):
@@ -192,7 +312,24 @@ WRONG = [
     (tests.test_norm_outliers, _outliers_mean),
     (tests.test_norm_outliers, _outliers_global_median),
     (tests.test_ridge_probe, _ridge_penalises_intercept),
-    (tests.test_group_probe, _group_probe_same_photos),
+    (tests.test_find_pair, _pair_no_diagonals),
+    (tests.test_find_pair, _pair_anywhere),
+    (tests.test_find_pair, _pair_twin_may_touch_object),
+    (tests.test_find_pair, _pair_twin_may_be_giant),
+    (tests.test_find_pair, _pair_giant_may_touch_object),
+    (tests.test_find_pair, _pair_wraps_around),
+    (tests.test_paired_probe, _paired_scores_fit_photos),
+    (tests.test_paired_probe, _paired_fits_on_everything),
+    (tests.test_paired_probe, _paired_one_probe_for_both),
+    (tests.test_paired_probe, _paired_first_probe_only),
+    (tests.test_paired_gap, _gap_unpaired),
+    (tests.test_paired_gap, _gap_reversed),
+    (tests.test_paired_gap, _gap_without_replacement),
+    (tests.test_paired_gap, _gap_standard_deviation),
+    (tests.test_many_token_guesses, _many_ignores_usable),
+    (tests.test_many_token_guesses, _many_takes_the_first),
+    (tests.test_many_token_guesses, _many_averages),
+    (tests.test_many_token_guesses, _many_uses_all),
     (tests.test_prompt_point, _point_centroid),
     (tests.test_mask_iou, _iou_over_pred),
     (tests.test_replace_region, _replace_in_place),
@@ -214,3 +351,17 @@ def test_wrong_true_patches_fails():
 def test_wrong_pca_order_fails():
     with pytest.raises(AssertionError):
         tests.test_fit_pca(_pca_unsorted, S.project_pca)
+
+
+@pytest.mark.parametrize(
+    "test_fn,right",
+    [
+        (tests.test_find_pair, _pair_with),
+        (tests.test_find_pair, _pair_as_tensors),
+        (tests.test_paired_gap, _gap_numpy),
+        (tests.test_many_token_guesses, _many_by_loop),
+    ],
+    ids=lambda v: v.__name__,
+)
+def test_other_right_solutions_pass(test_fn, right):
+    test_fn(right)

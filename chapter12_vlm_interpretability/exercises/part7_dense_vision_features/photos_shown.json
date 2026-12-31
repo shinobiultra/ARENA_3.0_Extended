@@ -12,6 +12,22 @@
     "edited": true,
     "changes": "squashed to a square; in the second row, everything but the object is black"
   },
+  "two_squares.png": {
+    "name": "the two squares of sky",
+    "photos": [
+      13348
+    ],
+    "edited": true,
+    "changes": "squashed to a square; two patches outlined, cut out and enlarged"
+  },
+  "odd_token.png": {
+    "name": "the token that sticks out",
+    "photos": [
+      13348
+    ],
+    "edited": true,
+    "changes": "squashed to a square, two patches outlined, next to a map computed from it"
+  },
   "pca_maps.png": {
     "name": "the PCA maps",
     "photos": [
@@ -63,22 +79,34 @@
     "changes": "squashed to a square, next to maps computed from it"
   },
   "signature.png": {
-    "name": "parts, partners and outliers",
+    "name": "giants and their twins",
     "photos": [
-      5477,
-      26926
+      285,
+      8021,
+      9483,
+      3553,
+      74200
     ],
     "edited": true,
-    "changes": "squashed to a square, next to maps computed from it"
+    "changes": "squashed to a square; two patches outlined, cut out and enlarged"
+  },
+  "swap.png": {
+    "name": "the swapped object",
+    "photos": [
+      13348,
+      201676
+    ],
+    "edited": true,
+    "changes": "squashed to a square; a box from the second photo pasted into the first"
   },
   "sam_edits.png": {
     "name": "SAM's masks",
     "photos": [
       785,
       1993,
+      3553,
       5529,
-      8021,
-      9483
+      8021
     ],
     "edited": true,
     "changes": "squashed to a square; a click and coloured masks drawn on it"

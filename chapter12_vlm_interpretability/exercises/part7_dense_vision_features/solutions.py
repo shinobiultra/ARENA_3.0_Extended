@@ -559,6 +559,7 @@ if MAIN:
         print(f"{k:>4} per photo, {n_tokens:>6,} ordinary tokens: twin right on {budget_hits[k].float().mean():.3f}; "
               "the giant is still ahead by {:.3f} ({:.3f} to {:.3f})".format(*paired_gap(hit_giant, budget_hits[k])))
     utils.plot_budget({int(fit_usable.sum(1).clamp(max=k).sum()): bar(hit) for k, hit in budget_hits.items()}, bar(hit_giant), int(is_fit.sum()), bar(hit_twin))
+    del fit_tokens  # 0.5 GB of GPU memory
 
 # %%
 
@@ -914,7 +915,7 @@ if MAIN:
     
         with t.no_grad():
             target = feature_fn(originals)
-        metamers[layer_name] = t.cat([synthesise(feature_fn, target[i : i + 20], originals[i : i + 20].shape, steps=300, lr=0.05)[0] for i in range(0, 40, 20)])
+        metamers[layer_name] = t.cat([synthesise(feature_fn, target[i : i + 10], originals[i : i + 10].shape, steps=300, lr=0.05)[0] for i in range(0, 40, 10)])
     metamers["noise"] = 0.5 * t.randn(originals.shape, generator=t.Generator().manual_seed(0)).to(device)
     
     

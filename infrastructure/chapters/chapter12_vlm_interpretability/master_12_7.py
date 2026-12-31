@@ -84,7 +84,7 @@ r'''
 
 Part 2 of [0.7] (PCA) and Part 3 (mutual nearest neighbours) are the tools this section uses most.
 
-**Setup:** about 4 minutes on a GPU, and it uses about 8 GB. The first run downloads
+**Setup:** about 4 minutes on a GPU, and it uses about 7 GB of its memory. The first run downloads
 DINOv2-small (about 0.1 GB), DINOv2-base and DINOv2-base with registers (about 0.35 GB each), SAM-B (about 0.4 GB), and
 1,000 COCO photos (about 170 MB, shared with the rest of this chapter).
 '''
@@ -476,11 +476,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ODD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Token lengths: square A 229, square B 43, median of the photo 54
+Photos: COCO 13348 (credits at the end of the lesson)</pre>
 
 </details>
 
-One token sticks out, and it isn't on the aeroplane. It sits in the sky, on square A, where there is nothing to see. Square B, right next to it, is perfectly ordinary. Write down a guess: what could the model be doing there?
+One token sticks out, and it isn't on the aeroplane. It sits in the sky, on square A, where there is nothing to see. Square B, right next to it, is perfectly
+ordinary. Write down a guess: what could the model be doing there?
 We need a few tools before we can find out. We'll come back to this token in Part 3.
 '''
 
@@ -628,10 +630,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Each row is the first three PCA components of the patch features, drawn as red, green and blue. In the DINOv2 row, an
-object's patches tend to share a few colours that the background doesn't have, and the same kind of object gets
-similar colours in different photos. The untrained ViT's colours follow the photo's own brightness and colour, because
-that's about all it has to go on. The pixel row is the plain version of that.
+Each row is the first three PCA components of the patch features, drawn as red, green and blue. In the DINOv2 row the bear, the skier and the buses stand out
+as one patch of colour, and the two buses get nearly the same olive green although one is purple and the other black. It isn't perfect: you can hardly find the bed. And look at the backgrounds. They are
+bluish at the top and pink at the bottom in several photos, so the three colours say something about *height in the photo* too, not only about things.
+
+The untrained ViT's colours follow the photo's own brightness and colour, because that's about all it has to go on. The pixel row is the plain version of that.
 </details>
 '''
 
@@ -713,19 +716,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Figure-ground balanced accuracy of the first three PCA components (chance 0.5):
-          DINOv2: 0.881
-   untrained ViT: 0.717
-          pixels: 0.720</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Figure-ground balanced accuracy of the first three PCA components:
+               own mask  another photo's mask  shuffled mask
+DINOv2            0.881                 0.721          0.540
+untrained ViT     0.717                 0.620          0.532
+pixels            0.720                 0.619          0.533</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-All three are above chance (0.5), because an object's colours generally differ from its surroundings' (pixels
-get there through colour alone). DINOv2's colours separate object from background with a balanced accuracy of 0.88,
-against 0.72 for the untrained ViT and 0.72 for raw pixels. The gap is what training added.
+Look at the last column first. The score fits its two average colours on the very photo it scores, so even a meaningless mask gets a little more than 0.5: here 0.53 to 0.54.
+
+Now the middle column, which is the surprise. A mask from *another photo* gets 0.72 with DINOv2, as much as raw pixels get with the right mask. It knows nothing about this photo. But objects tend to sit
+near the middle, and DINOv2's colours change smoothly over the photo, so any blob near the middle picks something up. A score of 0.88 sounds like a long way from 0.5. The fair distance is the one to 0.72.
+
+That distance is still there, and it's larger for DINOv2 (0.88 against 0.72) than for the untrained ViT (0.72 against 0.62) and for pixels (0.72 against 0.62). So training did add something about the object itself. It is
+just less than the first column suggests.
 </details>
 '''
 
@@ -737,7 +745,9 @@ r'''
 ## Summary of 1️⃣
 
 - A ViT's patch tokens, folded back into a 16 × 16 grid, are a dense feature map. `patch_features` drops the class token and the registers.
-- PCA turns that map into colours: the first three components of DINOv2's patches separate objects from background with balanced accuracy 0.88, against 0.72 for an untrained ViT with the same architecture and 0.72 for raw pixels.
+- PCA turns that map into colours: the first three components of DINOv2's patches separate objects from background with balanced accuracy 0.88, against 0.72 for
+  an untrained ViT with the same architecture and 0.72 for raw pixels.
+- A mask from the wrong photo already gets 0.72 with DINOv2. Part of a good score is only "objects sit near the middle", and you see that part only if you measure it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1122,7 +1132,8 @@ A patch counts as correct when its best match is within one cell of its true par
 77% after a 15° rotation. The untrained ViT gets 41%, 32% and 35%, and raw pixels 36%, 30% and 32%.
 
 The last row of the table is a control that uses no features at all: guess that every patch stayed in its own cell.
-It scores 12% after a flip (a flip moves almost every patch), but 39% after a crop and 55% after a 15° rotation, because near the middle of the photo those warps move a patch by less than a cell, so "within one cell" forgives doing nothing.
+It scores 12% after a flip (a flip moves almost every patch), but 39% after a crop and 55% after a 15° rotation, because near the middle of the photo those
+warps move a patch by less than a cell, so "within one cell" forgives doing nothing.
 Read the other rows against it.
 The untrained ViT and raw pixels are *below* the do-nothing guess for the crop and the rotation: their matches are worse than assuming nothing moved.
 DINOv2 is above it in all three, by 22 points for the rotation, and well above for the flip.
@@ -1249,19 +1260,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Share of mutual matches from a bus's patches that land on another bus (object covers about 0.29 of a photo):
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Share of mutual matches from a bus's patches that land on another bus, over all pairs of 20 test photos:
           DINOv2: 0.823
    untrained ViT: 0.488
-          pixels: 0.457</pre>
+          pixels: 0.457
+    random patch: 0.378   (the share of these photos that their bus covers)
+Photos: COCO 2006, 84170 (credits at the end of the lesson)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-For two different buses there's no exact answer, but the masks give a lower bound: of the mutual matches from a bus's
-patches, 82% land on another bus for DINOv2, against 49% for the untrained ViT and 46% for pixels. Buses cover about 29% of a photo, so landing on one by luck would be right about
-a third of the time at most.
+For two different buses nobody knows the exact answer, but the masks set a limit: a match that misses the other bus is certainly wrong. Of the mutual matches from a bus's
+patches, 82% land on the other bus for DINOv2, against 49% for the untrained ViT and 46% for pixels. A patch picked at random lands there 38% of the time, because these buses fill much of their photos.
+
+The limit works in one direction only. A match from a wheel to a windscreen counts as a hit here, so 82% is the most that DINOv2 can have got right, not what it
+did get right. In the figure you can check the parts by eye.
 </details>
 '''
 
@@ -1311,8 +1326,10 @@ r'''
 ## Summary of 2️⃣
 
 - A warp can be written as a map from output cells to source locations, so the true partner of every patch is known exactly. That gives a correspondence test with no human labels.
-- DINOv2 finds a patch's partner 79% of the time after a flip, 77% after a crop and 77% after a 15° rotation, against 41%, 32% and 35% for the untrained ViT, 36%, 30% and 32% for pixels, and 12%, 39% and 55% for guessing that nothing moved.
-- Mutual matches are more accurate and cover fewer patches. Between two different buses, 82% of DINOv2's mutual matches land on the other bus.
+- DINOv2 finds a patch's partner 79% of the time after a flip, 77% after a crop and 77% after a 15° rotation, against 41%, 32% and 35% for the untrained ViT,
+  36%, 30% and 32% for pixels, and 12%, 39% and 55% for guessing that nothing moved.
+- Mutual matches are more accurate and cover fewer patches. Between two different buses, 82% of DINOv2's mutual matches land on the other bus (38% by luck).
+  Whether they land on the right *part* of it, this score can't say.
 '''
 
 # ! CELL TYPE: markdown
@@ -1331,7 +1348,7 @@ r'''
 In Part 1 one patch of empty sky had a token about four times as long as the tokens around it. Is that a fluke of one photo? And if the
 model does it on purpose, what is such a token for?
 
-From here on we use `dinov2-base` (86M parameters). A smaller model has hardly any of these tokens. We also load a second model of the same size,
+From here on we use `dinov2-base` (86M parameters). (We looked for such tokens in `dinov2-small` too, in 200 of these photos, and found none.) We also load a second model of the same size,
 `dinov2-with-registers-base`. It was trained with four extra tokens that belong to no patch, called **registers**. We'll see at the end of this part why somebody
 thought that was a good idea.
 
@@ -1422,7 +1439,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CENSUS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'dinov2-base': (1000, 16, 16, 768), 'dinov2-base + registers': (1000, 16, 16, 768)} registers: (1000, 4, 768)
+             dinov2-base: the largest token is 4.8 x its photo's median; 0.26% of the tokens are outliers, in 62% of the photos
+ dinov2-base + registers: the largest token is 1.6 x its photo's median; 0.00% of the tokens are outliers, in 0% of the photos
+Photos: COCO 161820, 248810, 154339, 522940 (credits at the end of the lesson)</pre>
 
 </details>
 
@@ -1474,7 +1494,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLACES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">675 giants in 1,000 photos. The 20 most popular of the 256 cells hold 70% of them.
+On the dominant object: 10% of the giants, but 29% of all patches.
+Contrast inside the patch (standard deviation of its pixels), median: 0.07 for giants, 0.38 for all patches.</pre>
 
 </details>
 
@@ -1482,7 +1504,7 @@ r'''
 <summary>Answer - what does the map say?</summary>
 
 It isn't even, and it isn't simply "the sky" either. A handful of cells are used again and again, in photos that have nothing to do with each other. One cell
-in the top row is a giant in ANSWER_TOPCELL of the 1,000 photos, and the cells beside it almost never are. The model seems to have favourite places, and it prefers them when the patch there is plain:
+in the top row is a giant in 91 of the 1,000 photos, and the cells beside it almost never are. The model seems to have favourite places, and it prefers them when the patch there is plain:
 giants sit on patches with little contrast, and rarely on the object.
 
 This matters for everything that follows. If you compare giants with patches from just anywhere, you also compare different places, different photos and different contents. A fair
@@ -1612,7 +1634,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">550 photos have a pair: 339 fit photos and 211 test photos
+Typical pixel difference: 0.09 between a giant and its twin, 1.46 between a giant and the middle of its photo
+Typical norm: 204 for giants, 51 for twins</pre>
 
 </details>
 '''
@@ -1624,7 +1648,7 @@ r'''
 r'''
 ## Ask both tokens the same question
 
-To ask a token "what does this photo show?", we use a **linear probe**: a ridge regression from tokens to the photo's class. (You built one in Part 3 of
+To ask a token "what does this photo show?", we use a **linear probe**: a ridge regression from tokens to the photo's class. (You built one in Part 4 of
 [0.7], so it's given here.) It is fitted on tokens from the *fit* photos and asked about tokens from the *test* photos, which it has never seen. The question has 80 possible answers, one for each COCO class.
 '''
 
@@ -1753,7 +1777,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Which class does the photo show? 211 test photos, one giant and one twin in each
+                     giant: right on 0.787
+                  its twin: right on 0.346
+   giant, shuffled classes: right on 0.038
+         most common class: right on 0.081
+Gap between giant and twin: 0.441 (95% interval 0.374 to 0.507)
+Photo by photo: both right 71, only the giant 95, only the twin 2, neither 43</pre>
 
 </details>
 '''
@@ -1763,8 +1793,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Now look at it. The next cell takes the first test photos of each kind that we may show you: photos where only the giant is right, where both are, where neither is.
-(Whether we may show a photo depends on its licence, not on the result.)
+Now look at it. The next cell draws the first test photos of each kind: only the giant is right, both are right, neither is right.
+(It skips photos whose licence doesn't let us show them here.)
 '''
 
 # ! CELL TYPE: code
@@ -1803,7 +1833,7 @@ r'''
 # ! TAGS: []
 
 r'''
-*Photos: COCO SIG_IDS (credits at the end of the lesson)*
+*Photos: COCO 285, 8021, 9483, 3553, 74200 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1814,8 +1844,10 @@ r'''
 <details>
 <summary>Answer - so which of the three answers was right?</summary>
 
-So far, the third one. SIG_TEXT Two squares of the same sky, one cell apart, and only one of them tells you what the photo shows: the giant's probe is right on ANS_G of the photos, the twin's on ANS_T.
-There are ANS_OG photos where only the giant is right, and ANS_OT where only the twin is. With shuffled classes the probe falls to ANS_SH, so it isn't exploiting something about the procedure.
+So far, the third one. Look at the second and the third photo: two squares of a plain wall or a plain screen, one cell apart, and only one of them tells you
+that there is a person in the photo. (In our aeroplane photo the giant's token says "airplane" and its twin's says "truck". You'll meet it again below.) Over
+all the test photos, the giant's probe is right on 79% of the photos, the twin's on 35%.
+There are 95 photos where only the giant is right, and 2 where only the twin is. With shuffled classes the probe falls to 4%, so the procedure itself doesn't leak the answer.
 
 "So far", because a surprising result deserves an attack.
 </details>
@@ -1856,7 +1888,7 @@ Here are the two we find most dangerous.
 1. **Loud, not wise.** Ridge regression punishes large weights. A long token needs only small weights, so the penalty hurts it less. *Test:* give all tokens the same length, and fit again. If this
    is the explanation, the gap closes.
 2. **Hard to read, not ignorant.** The twin may hold the class too, but buried under everything else it says about its patch. A few hundred examples may be too few to dig it out. *Test:* train the
-   ordinary token's probe on far more tokens. We only have a few hundred giants, but we have more than a hundred thousand ordinary ones. If this is the explanation, the twin catches up.
+   ordinary token's probe on far more tokens. We only have a few hundred giants, but more than eighty thousand ordinary ones. If this is the explanation, the twin catches up.
 
 A third one, "the photos with giants are easier photos" or "that corner of the photo is special", is already dealt with: the twin comes from the same photo and the same corner. That is what the pairing was for.
 </details>
@@ -1887,7 +1919,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LENGTH</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tokens the same length: giant 0.796, twin 0.355, gap 0.441 (95% interval 0.374 to 0.512)</pre>
 
 </details>
 
@@ -1985,6 +2017,7 @@ for k in [1, 3, 10, 30, 100, 256]:
     print(f"{k:>4} per photo, {n_tokens:>6,} ordinary tokens: twin right on {budget_hits[k].float().mean():.3f}; "
           "the giant is still ahead by {:.3f} ({:.3f} to {:.3f})".format(*paired_gap(hit_giant, budget_hits[k])))
 utils.plot_budget({int(fit_usable.sum(1).clamp(max=k).sum()): bar(hit) for k, hit in budget_hits.items()}, bar(hit_giant), int(is_fit.sum()), bar(hit_twin))
+del fit_tokens  # 0.5 GB of GPU memory
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2002,18 +2035,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BUDGET</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   1 per photo,    591 ordinary tokens: twin right on 0.431; the giant is still ahead by 0.355 (0.284 to 0.422)
+   3 per photo,  1,768 ordinary tokens: twin right on 0.588; the giant is still ahead by 0.199 (0.137 to 0.261)
+  10 per photo,  5,870 ordinary tokens: twin right on 0.635; the giant is still ahead by 0.152 (0.095 to 0.209)
+  30 per photo, 17,523 ordinary tokens: twin right on 0.668; the giant is still ahead by 0.118 (0.062 to 0.180)
+ 100 per photo, 54,861 ordinary tokens: twin right on 0.664; the giant is still ahead by 0.123 (0.062 to 0.185)
+ 256 per photo, 85,654 ordinary tokens: twin right on 0.654; the giant is still ahead by 0.133 (0.076 to 0.190)</pre>
 
 </details>
 
 <details>
 <summary>Answer - did the attack succeed?</summary>
 
-Mostly. The twin isn't ignorant at all: with enough training tokens its class can be read off BUDGET_TOP of the time, against ANS_T before. So a patch of empty sky *does* carry the aeroplane. It is hard to hear,
+Mostly. The twin isn't ignorant at all: with enough training tokens its class can be read off up to 67% of the time, against 35% before. So a patch of empty sky *does* carry the aeroplane. It is hard to hear,
 because most of what the token says is about the sky.
 
-It isn't the whole story, though. Even with BUDGET_N training tokens and a penalty picked on the test photos, the twin stays BUDGET_GAP behind a giant whose probe has seen only N_FIT examples, and the interval doesn't
-reach zero. The curve has flattened out, so more tokens of these photos wouldn't close the gap.
+It isn't the whole story, though. Even with 17,523 training tokens and a penalty picked on the test photos, the twin stays 0.12 behind a giant whose probe has seen only 339 examples, and the interval doesn't
+reach zero. The curve has flattened out, so more tokens from these photos wouldn't close the gap.
 
 So the honest answer to the question in the introduction is between the second and the third. Both squares know something about the aeroplane. One of them says it out loud.
 </details>
@@ -2026,7 +2064,8 @@ So the honest answer to the question in the introduction is between the second a
 r'''
 ## What did the giant give up?
 
-A token has 768 numbers. If a giant fills them with news about the whole photo, does it still know its own patch? We ask both tokens for the mean colour of the patch they sit on. The two patches look almost the same, so the
+A token has 768 numbers. If a giant fills them with news about the whole photo, does it still know its own patch? We ask both tokens for the mean colour of the
+patch they sit on. The two patches look almost the same, so the
 two questions are equally hard. The score is $R^2$: 1 is perfect, and 0 is no better than always answering the average colour. Again, each side gets the best of three penalties.
 
 **Make a prediction first:** which of the two knows its own colour better?
@@ -2057,7 +2096,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLOUR</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Own patch's colour, R^2 on test photos: giant 0.37, twin 0.59</pre>
 
 </details>
 
@@ -2071,7 +2110,8 @@ The order is reversed. The giant knows more about the photo and less about its o
 r'''
 ## Swap the object, leave the sky alone
 
-One doubt is left. Perhaps the giant never "saw" the aeroplane. Aeroplanes are photographed on airfields, so an airfield is enough to guess one. So we change the object and nothing else: cut the box around the object out of
+One doubt is left. Perhaps the giant never "saw" the aeroplane. Aeroplanes are photographed on airfields, so an airfield is enough to guess one. So we change
+the object and nothing else: cut the box around the object out of
 *another* photo, and paste it over the box around this photo's object. The two squares keep every pixel they had. (We leave out photos where the box touches one of them.) Then we run the model
 again and read the same two cells, with the same two probes as before.
 
@@ -2141,14 +2181,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWAP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">170 test photos.                       original photo                  object swapped
+    giant's cell: names the old object 0.776, the new 0.000   |   old 0.188, new 0.347
+     twin's cell: names the old object 0.341, the new 0.006   |   old 0.118, new 0.094
+The giant's cell names the new object more often than the twin's, by 0.253 (95% interval 0.182 to 0.324)
+The giant is still a giant after the swap in 119 of the 170 photos</pre>
 
 </details>
 
 <details>
 <summary>Answer - what does the swap add?</summary>
 
-SWAP_ANSWER
+Until now we only compared. This time we changed something and watched. The two squares are the same pixels as before, in the same place, read by the same
+probes. Only the object is new. And the giant's cell follows it: it names
+the pasted class in 35% of the photos, where it never did before, and the old class drops from 78% to 19%. The twin's cell follows far less often, 9%. So what
+the giant says depends on what is somewhere *else* in the photo.
+
+Why only 35%? The pasted box is an odd picture, with hard edges, the wrong proportions and a bit of its old surroundings. And in 51 of the 170 photos the cell
+is no longer a giant after the swap, so the giant's probe is reading an ordinary token there.
+The 19% where the old class survives has an easy explanation too: the airfield is still an airfield, and sometimes a second object of the same class is still in the photo.
 </details>
 '''
 
@@ -2209,10 +2260,12 @@ r'''
 ## What are the giants for?
 
 [Darcet et al. (2023)](https://arxiv.org/abs/2309.16588) found these tokens first, in several large vision transformers, and proposed an explanation. While it computes, the model needs a place to keep information about the
-whole photo. It has no spare token for that, so it takes over patches that carry little of their own, and uses them as **scratch space**. Your results fit this story: giants sit on plain patches, know a lot about the photo
+whole photo. It has no spare token for that, so it takes over patches that carry little of their own, and uses them as **scratch space**. Your results fit this
+story: giants sit on plain patches, know a lot about the photo
 and have partly forgotten their own square.
 
-The story makes a prediction. Give the model some scratch space on purpose, and it should leave the patches alone. That is what registers are: extra tokens, belonging to no patch, that are thrown away at the end. You have already seen the
+The story makes a prediction. Give the model some scratch space on purpose, and it should leave the patches alone. That is what registers are: extra tokens,
+belonging to no patch, that are thrown away at the end. You have already seen the
 first half of the answer, since the registers model has no giants. Here is the second half. What do the registers know? And what does the patch know that *would* have been a giant?
 '''
 
@@ -2235,11 +2288,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REGISTERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                               giant: names the class on 0.787 of the 211 test photos
+                            its twin: names the class on 0.346 of the 211 test photos
+                      register token: names the class on 0.825 of the 211 test photos
+   the giant's cell, registers model: names the class on 0.441 of the 211 test photos</pre>
 
 </details>
 
-REG_TEXT
+<details>
+<summary>Answer - does the prediction hold?</summary>
+
+Both halves fit. A register, a token with no patch at all, names the class 83% of the time, about as often as a giant. And the cell that would have been a giant is back to 44%, much closer to a twin than to a giant.
+The knowledge seems to have moved out of the photo and into the extra tokens.
+
+Be careful with the last step, though. These are two different models that were trained separately, and we only *read* their tokens. "The model uses giants as
+scratch space" is a claim about what the rest of the network does with them, and nothing here tests that.
+There is an open question about it in the Bonus.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2249,7 +2314,11 @@ REG_TEXT
 r'''
 ## Summary of 3️⃣
 
-SUMMARY3
+- In `dinov2-base`, 0.26% of the patch tokens are giants, more than 2.5 times as long as the median of their photo. 62% of the photos have at least one. They sit on plain patches, and they return to the same few cells.
+- Pair a giant with the ordinary neighbour that looks most like it, and ask both for the class of the photo: 79% against 35%, a gap of 0.44 (95% interval 0.37 to 0.51). Their length doesn't explain it.
+- A result about a probe is a result about a probe *and its training set*. With many more training tokens the twin gets up to 67%. It knew more than the first experiment showed, and the giant still leads.
+- A giant knows less about its own square than its twin does ($R^2$ of 0.37 against 0.59 for colour), and when the object in the photo is swapped, the giant's cell follows more often than the twin's.
+- The model with registers has no giants, and its registers name the class as well as giants do.
 '''
 
 # ! CELL TYPE: markdown
@@ -2409,7 +2478,8 @@ Point-prompted masks against COCO's, SAM's own best of three: mean IoU 0.488; 0.
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-SAM's own best of three masks agrees with COCO's whole-object mask with a mean IoU of 0.49. That's lower than you might expect, and the three masks say why: the one SAM scores highest is often a part (a jacket on a person), while
+SAM's own best of three masks agrees with COCO's whole-object mask with a mean IoU of 0.49. That's lower than you might expect, and the three masks say why: the
+one SAM scores highest is often a part (a jacket on a person), while
 the first mask, which covers 0.81 times the object's area, has a mean IoU of 0.71. A click is ambiguous, and SAM's score doesn't know that COCO means the whole thing.
 </details>
 '''
@@ -2507,11 +2577,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">55 of 200 photos have a background region of the object's exact shape; scoring those.
-                                        IoU with COCO mask  IoU with unedited mask  mask area / object area
-unedited                                             0.465                   1.000                    0.596
-object cells &lt;- another photo                        0.217                   0.193                    1.052
-same-shape background &lt;- another photo               0.457                   0.966                    0.618</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">71 of 200 photos have room for a background region of the object's exact shape.
+
+The 71 photos with all the conditions:
+                                            IoU with COCO mask  IoU with unedited mask  mask area / object area
+unedited                                                 0.466                   1.000                    0.587
+object cells &lt;- another photo                            0.222                   0.196                    0.898
+same-shape background &lt;- another photo                   0.464                   0.945                    0.620
+everything but the object &lt;- another photo               0.400                   0.810                    0.735
+
+All 200 photos (no same-shape control):
+                                            IoU with COCO mask  IoU with unedited mask  mask area / object area
+unedited                                                 0.488                   1.000                    0.522
+object cells &lt;- another photo                            0.228                   0.180                    0.481
+everything but the object &lt;- another photo               0.413                   0.834                    0.608
+
+How much IoU with COCO's mask each edit costs on the 71 photos (95% interval over photos):
+                object cells (16% of the cells): 0.244 (0.158 to 0.330)
+       same-shape background (16% of the cells): 0.002 (-0.020 to 0.022)
+   everything but the object (84% of the cells): 0.066 (0.031 to 0.104)</pre>
 
 </details>
 '''
@@ -2537,7 +2621,7 @@ r'''
 # ! TAGS: []
 
 r'''
-*Photos: COCO 785, 1993, 5529, 8021, 9483 (credits at the end of the lesson)*
+*Photos: COCO 785, 1993, 3553, 5529, 8021 (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -2548,10 +2632,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On these 55 photos, SAM's mask has an IoU of 0.47 with COCO's mask before any edit. Replacing the embedding **under the object** with another photo's cuts it to 0.22, and the
-edited mask agrees with the unedited one at only 0.19: it is a different mask, not just a worse one (its area is 1.05 times the object's, against 0.60 before).
-Replacing a same-shape region of **background** leaves it at 0.46, and the mask agrees with the unedited one at 0.97. So the decoder reads the object from the embedding
-cells under it, and the cells elsewhere aren't needed to draw it. (The mask doesn't vanish when the object's cells are replaced: the point prompt and the cells around the object still give the decoder something to draw. It's the wrong thing.)
+Start with the 71 photos that have all the conditions. Before any edit, SAM's mask has an IoU of 0.47 with COCO's mask. With another photo's cells **under the object** it's 0.22, and the new
+mask has little in common with the old one (0.20). With the same shape moved to the **background**, nothing happens: the cost is 0.00, with an interval from
+−0.02 to 0.02. So it matters *where* you replace, not just how much.
+
+The last condition replaces **everything but the object**, 84% of the cells against 16%. It costs 0.07 (0.03 to 0.10). That is about a quarter of the damage for
+five times as many cells. The mask depends mostly on the cells under the object, and a little on the rest.
+
+Now look at the skier in the fourth column. SAM first drew the jacket only. After we replaced the object's cells, it drew the *whole* skier. How can it, if the
+skier is gone? We pasted the foreign cells in exactly the skier's shape, so the shape is now written
+into the embedding as an edge. That is a weakness of this kind of edit: it takes one thing away and brings another in. Read it as "the mask depends on these cells", not as "this is what the object's cells said".
 </details>
 '''
 
@@ -2564,7 +2654,17 @@ r'''
 
 - SAM splits into an image encoder (run once per photo) and a mask decoder (run per click); the decoder sees the photo only through the 64 × 64 embedding.
 - A click gives three masks. The one SAM scores highest has a mean IoU of 0.49 with COCO's whole-object mask; always taking the first gives 0.71.
-- Replacing the embedding under the object with another photo's brings the IoU from 0.47 to 0.22; replacing a same-shape background region leaves it at 0.46.
+- On the 71 photos with a fair control, replacing the embedding under the object costs 0.24 of IoU. The same shape in the background costs nothing we can measure, and replacing everything but the object costs 0.07.
+- A replacement also puts something *in*. Here it's the outline of the region, and sometimes SAM draws exactly that.
+
+## What you know now, and how
+
+| You can say | because you measured | and it would be wrong to add |
+|---|---|---|
+| DINOv2's colours follow objects | the right mask beats a mask from another photo, 0.88 against 0.72 | "0.88 is far above chance": most of the way there is layout |
+| A part keeps its feature when the photo is mirrored, cropped or turned | matches under warps with a known answer, 77% to 79% | "it finds the same part in *different* buses": there we only know that it finds the bus |
+| A giant tells you what the photo shows, and its twin tells you much less | a paired comparison, a swap of the object, equal lengths | "the twin knows nothing": with more training data it gets up to 67% |
+| SAM's mask depends mostly on the cells under the object | replacing them, the same shape elsewhere, and everything else | "the rest is ignored": it costs 0.07 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2664,9 +2764,10 @@ or **both** (the two are within a factor of two).
 
 ## Q4. The whole background in one token &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On the test photos with a pair, the giant's probe named the class NUM_G of the time, the twin's NUM_T. Both probes were trained on a few hundred tokens, one per photo.
+**From the lesson.** On the test photos with a pair, the giant's probe named the class 79% of the time, the twin's 35%. Both probes were trained on a few hundred tokens, one per photo.
 
-**This question changes.** The twin is replaced by the **average of all the clean, ordinary tokens** of its photo, often more than a hundred of them. There is still one token per photo, and the same photos, probe and penalty.
+**This question changes.** The twin is replaced by the **average of all the clean, ordinary tokens** of its photo, often more than a hundred of them. There is
+still one token per photo, and the same photos, probe and penalty.
 
 ```diff
 - guess = paired_probe(x_giant, x_twin, y, is_fit)[1]
@@ -2681,8 +2782,8 @@ The averaged background names the class of this share of the test photos:
 
 ## Q5. A blurred embedding &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** On all 200 photos, SAM's best mask for one click had a mean IoU of NUM_CLEAN with COCO's mask. Replacing the embedding under the object with another photo's
-brought it to NUM_OBJ.
+**From the lesson.** On all 200 photos, SAM's best mask for one click had a mean IoU of 0.49 with COCO's mask. Replacing the embedding under the object with another photo's
+brought it to 0.23.
 
 **This question changes.** The replacement is the photo's *own* embedding, blurred: each cell under the object is replaced by the mean of the 5 × 5 cells around it.
 
@@ -2785,7 +2886,8 @@ r'''
 **Answer.** c, 0.05% to 0.09%.
 
 At a threshold of 4 times the median, 158 of the 256,000 tokens are still outliers: 0.062%, about a quarter of the 0.26% at 2.5 times.
-The artifact tokens aren't a smooth tail that thins out as you raise the bar: they form a second bump in the histogram, at about 3.5 to 4.5 times the median, so a stricter threshold removes the lower flank of that bump and leaves most of its core.
+The artifact tokens aren't a smooth tail that thins out as you raise the bar: they form a second bump in the histogram, at about 3.5 to 4.5 times the median, so
+a stricter threshold removes the lower flank of that bump and leaves most of its core.
 (At 5 times, none are left.) If you answered a or b, you expected the threshold to remove almost everything; d or e, that it hardly matters.
 </details>
 
@@ -2800,34 +2902,59 @@ If you answered a, you expected the larger turn to cost at least 17 percentage p
 </details>
 
 <details>
-<summary>Q3. Do registers make ordinary tokens global too?</summary>
+<summary>Q3. A thousand mirrored photos</summary>
 
-**Answer.** B = C &lt; A.
+**Answer.** stays.
 
-Outlier tokens name their photo's class with accuracy 0.768, ordinary tokens of `dinov2-base` with 0.432 and ordinary tokens of the registers model with 0.524.
-The ordinary tokens of the two models are within 0.1 of each other, so they count as tied, and both sit far below the outlier tokens.
-The registers take over the job of holding global information (their own tokens score 0.760, from Part 3), but they don't make the ordinary patch tokens carry much more of it: the difference of about 0.09 is small next to the 0.24 to 0.34 that separates either from an outlier.
-If you answered with C above A, you expected the registers to push global information into the other tokens; if all three tied, that outliers aren't special.
+In the mirrored photos, 89 giants sit in row 0, column 9, and 9 in column 6. In the original photos it was 91 and 3. We mirrored everything that the photos show, and the favourite cell didn't move.
+So the preference belongs to the *position in the grid*, not to something that photographers like to put there. The photo decides whether there is a giant, and the model has its own few places to put it.
+If you answered "moves", you expected the content of the photos to pick the cell. That was a reasonable guess: skies are at the top of photos for a reason, and
+a map like yours can't tell the two stories apart. This experiment can.
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details>
-<summary>Q4. A blurred embedding</summary>
+<summary>Q4. The whole background in one token</summary>
+
+**Answer.** c, 0.5 to 0.72.
+
+The averaged background names the class on 0.63 of the test photos. That's far more than one twin (0.35), and less than one giant (0.79). The giant is ahead by 0.16, with an interval from 0.10 to 0.21.
+Every background token carries a little about the photo, under a lot about its own patch. Averaging removes much of the second and keeps the first. You saw the
+same thing from the other side in the budget curve, where many training tokens helped the probe to ignore what differs from patch to patch.
+If you answered a or b, you took the twin's score for the amount it knows. If you answered d or e, you expected more than a hundred quiet voices to add up to a loud one. They come close.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Q5. A blurred embedding</summary>
 
 **Answer.** d, 0.6 to 0.75.
 
-Replacing the cells under the object with a blurred copy of themselves gives a mean IoU of 0.689 with COCO's mask, *higher* than the unedited 0.488 and far above the 0.22 that another photo's embedding gave.
+Replacing the cells under the object with a blurred copy of themselves gives a mean IoU of 0.689 with COCO's mask, *higher* than the unedited 0.488 and far above the 0.23 that another photo's embedding gave.
 The blurred masks cover 0.78 of the object's area, against 0.52 unedited.
-One reading: a blur takes out fine detail that makes the decoder prefer a part (a jacket, a face) and keeps the broad "something is here" signal, which is what COCO's whole-object mask wants. We haven't tested that reading; the number is what we measured.
+One reading: a blur takes out fine detail that makes the decoder prefer a part (a jacket, a face) and keeps the broad "something is here" signal, which is what
+COCO's whole-object mask wants. We haven't tested that reading; the number is what we measured.
 If you answered a or b, you treated any edit under the object as destructive; the lesson's replacement with another photo's embedding doesn't tell you that a gentle edit helps.
 </details>
 
 <details>
-<summary>Q5. A borrowed PCA</summary>
+<summary>Q6. A borrowed PCA</summary>
 
 **Answer.** e, 0.85 or more.
 
 The PCA fitted on 15 dog photos gives a balanced accuracy of 0.919 on the 10 cat photos. The first three components still let us separate foreground from background on these cats.
-If you answered b or c, you may have expected the components to pick out dog-specific details. Remember what the nearest-centroid score measures. The colours needn't match across photos for foreground and background to separate within each one.
+If you answered b or c, you may have expected the components to pick out dog-specific details. Remember what the nearest-centroid score measures. The colours
+needn't match across photos for foreground and background to separate within each one.
 </details>
 
 ## The key runs
@@ -2913,13 +3040,16 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.0006 -&gt; c
 Q2: 0.6881 -&gt; b
-Q4: 0.6895 -&gt; d
-Q5: 0.9189 -&gt; e
-Q3 accuracy over 3 draws: A: 0.768 (0.754-0.777), B: 0.432 (0.409-0.447), C: 0.524 (0.511-0.534)
-Q1 counts 158 of 256000 tokens; Q4's masks cover 0.78 of the object's area (unedited: 0.52).
-Q5 uses 15 dog photos to fit and 10 cat photos to score.
+Q4: 0.6303 -&gt; c
+Q5: 0.6895 -&gt; d
+Q6: 0.9189 -&gt; e
+Q3: in the mirrored photos, row 0 has 89 giants in column 9 and 9 in column 6 (originals: 91 and 3) -&gt; stays
+Q1 counts 158 of 256000 tokens; 0 at a factor of 5.
+Q4: the giant is ahead of the averaged background by 0.156 (95% interval 0.104 to 0.213).
+Q5's masks cover 0.78 of the object's area (unedited: 0.52).
+Q6 uses 15 dog photos to fit and 10 cat photos to score.
 The written key matches these runs.
-Peak GPU memory in this notebook: 8.1 GB</pre>
+Peak GPU memory in this notebook: 2.9 GB</pre>
 
 </details>
 
@@ -2928,16 +3058,17 @@ Peak GPU memory in this notebook: 8.1 GB</pre>
 
 Each interval question has a panel: the five intervals a to e, the key run's value (red dot) and, as grey diamonds, the
 numbers from the lesson the question builds on. The Q2 diamonds nearly overlap. From left to right they show the
-0.7 crop, the 15° rotation and the flip. The Q3 panel shows the three accuracies being ranked.
+0.7 crop, the 15° rotation and the flip. The Q3 panel counts the giants in the two cells of the top row, in the mirrored photos.
 </details>
 
 **What this quiz tested.**
 
 - Q1: whether you know how heavy the tail of the norm distribution is.
 - Q2: whether you see correspondence degrading gradually with the size of the warp, not falling off a cliff.
-- Q3: whether registers change what the ordinary patch tokens know about the photo, or only remove the outliers.
-- Q4: whether you know what the decoder reads from the embedding under an object, beyond "something".
-- Q5: whether the colours depend on what the PCA was fitted on.
+- Q3: whether you think of the favourite cells as a property of the photos or of the model.
+- Q4: whether you took the twin's score for everything the background knows.
+- Q5: whether you know what the mask needs from the cells under an object, beyond "something".
+- Q6: whether the colours depend on what the PCA was fitted on.
 '''
 
 # ! CELL TYPE: markdown
@@ -3029,7 +3160,7 @@ for layer_name, hook_layer in [("final layer", None), ("layer 4", 4)]:
 
     with t.no_grad():
         target = feature_fn(originals)
-    metamers[layer_name] = t.cat([synthesise(feature_fn, target[i : i + 20], originals[i : i + 20].shape, steps=300, lr=0.05)[0] for i in range(0, 40, 20)])
+    metamers[layer_name] = t.cat([synthesise(feature_fn, target[i : i + 10], originals[i : i + 10].shape, steps=300, lr=0.05)[0] for i in range(0, 40, 10)])
 metamers["noise"] = 0.5 * t.randn(originals.shape, generator=t.Generator().manual_seed(0)).to(device)
 
 
@@ -3075,28 +3206,35 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Does dinov2-base (not the model we matched) recognise each synthesised photo as its original? (40 photos, chance 0.025)
-   final layer: retrieval accuracy 0.600, mean cosine to its original 0.242 (to other photos: 0.017)
-       layer 4: retrieval accuracy 1.000, mean cosine to its original 0.830 (to other photos: 0.027)
-         noise: retrieval accuracy 0.025, mean cosine to its original -0.004 (to other photos: -0.004)</pre>
+   final layer: retrieval accuracy 0.550, mean cosine to its original 0.218 (to other photos: 0.016)
+       layer 4: retrieval accuracy 1.000, mean cosine to its original 0.859 (to other photos: 0.028)
+         noise: retrieval accuracy 0.025, mean cosine to its original -0.004 (to other photos: -0.004)
+Photos: COCO 285, 785, 1296 (credits at the end of the lesson)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Matching DINOv2-small's **final** layer gives photos that `dinov2-base` recognises as the right original 60% of the time (chance 2.5%), with a mean class-token cosine of 0.24 to the original (0.02 to the others).
-Matching **layer 4** gives photos it recognises every time (1.00, cosine 0.83), and plain noise gets chance. So the early layer pins down
-more of the photo's identity than the final one does: later layers throw away detail that the metamer then doesn't need to reproduce. (This is the opposite of the intuition that a deeper layer is a more complete description.)
+Matching DINOv2-small's **final** layer gives photos that `dinov2-base` recognises as the right original 55% of the time (chance 2.5%), with a mean class-token cosine of 0.22 to the original (0.02 to the others).
+Matching **layer 4** gives photos it recognises every time (1.00, cosine 0.86), and plain noise gets chance. So the early layer pins down
+more of the photo's identity than the final one does: later layers throw away detail that the metamer then doesn't need to reproduce. (This is the opposite of
+the intuition that a deeper layer is a more complete description.)
 </details>
 
 ## Open questions
 
 - **Which patches matter for the metamer?** Match only the patches inside the object's mask, or only outside it. Which half does the other model need?
 - **Does the untrained ViT have metamers too?** Its features keep layout and colour. Do they keep enough to fool `dinov2-base`?
-- **Where do artifact tokens form?** Plot the norm ratio at each layer of `dinov2-base`, and the probe accuracy of the tokens that will be outliers, layer by layer. When do they stop being ordinary tokens?
-- **Do registers carry what the outliers carried?** Take a photo, ablate each register in turn, and see which patch features change. Do the registers divide the global information between them?
+- **Where do giants form?** Plot the norm ratio at each layer of `dinov2-base`, and the probe accuracy of the tokens that will be giants, layer by layer. When
+  do they stop being ordinary tokens? Does the knowledge come first, or the length?
+- **Does the model use its giants?** Everything you did *reads* giants. Overwrite a giant with its twin a few layers before the end, and see what happens to the
+  class token. "Scratch space" predicts that something breaks.
+- **Why those cells?** The favourite places are the same few cells in photo after photo. Look at the positional embedding of these cells. Is it unusual in any way?
+- **Do registers carry what the giants carried?** Take a photo, ablate each register in turn, and see which patch features change. Do the registers divide the global information between them?
 - **Is there a prompt-like part inside SAM's embedding?** Replace the cells under a *second* object instead of the clicked one. Does the mask move to it?
-- **SAM 2.** SAM 2 (Ravi et al., 2024) reads a video's frames and carries a memory between them. Its image embeddings come from a Hiera encoder. Replace regions of one frame's embedding and ask whether later frames' masks notice.
+- **SAM 2.** SAM 2 (Ravi et al., 2024) reads a video's frames and carries a memory between them. Its image embeddings come from a Hiera encoder. Replace regions
+  of one frame's embedding and ask whether later frames' masks notice.
 
 ## What this lesson doesn't show
 
@@ -3104,13 +3242,16 @@ more of the photo's identity than the final one does: later layers throw away de
   the photo moves; it doesn't say that DINOv2 puts a dog's left eye and a cat's left eye in the same place, which is
   the reason people use these features. Two photos of different objects can only be scored against keypoints that humans labelled
   (SPair and CUB are the usual sets), and we haven't.
-- **One size of each model.** Part 1 and 2 use `dinov2-small`; Part 3 uses the base models because the small one has no outliers
-  (the quiz asks about it). Bigger DINOv2 models have more outliers, and we don't know how the
-  numbers here change with them.
-- **One image set, one resolution.** 1,000 COCO photos, 224 × 224 for DINOv2. Outliers depend on the photo: more of them appear in photos with large empty regions.
+- **Reading isn't using.** A probe shows that a giant's class *can* be read. It doesn't show that the model reads it. "Scratch space" is the paper's
+  explanation, and our results fit it, but none of them tests it directly.
+- **A probe has a budget.** You saw one twin score very differently depending on how many tokens its probe was trained on. The gap between giant and twin is a
+  gap for a given budget, not a fixed property of the two tokens.
+- **Only photos with a clean pair.** Photos without a giant, or with a giant only on the object, are left out of the comparison. They may be different kinds of photos.
+- **One size of each model.** Parts 1 and 2 use `dinov2-small`, Part 3 the two base models. We don't know how the numbers change in bigger ones.
+- **One image set, one resolution.** 1,000 COCO photos, 224 × 224 for DINOv2. The favourite cells may well be different ones at another resolution.
 - **Objects, not parts.** COCO's masks cover whole objects. "The head turns the same colour" is something you can see in the PCA
   maps but that we haven't scored with part labels.
-- **SAM v1 only.** One click, the base encoder, one replacement donor per photo. We saw where the decoder reads, not what it reads from there.
+- **SAM v1 only.** One click, the base encoder, one replacement donor per photo. We saw which cells the mask depends on, not what the decoder reads from them.
 - **Replacing an embedding isn't a clean intervention.** The donor's vectors came from a different photo, so the edited embedding has never been seen by the decoder.
   The blurred copy in the quiz is a gentler edit; neither tells you which direction in the embedding carries "object".
 
@@ -3141,19 +3282,21 @@ The photos come from [COCO](https://cocodataset.org), which collected them on Fl
 
 | COCO photo | Title and author | Licence, as recorded by COCO | Shown in |
 |---|---|---|---|
-| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; the three warps; the metamers in the Bonus |
+| 285 | [Brown Bear II](https://www.flickr.com/photos/derek-john-lee/9138147604/) by Derek Lee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; the three warps; giants and their twins; the metamers in the Bonus |
 | 785 | [Han](https://www.flickr.com/photos/nickwebb/6795644157/) by Nick J Webb | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; SAM's masks; the metamers in the Bonus |
 | 1296 | [Thai Festival 2010 - 13](https://www.flickr.com/photos/garryknight/4690487654/) by Garry Knight | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the photos and their dominant objects; the PCA maps; the metamers in the Bonus |
 | 1993 | [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; SAM's masks |
 | 2006 | [image file](https://farm9.staticflickr.com/8257/8654672225_f697267374_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the photos and their dominant objects; the PCA maps; the matches between two buses; one patch and its best match |
-| 5477 | [image file](https://farm3.staticflickr.com/2100/5804511453_4473d4ce98_z.jpg), author not recorded (page no longer available) | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | parts, partners and outliers |
+| 3553 | [photo's page](https://www.flickr.com/photo.gne?id=3863384254), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | giants and their twins; SAM's masks |
 | 5529 | [Valley Off Sluice Box](https://www.flickr.com/photos/dczwick/6906499706/) by Doug Zwick | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | SAM's masks |
-| 8021 | [image file](https://farm7.staticflickr.com/6117/6240308255_77782d0723_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | SAM's masks |
-| 9483 | [Richard Griffiths in Brighton University's New Usability Lab](https://www.flickr.com/photos/yandle/2986591710/) by Yandle | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | SAM's masks |
-| 26926 | [Smiley Hydrant](https://www.flickr.com/photos/smalleraperture/2799068320/) by Eric Osmundson | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | parts, partners and outliers |
+| 8021 | [image file](https://farm7.staticflickr.com/6117/6240308255_77782d0723_z.jpg), author not recorded (page no longer available) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | giants and their twins; SAM's masks |
+| 9483 | [Richard Griffiths in Brighton University's New Usability Lab](https://www.flickr.com/photos/yandle/2986591710/) by Yandle | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | giants and their twins |
+| 13348 | [JAL 777](https://www.flickr.com/photos/39551170@N02/7733450942/) by Simon_sees | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the two squares of sky; the token that sticks out; the swapped object |
+| 74200 | [photo's page](https://www.flickr.com/photo.gne?id=2768765218), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | giants and their twins |
 | 84170 | [MAN A22 SMB3012G 985 BSEP](https://www.flickr.com/photos/sgtransport/8134254727/) by SgTransport | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the photos and their dominant objects; the PCA maps; the matches between two buses; one patch and its best match |
 | 154339 | [image file](https://farm6.staticflickr.com/5066/5684142028_d6d565f494_z.jpg), author not recorded (page no longer available) | [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/) | the norm maps |
 | 161820 | [කෙසෙල්](https://www.flickr.com/photos/wmharshana/5729252733/) by Harshana W | [CC BY-NC 2.0](https://creativecommons.org/licenses/by-nc/2.0/) | the norm maps |
+| 201676 | [photo's page](https://www.flickr.com/photo.gne?id=2316855213), author not recorded (couldn't be looked up) | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | the swapped object |
 | 248810 | [untitled](https://www.flickr.com/photos/jennyellenbrown/490309492/) by jenny-bee | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the norm maps |
 | 522940 | [photo's page](https://www.flickr.com/photo.gne?id=8560913618), author not recorded (couldn't be looked up) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | the norm maps |
 
@@ -3162,20 +3305,23 @@ Some Flickr pages show another licence today: 285 (all rights reserved), 1296 (C
 **What we changed:**
 
 - The photos and their dominant objects: squashed to a square; in the second row, everything but the object is black.
+- The two squares of sky: squashed to a square; two patches outlined, cut out and enlarged.
+- The token that sticks out: squashed to a square, two patches outlined, next to a map computed from it.
 - The PCA maps: squashed to a square, next to maps computed from it.
 - The three warps: squashed to a square, then mirrored, cropped or rotated.
 - The matches between two buses: squashed to a square, put side by side, and lines drawn on them.
 - One patch and its best match: squashed to a square; a box and a heat map drawn on them.
 - The norm maps: squashed to a square, next to maps computed from it.
-- Parts, partners and outliers: squashed to a square, next to maps computed from it.
+- Giants and their twins: squashed to a square; two patches outlined, cut out and enlarged.
+- The swapped object: squashed to a square; a box from the second photo pasted into the first.
 - SAM's masks: squashed to a square; a click and coloured masks drawn on it.
 - The metamers in the Bonus: squashed to a square, next to images we optimised to have the same features.
 
-ShareAlike: our edited versions of 1296 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
+ShareAlike: our edited versions of 1296, 3553, 201676 are under the same licence, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).
 
-ShareAlike: our edited versions of 2006, 26926, 154339 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
+ShareAlike: our edited versions of 2006, 154339 are under the same licence, [CC BY-NC-SA 2.0](https://creativecommons.org/licenses/by-nc-sa/2.0/).
 
-NonCommercial: 2006, 5477, 5529, 26926, 154339, 161820 may not be used commercially, edited or not.
+NonCommercial: 2006, 5529, 154339, 161820 may not be used commercially, edited or not.
 
 </details>
 '''

@@ -227,7 +227,7 @@ class SAM:
         self.device = device
 
     @t.no_grad()
-    def embed(self, images: Sequence[Image.Image], batch_size: int = 2) -> t.Tensor:
+    def embed(self, images: Sequence[Image.Image], batch_size: int = 1) -> t.Tensor:
         """Image embeddings, (n, 256, 64, 64): SAM's image encoder output, one 256-vector per 16 x 16 pixel block."""
         out = []
         for i in range(0, len(images), batch_size):
@@ -236,7 +236,7 @@ class SAM:
         return t.cat(out)
 
     @t.no_grad()
-    def decode(self, embeddings: t.Tensor, points: Sequence[tuple[float, float]], batch_size: int = 32):
+    def decode(self, embeddings: t.Tensor, points: Sequence[tuple[float, float]], batch_size: int = 16):
         """
         Prompt each embedding with one foreground point (x, y), in the 448 x 448 photo's pixels. A single click is
         ambiguous (the part? the whole object?), so SAM returns three masks and its own score for each: mask logits
