@@ -947,7 +947,7 @@ For a word that stands alone, B and C always give the same answer. So you need a
 1. every word gets a newline in front
 2. the words of the small group are used twice, once alone and once behind a newline, and you draw those two sets together.
 
-Which of the two experiments tells more?
+Which of the two experiments tells more? Decide before you read on, because the next exercise runs one of them.
 
 <details>
 <summary>Answer</summary>
@@ -1011,6 +1011,8 @@ def vectors_of(words: list[str], front: str) -> Tensor:
 pairs = matched_pairs(words, utils.count_tokens(tokenizer, words), vectors_of)
 half = len(pairs) // 2
 _, pair_shares, pair_coords = pca_svd(pairs, 1)
+if pair_coords[:half].mean() < pair_coords[half:].mean():
+    pair_coords = -pair_coords  # the sign of a component is arbitrary: turn it so that the lone words are on the right
 right_side = pair_coords[:, 0] > pair_coords[:, 0].mean()
 print(f"{half} one-token words, each alone and behind a newline: component 1 keeps {pair_shares[0]:.2%} of the variance")
 print(f"  words on the right-hand side of component 1: {right_side[:half].sum()} of the {half} alone, {right_side[half:].sum()} of the {half} behind a newline")
@@ -1067,6 +1069,12 @@ for word in ("cat", "dog", "happy"):
     lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for front, places in (("", [0]), ("", [1]), ("\n", [0, 1]), ("\n", [1, 0]))]
     print(f"{word:8}{lengths[0]:>16.0f}{lengths[1]:>16.0f}{lengths[2]:>18.0f}{lengths[3]:>18.0f}")
 
+one_token = [word for word, n in zip(words, utils.count_tokens(tokenizer, words)) if n == 1]
+print(f"all {len(one_token)} one-token words:")
+for name, front, places in (("alone, place 0 (true)", "", [0]), ("alone, told place 1", "", [1]), ("alone, told place 5", "", [5]), ("behind newline, told place 0", "\n", [1, 0])):
+    lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for word in one_token]
+    print(f"  {name:29} length {min(lengths):.0f} to {max(lengths):.0f}, mean {np.mean(lengths):.0f}")
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1079,11 +1087,17 @@ r'''
 word      place 0 (true)    told place 1    place 1 (true)      told place 0
 cat                 3000             104                82              2573
 dog                 3031              86                85              2642
-happy               2996              92                87              2622</pre>
+happy               2996              92                87              2622
+all 39 one-token words:
+  alone, place 0 (true)         length 2970 to 3064, mean 3018
+  alone, told place 1           length 84 to 112, mean 98
+  alone, told place 5           length 86 to 136, mean 101
+  behind newline, told place 0  length 2522 to 2703, mean 2622</pre>
 
 </details>
 
-The giant follows the place number. A lone word that is told it's second gets a vector of ordinary length, and a second token that is told it's first becomes a giant.
+The giant follows the place number. A lone word that is told it's second gets a vector of ordinary length, and a second token that is told it's first becomes a giant. That holds for all 39 one-token words.
+The giants we made behind a newline are about 13% shorter than the real ones, so what stands in front plays a small part too.
 
 So the most visible thing in our picture of GPT-2's words was "this token has place number 0".
 Many language models have such giants at the start of a text, also models that handle place differently from GPT-2 ([Sun et al., 2024](https://arxiv.org/abs/2402.17762) call them *massive activations*).
@@ -1405,7 +1419,9 @@ One of the 768 numbers, column 447, holds more than 92% of all the variance.
 That's a fact about a single column, so shuffling can't touch it: the largest component always keeps at least as much variance as the loudest column.
 The low effective rank of the word table comes from *which columns are loud*, and in the toy it comes from *columns that move together*. The shuffle only tests the second.
 
-Scale each column to variance 1 first and the control works again, from about 98 to about 221. That's the structure in the word table that has to do with columns moving together. A control only tests what it breaks, so say what that is before you trust it.
+Scale each column to variance 1 first and the control works again, from about 98 to about 221. That's the structure in the word table that has to do with columns moving together.
+Even so, part of it is still the split between the giants and the rest: component 1 of the scaled table mostly tells those two groups apart (correlation 0.88), because the giants differ from the other words in many columns at once.
+A control only tests what it breaks, so say what that is before you trust it.
 </details>
 '''
 
@@ -3338,7 +3354,7 @@ So A and B are measured with almost the same width, as in the experiment with on
 
 **The mental model.** The effective rank can't be above $n - 1 = 99$. How close does it get? With 512 features and only 100 samples, the samples are nearly at right angles to each other, so the 99 directions are almost equally loud. With 200 samples they are less even: 164 of 199, or 82%, against 90 of 99, or 91%.
 
-**If you chose c,** you scaled the old result down in proportion ($0.82 \times 100 = 82$). That's a sensible guess, but the share isn't constant. **If you chose e,** you expected the 99 directions to be almost exactly equal, which takes many more features than 512. **If you chose a or b,** you let the rank fall faster than the samples.
+**If you chose c,** you scaled the old result down in proportion ($0.82 \times 100 = 82$). That's a sensible guess, but the share isn't constant. **If you chose e,** you expected the 99 directions to be almost exactly equal, which takes more than twice as many features: about 1,200 for a rank of 95. **If you chose a or b,** you let the rank fall faster than the samples.
 </details>
 
 <details>
