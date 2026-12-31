@@ -65,6 +65,8 @@ class Coco:
     - `images[i]`: photo i, squashed (not cropped) to 448 x 448;
     - `labels[i]`: the name of its dominant object (it covers at least 10% of the photo);
     - `masks[i]`: that object's mask, a boolean array of shape (448, 448);
+    - `clean[i]`: a boolean 16 x 16 grid, true for the DINOv2 patches without a single pixel of any object of the photo's
+      class (not only of the biggest one: a second aeroplane counts too);
     - `class_names`: all 80 COCO categories, and `class_ids[i]` indexes into them;
     - `splits`: "fit" (600 photos: where we fit PCA and probes), "test" (400: every number we report).
     """
@@ -72,6 +74,7 @@ class Coco:
     images: list[Image.Image]
     labels: list[str]
     masks: np.ndarray
+    clean: np.ndarray
     class_names: list[str]
     class_ids: np.ndarray
     image_ids: list[int]
@@ -116,6 +119,14 @@ def _polygon_mask(polygons: list[list[float]], size: tuple[int, int], out: int) 
     return np.asarray(canvas, dtype=bool)
 
 
+def _outlines(ann: dict) -> list[list[float]]:
+    """An annotation's polygons; COCO stores a crowd without them, so a crowd counts with its whole box."""
+    if ann["iscrowd"]:
+        x, y, w, h = ann["bbox"]
+        return [[x, y, x + w, y, x + w, y + h, x, y + h]]
+    return ann["segmentation"]
+
+
 def load_coco(n: int = 1000, seed: int = 0) -> Coco:
     """
     Download (once, about 170 MB, shared with the rest of this chapter) and load the chapter's COCO photos.
@@ -145,7 +156,8 @@ def load_coco(n: int = 1000, seed: int = 0) -> Coco:
         if biggest["area"] / area >= 0.1 and other < 0.05 and per_class[name] < 40:
             per_class[name] += 1
             rows.append({"image_id": image_id, "file_name": im["file_name"], "label": name,
-                         "polygons": biggest["segmentation"], "size": (im["width"], im["height"])})
+                         "polygons": biggest["segmentation"], "size": (im["width"], im["height"]),
+                         "same_class": [p for a in anns if a["category_id"] == biggest["category_id"] for p in _outlines(a)]})
     rows = rows[:n]
     paths = _download(rows, _data_dir("coco_val2017"))
 
@@ -157,6 +169,7 @@ def load_coco(n: int = 1000, seed: int = 0) -> Coco:
         images=[Image.open(p).convert("RGB").resize((IMAGE_SIZE, IMAGE_SIZE), Image.BICUBIC) for p in paths],
         labels=[r["label"] for r in rows],
         masks=np.stack([_polygon_mask(r["polygons"], r["size"], IMAGE_SIZE) for r in rows]),
+        clean=np.stack([~mask_to_grid(_polygon_mask(r["same_class"], r["size"], IMAGE_SIZE), GRID, 1e-9) for r in rows]),
         class_names=class_names,
         class_ids=np.array([class_names.index(r["label"]) for r in rows]),
         image_ids=[r["image_id"] for r in rows],
@@ -178,6 +191,12 @@ def to_pixels(images: Sequence[Image.Image], size: int = DINO_SIZE) -> t.Tensor:
     mean = t.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
     std = t.tensor(IMAGENET_STD).view(1, 3, 1, 1)
     return (x.float() / 255 - mean) / std
+
+
+def to_picture(pixels: t.Tensor) -> np.ndarray:
+    """A normalised (3, h, w) tensor -> a (448, 448, 3) picture with values from 0 to 1."""
+    x = pixels.cpu() * t.tensor(IMAGENET_STD).view(3, 1, 1) + t.tensor(IMAGENET_MEAN).view(3, 1, 1)
+    return F.interpolate(x[None], size=(IMAGE_SIZE, IMAGE_SIZE), mode="nearest")[0].clamp(0, 1).permute(1, 2, 0).numpy()
 
 
 def load_dino(spec: dict, device, trained: bool = True):
@@ -208,7 +227,7 @@ class SAM:
         self.device = device
 
     @t.no_grad()
-    def embed(self, images: Sequence[Image.Image], batch_size: int = 4) -> t.Tensor:
+    def embed(self, images: Sequence[Image.Image], batch_size: int = 1) -> t.Tensor:
         """Image embeddings, (n, 256, 64, 64): SAM's image encoder output, one 256-vector per 16 x 16 pixel block."""
         out = []
         for i in range(0, len(images), batch_size):
@@ -217,7 +236,7 @@ class SAM:
         return t.cat(out)
 
     @t.no_grad()
-    def decode(self, embeddings: t.Tensor, points: Sequence[tuple[float, float]], batch_size: int = 32):
+    def decode(self, embeddings: t.Tensor, points: Sequence[tuple[float, float]], batch_size: int = 16):
         """
         Prompt each embedding with one foreground point (x, y), in the 448 x 448 photo's pixels. A single click is
         ambiguous (the part? the whole object?), so SAM returns three masks and its own score for each: mask logits
@@ -332,7 +351,7 @@ def show_query(img_a: Image.Image, img_b: Image.Image, cell: tuple[int, int], si
     plt.show()
 
 
-def _norm_ratio(tokens: t.Tensor) -> t.Tensor:
+def norm_ratio(tokens: t.Tensor) -> t.Tensor:
     """Each token's norm divided by the median norm of its photo, (b, grid, grid)."""
     norms = tokens.norm(dim=-1)
     return norms / norms.flatten(1).median(1).values.view(-1, 1, 1)
@@ -354,7 +373,7 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
         for r, name in enumerate(names, start=1):
             ax = fig.add_subplot(gs[r, c])
             image_axes.append(ax)
-            ratio = _norm_ratio(raw[name][i : i + 1])[0].numpy()
+            ratio = norm_ratio(raw[name][i : i + 1])[0].numpy()
             im = ax.imshow(ratio, cmap="viridis", vmin=0, vmax=5)
             ys, xs = np.nonzero(outliers[name][i].numpy())
             ax.scatter(xs, ys, s=70, facecolors="none", edgecolors="red", linewidths=1.5)
@@ -365,7 +384,7 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
     fig.colorbar(im, ax=image_axes, orientation="horizontal", fraction=0.05, pad=0.03, label="token norm / photo's median norm")
     ax = fig.add_subplot(gs[:, n_photos:])
     for name in names:
-        ratio = _norm_ratio(raw[name]).flatten().numpy()
+        ratio = norm_ratio(raw[name]).flatten().numpy()
         ax.hist(ratio, bins=np.linspace(0, 6, 121), alpha=0.6, label=name, log=True)
     ax.axvline(2.5, color="red", ls="--", label="outlier threshold (2.5)")
     ax.set(xlabel="token norm / photo's median norm", ylabel="number of tokens (log)", title="All 256,000 patch tokens")
@@ -374,52 +393,133 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
     return order
 
 
-def pick_signature_photos(outlier_mask: t.Tensor, test: np.ndarray, grid_masks: t.Tensor, k: int = 2) -> list[int]:
-    """The k test photos with the most outlier tokens (ties: lowest index)."""
-    counts = outlier_mask[t.from_numpy(test)].flatten(1).sum(1)
-    order = sorted(range(len(test)), key=lambda j: (-int(counts[j]), j))[:k]
-    return [int(test[j]) for j in order]
+def show_places(places: t.Tensor):
+    """In how many photos each cell of the grid holds an outlier token."""
+    fig, ax = plt.subplots(figsize=(5.4, 4.6), constrained_layout=True)
+    im = ax.imshow(places.numpy(), cmap="magma")
+    for r, c in places.nonzero().tolist():
+        if places[r, c] >= 10:
+            ax.text(c, r, int(places[r, c]), ha="center", va="center", fontsize=7, color="black" if places[r, c] > 0.6 * places.max() else "white")
+    fig.colorbar(im, ax=ax, label="number of photos (of 1,000)")
+    ax.set(xlabel="column of the grid", ylabel="row of the grid (0 = top)", title="Where the giants sit, over 1,000 photos",
+           xticks=range(0, GRID, 3), yticks=range(0, GRID, 3))
+    plt.show()
 
 
-def plot_signature(images, ids, proj: dict, table, raw: dict, outliers: dict, warps: dict, test: np.ndarray):
-    """Parts, partners and outliers: PCA maps, correspondence under warps, and norm maps without and with registers."""
-    k = len(ids)
-    maps = {name: pca_rgb(proj[name]) for name in ["DINOv2", "untrained ViT"]}
-    fig = plt.figure(figsize=(15, 6.6), constrained_layout=True)
-    gs = fig.add_gridspec(2, 3 * k, height_ratios=[1, 1.15])
-    where = {int(i): j for j, i in enumerate(test)}
-    for p, i in enumerate(ids):
-        for c, (title, img) in enumerate(
-            [("photo", np.asarray(images[i])), ("DINOv2 PCA", maps["DINOv2"][where[i]]), ("untrained ViT PCA", maps["untrained ViT"][where[i]])]
-        ):
-            ax = fig.add_subplot(gs[0, 3 * p + c])
-            ax.imshow(img)
-            ax.set_title(title, fontsize=9)
-            ax.axis("off")
-    ax = fig.add_subplot(gs[1, : k + 1])
-    width = 0.2
-    colors = ["tab:blue", "tab:orange", "tab:gray", "white"]
-    for m, (name, color) in enumerate(zip(table.index, colors)):
-        ax.bar(np.arange(len(table.columns)) + (m - 1.5) * width, table.loc[name].values, width, label=name, color=color,
-               edgecolor="k" if color == "white" else None, hatch="//" if color == "white" else None)
-    ax.set_xticks(np.arange(len(table.columns)), list(table.columns))
-    ax.set(ylabel="correspondence accuracy (within one cell)", title="Same part, warped photo", ylim=(0, 1))
-    ax.legend(fontsize=8)
-    names = list(raw)
-    for c, name in enumerate(names):
-        ax = fig.add_subplot(gs[1, k + 1 + c])
-        ratio = _norm_ratio(raw[name][ids[0] : ids[0] + 1])[0].numpy()
-        ax.imshow(ratio, cmap="viridis", vmin=0, vmax=5)
-        ys, xs = np.nonzero(outliers[name][ids[0]].numpy())
-        ax.scatter(xs, ys, s=80, facecolors="none", edgecolors="red", linewidths=1.5)
-        ax.set_title(f"{name.replace('dinov2-', '')}:\nnorm / median", fontsize=8)
-        ax.axis("off")
-    ax = fig.add_subplot(gs[1, k + 1 + len(names) :])
-    shares = [100 * outliers[name].float().mean().item() for name in names]
-    ax.bar(range(len(names)), shares, color=["tab:red", "tab:green"])
-    ax.set_xticks(range(len(names)), ["no registers", "registers"], fontsize=8)
-    ax.set(ylabel="% of tokens that are outliers", title="Outlier share")
-    fig.suptitle("Parts, partners and outliers", fontsize=12)
+def plot_budget(twin: dict[int, tuple[float, float, float]], giant: tuple[float, float, float], n_giants: int, twin_small: tuple[float, float, float]):
+    """How well the ordinary tokens' probe does with more and more training tokens, against the giants' probe with its few."""
+    fig, ax = plt.subplots(figsize=(7.4, 4.4), constrained_layout=True)
+    xs, ys = np.array(list(twin)), np.array(list(twin.values()))
+    ax.fill_between(xs, ys[:, 1], ys[:, 2], color=TWIN_COLOUR, alpha=0.2, lw=0)
+    ax.plot(xs, ys[:, 0], "o-", color=TWIN_COLOUR, label="twin, probe trained on many ordinary tokens\n(best penalty on the test photos)")
+    ax.errorbar([n_giants], [twin_small[0]], yerr=[[twin_small[0] - twin_small[1]], [twin_small[2] - twin_small[0]]], fmt="s", color=TWIN_COLOUR, mec="black",
+                capsize=3, label="twin, probe trained on twins")
+    ax.errorbar([n_giants], [giant[0]], yerr=[[giant[0] - giant[1]], [giant[2] - giant[0]]], fmt="D", color=GIANT_COLOUR, mec="black", ms=8, capsize=3,
+                label="giant, probe trained on giants")
+    ax.axhline(giant[0], color=GIANT_COLOUR, ls="--", lw=1)
+    ax.set(xscale="log", ylim=(0, 1), xlabel="number of training tokens (log scale)", ylabel="share of test photos whose class is named",
+           title="Does the twin catch up when its probe gets more examples?")
+    ax.legend(fontsize=8, loc="lower right")
+    plt.show()
+
+
+def show_swap(before, after, says: dict[str, tuple[tuple[int, int], str, str]]):
+    """A photo before and after an object was pasted into it, with what the giant's and the twin's cell say each time."""
+    fig, axes = plt.subplots(1, 2, figsize=(8.4, 4.9), constrained_layout=True)
+    for k, (ax, image, title) in enumerate(zip(axes, [before, after], ["original photo", "another photo's object pasted in"])):
+        ax.imshow(image)
+        for (name, (cell, *words)), colour in zip(says.items(), [GIANT_COLOUR, TWIN_COLOUR]):
+            _outline(ax, cell, colour)
+        ax.set_title(title)
+        ax.set_xlabel("\n".join(f"{name}'s cell says: {words[k]}" for name, (_, *words) in says.items()), fontsize=11)
+        ax.set(xticks=[], yticks=[])
+    plt.show()
+
+
+GIANT_COLOUR, TWIN_COLOUR = "#ff7f0e", "#17becf"
+
+
+def _square(image, cell: tuple[int, int]) -> np.ndarray:
+    """The pixels of one patch, cut out of a 448 x 448 photo."""
+    size = IMAGE_SIZE // GRID
+    r, c = cell
+    return np.asarray(image)[r * size : (r + 1) * size, c * size : (c + 1) * size]
+
+
+def _outline(ax, cell: tuple[int, int], colour: str, size: float = IMAGE_SIZE / GRID, offset: float = 0.0, lw: float = 2.5):
+    ax.add_patch(plt.Rectangle((cell[1] * size + offset, cell[0] * size + offset), size, size, fill=False, ec=colour, lw=lw))
+
+
+def show_two_squares(image, cells: dict[str, tuple[int, int]]):
+    """A photo with two of its patches outlined, and the two patches cut out and enlarged."""
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.9), width_ratios=[1.5, 1, 1], constrained_layout=True)
+    axes[0].imshow(image)
+    for ax, (name, cell), colour in zip(axes[1:], cells.items(), [GIANT_COLOUR, TWIN_COLOUR]):
+        _outline(axes[0], cell, colour)
+        ax.imshow(_square(image, cell), interpolation="nearest")
+        ax.set_title(name)
+        for side in ax.spines.values():
+            side.set(color=colour, linewidth=5)
+    axes[0].set_title("the photo, and two of its 256 patches")
+    for ax in axes:
+        ax.set(xticks=[], yticks=[])
+    plt.show()
+
+
+def show_norm_map(image, norms: t.Tensor, cells: dict[str, tuple[int, int]]):
+    """A photo next to the length of each patch's token, with the same patches outlined in both."""
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.9), constrained_layout=True)
+    axes[0].imshow(image)
+    im = axes[1].imshow(norms.numpy(), cmap="viridis", vmin=0)
+    for (name, cell), colour in zip(cells.items(), [GIANT_COLOUR, TWIN_COLOUR]):
+        _outline(axes[0], cell, colour)
+        _outline(axes[1], cell, colour, size=1, offset=-0.5)
+    axes[0].set_title("photo")
+    axes[1].set_title("length (norm) of each patch's token")
+    fig.colorbar(im, ax=axes[1])
+    for ax in axes:
+        ax.set(xticks=[], yticks=[])
+    plt.show()
+
+
+def plot_signature(columns: Sequence[dict], bars: dict[str, tuple[float, float, float]], n_photos: int):
+    """
+    Left: one column per photo, with its two squares cut out and the class that each square's token says. Each entry of
+    `columns` has "image", "title", "truth", "giant" and "twin" (cells), "giant_says" and "twin_says" (class names).
+    Right: how often each kind of token is right over all test pairs, as (accuracy, low, high).
+    """
+    n = len(columns)
+    fig = plt.figure(figsize=(2.35 * n + 5.2, 5.9), constrained_layout=True)
+    left, right = fig.subfigures(1, 2, width_ratios=[2.35 * n, 5.2])
+    axes = left.subplots(3, n, squeeze=False, height_ratios=[1.6, 1, 1])
+    for c, col in enumerate(columns):
+        axes[0, c].imshow(col["image"])
+        axes[0, c].set_title(col["title"], fontsize=9)
+        for row, kind, colour in [(1, "giant", GIANT_COLOUR), (2, "twin", TWIN_COLOUR)]:
+            _outline(axes[0, c], col[kind], colour)
+            ax = axes[row, c]
+            ax.imshow(_square(col["image"], col[kind]), interpolation="nearest")
+            says = col[f"{kind}_says"]
+            right_answer = says == col["truth"]
+            ax.set_xlabel(f"says: {says} {'✓' if right_answer else '✗'}", fontsize=10, color="black" if right_answer else "#7f7f7f",
+                          fontweight="bold" if right_answer else None)
+            for side in ax.spines.values():
+                side.set(color=colour, linewidth=4)
+    for row, name in enumerate(["photo", "the giant token's square", "its twin's square"]):
+        axes[row, 0].set_ylabel(name, fontsize=9)
+    for ax in axes.flat:
+        ax.set(xticks=[], yticks=[])
+    ax = right.subplots()
+    names = list(bars)
+    values = np.array([bars[k][0] for k in names])
+    errors = np.array([[bars[k][0] - bars[k][1], bars[k][2] - bars[k][0]] for k in names]).T
+    colours = [GIANT_COLOUR if k.startswith("giant") else TWIN_COLOUR if k.startswith("twin") else "#adb5bd" for k in names]
+    ax.barh(range(len(names)), values, xerr=errors, color=colours, ecolor="black", capsize=3)
+    for i, (v, e) in enumerate(zip(values, errors[1])):
+        ax.text(v + e + 0.02, i, f"{v:.2f}", va="center", fontsize=9)
+    ax.set_yticks(range(len(names)), names, fontsize=9)
+    ax.invert_yaxis()
+    ax.set(xlim=(0, 1), xlabel="share of photos whose class the probe names", title=f"All {n_photos} test photos with a pair")
     plt.show()
 
 
@@ -446,9 +546,9 @@ def show_sam_edits(images, points, gt, masks_out: dict, show: list[int]):
 
 
 def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]],
-                   ranking: dict[str, float] | None = None, ranking_name: str = "Q3"):
+                   ranking: dict[str, float] | None = None, ranking_name: str = "Q3", ranking_title: str = "Q3"):
     """One panel per interval question (red dot = this run, grey diamonds = numbers from the lesson), and the
-    ranking question's runs as bars."""
+    counts behind the one-word question as bars."""
     names = list(values) + ([ranking_name] if ranking else [])
     names = sorted(names)
     fig, axes = plt.subplots(1, len(names), figsize=(3.6 * len(names), 3.0), constrained_layout=True)
@@ -456,10 +556,11 @@ def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], refe
         if name == ranking_name and ranking:
             ax.bar(list(ranking), list(ranking.values()), color="#c1121f")
             for i, v in enumerate(ranking.values()):
-                ax.text(i, v + 0.01, f"{v:.3f}", ha="center", fontsize=8)
+                ax.text(i, v, f"{v:.3f}" if isinstance(v, float) else str(v), ha="center", va="bottom", fontsize=9)
             top = max(max(ranking.values()), 0.0)
-            ax.set(title=f"{name}: ranking", ylim=(min(0, min(ranking.values()) * 1.3), top * 1.3 + 0.02))
-            ax.tick_params(axis="x", labelsize=7)
+            ax.set_title(ranking_title, fontsize=9)
+            ax.set(ylim=(min(0, min(ranking.values()) * 1.3), top * 1.3 + 0.02))
+            ax.tick_params(axis="x", labelsize=9)
             continue
         value, cut = values[name], edges[name]
         right = max(cut[-1] * 1.4, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
