@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Pair interactions in a complete game', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Where higher-order credit goes', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'One query, many interactions', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Two Heads That Do Nothing Alone', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'One Number per Pair', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'All 24 Heads', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'
