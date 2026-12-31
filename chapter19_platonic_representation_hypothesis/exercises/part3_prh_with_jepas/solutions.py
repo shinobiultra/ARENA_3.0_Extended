@@ -25,7 +25,7 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas import tests, utils
 from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas.utils import (
-    EPSILONS, N_GROUPS, N_STATES, NARROW_TILT, TIED_TILT, WIDE_TILT, make_generator,
+    N_STATES, NARROW_TILT, TIED_TILT, WIDE_TILT, make_generator,
 )
 
 if MAIN:
@@ -34,12 +34,40 @@ if MAIN:
 
 # %%
 
-def validate_positive_kernel(Pi: Tensor, atol: float = 1e-8) -> Tensor:
-    """Check that `Pi` is a joint distribution over positive pairs and return its marginal `p = Pi.sum(1)`.
+if MAIN:
+    town_1 = utils.ring_world(tilt=0.25)  # A-B and C-D links have weight 0.1 * (1 + tilt), B-C and D-A links 0.1 * (1 - tilt)
+    town_2 = utils.ring_world(tilt=0.0)
+    print("town 1, weights of house 0 with houses 1, 6, 12, 18:", [round(156 * float(town_1[0, z]), 3) for z in (1, 6, 12, 18)])
+    print("town 2, weights of house 0 with houses 1, 6, 12, 18:", [round(156 * float(town_2[0, z]), 3) for z in (1, 6, 12, 18)])
+    utils.plot_world(town_1)
 
-    Symmetric (so row sums equal column sums), non-negative, total mass 1, and every state has positive marginal.
-    Raises ValueError otherwise.
-    """
+# %%
+
+def population_prediction_loss(Phi1: Tensor, Phi2: Tensor, Pi: Tensor) -> Tensor:
+    """The JEPA population loss with an identity predictor: `sum_{z,z'} Pi[z,z'] |Phi1(z) - Phi2(z')|^2`."""
+    d2 = t.cdist(Phi1.double(), Phi2.double()).square()
+    return (Pi.double() * d2).sum()
+
+
+if MAIN:
+    tests.test_population_prediction_loss(population_prediction_loss)
+
+# %%
+
+if MAIN:
+    rings = {}
+    for name, Pi in [("town 1", town_1), ("town 2", town_2)]:
+        observers = [utils.train_jepa(Pi, 1, seed, population_prediction_loss) for seed in range(4)]
+        rings[name] = [(Phi, float(population_prediction_loss(Phi, Phi, Pi))) for Phi in observers]
+        for seed, (Phi, loss) in enumerate(rings[name]):
+            numbers = Phi[:, 0] * Phi[0, 0].sign()
+            print(f"{name}, start {seed}: loss {loss:.6f}, numbers of houses 0, 6, 12, 18 (one per group): {[round(float(numbers[z]), 2) for z in (0, 6, 12, 18)]}")
+    utils.plot_rings(rings)
+
+# %%
+
+def validate_positive_kernel(Pi: Tensor, atol: float = 1e-8) -> Tensor:
+    """Check that `Pi` is a joint distribution over positive pairs and return its marginal `p = Pi.sum(1)`."""
     if Pi.ndim != 2 or Pi.shape[0] != Pi.shape[1]:
         raise ValueError(f"Pi must be a square matrix, got shape {tuple(Pi.shape)}")
     Pi = Pi.double()
@@ -57,13 +85,8 @@ def validate_positive_kernel(Pi: Tensor, atol: float = 1e-8) -> Tensor:
     return p
 
 
-if MAIN:
-    tests.test_validate_positive_kernel(validate_positive_kernel)
-
-# %%
-
 def normalized_pair_operator(Pi: Tensor) -> Tensor:
-    """`K = D^{-1/2} Pi D^{-1/2}` with `D = diag(p)`: the normalised adjacency of the graph the positives draw."""
+    """`K = D^{-1/2} Pi D^{-1/2}` with `D = diag(p)`: the pair table with the frequency of the houses divided out."""
     p = validate_positive_kernel(Pi)
     s = p.rsqrt()
     return Pi.double() * s[:, None] * s[None, :]
@@ -75,9 +98,9 @@ if MAIN:
 # %%
 
 def spectral_embedding(Pi: Tensor, k: int) -> tuple[Tensor, Tensor]:
-    """The spectral JEPA solution `Phi = (v_1, ..., v_k) / sqrt(p)` and all eigenvalues of K, descending (`mu_0 = 1` first).
+    """The best whitened embedding `Phi = (v_1, ..., v_k) / sqrt(p)` and all eigenvalues of K, descending (`mu_0 = 1` first).
 
-    The constant mode `v_0 = sqrt(p)` is dropped. Each column's sign is fixed (largest entry positive).
+    The constant direction `v_0 = sqrt(p)` is dropped. Each column's sign is fixed (largest entry positive).
     """
     K = normalized_pair_operator(Pi)
     n = K.shape[0]
@@ -86,7 +109,7 @@ def spectral_embedding(Pi: Tensor, k: int) -> tuple[Tensor, Tensor]:
     mu, V = t.linalg.eigh(K)
     mu, V = mu.flip(0), V.flip(1)  # descending
     if float(mu[1]) >= 1 - 1e-9:
-        raise ValueError("cannot isolate the constant mode: check for disconnected components")
+        raise ValueError("cannot isolate the constant direction: check for disconnected components")
     p = Pi.double().sum(1)
     Phi = V[:, 1 : k + 1] / p.sqrt()[:, None]
     signs = t.sign(Phi.gather(0, Phi.abs().argmax(0, keepdim=True)))
@@ -98,6 +121,15 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    for name, Pi in [("town 1", town_1), ("town 2", town_2)]:
+        _, mu = spectral_embedding(Pi, 1)
+        trained = [loss for _, loss in rings[name]]
+        print(f"{name}: mu_0 to mu_3 = {[round(float(m), 4) for m in mu[:4]]}   2 (1 - mu_1) = {float(2 * (1 - mu[1])):.6f}   trained losses {min(trained):.6f} to {max(trained):.6f}")
+    print(f"collapsed embedding, every house at 0: loss {float(population_prediction_loss(t.zeros(N_STATES, 1), t.zeros(N_STATES, 1), town_1)):.6f}")
+
+# %%
+
 def weighted_procrustes(Phi1: Tensor, Phi2: Tensor, p: Tensor) -> Tensor:
     """`Q` in O(k) minimising `sum_z p(z) |Phi1(z) - Q Phi2(z)|^2` (rows are states, so `Phi1 ~ Phi2 @ Q.T`)."""
     w = p.double().sqrt()[:, None]
@@ -105,63 +137,198 @@ def weighted_procrustes(Phi1: Tensor, Phi2: Tensor, p: Tensor) -> Tensor:
     return (U @ Vh).T
 
 
-def population_prediction_loss(Phi1: Tensor, Phi2: Tensor, Pi: Tensor) -> Tensor:
-    """The JEPA population loss with an identity predictor: `sum_{z,z'} Pi[z,z'] |Phi1(z) - Phi2(z')|^2`."""
-    d2 = t.cdist(Phi1.double(), Phi2.double()).square()
-    return (Pi.double() * d2).sum()
+def misalignment(Phi1: Tensor, Phi2: Tensor, p: Tensor) -> float:
+    """The p-weighted RMS distance between two embeddings after the best rotation of the second one."""
+    Q = weighted_procrustes(Phi1, Phi2, p)
+    return float((p.double() * (Phi1.double() - Phi2.double() @ Q.T).square().sum(1)).sum().sqrt())
 
 
 if MAIN:
     tests.test_weighted_procrustes(weighted_procrustes)
-    tests.test_population_prediction_loss(population_prediction_loss)
+    tests.test_misalignment(misalignment)
 
 # %%
 
 if MAIN:
-    Pi = utils.ring_world(WIDE_TILT)
-    p = validate_positive_kernel(Pi)
-    Phi1, mu = spectral_embedding(Pi, 2)
-    info = utils.describe_world(Pi, 1)
-    print(f"world: {N_STATES} states in {N_GROUPS} groups, marginal p = {float(p[0]):.4f} for every state")
-    print(f"top eigenvalues of K: {info['top eigenvalues']}; eigengap mu_1 - mu_2 = {info['eigengap']:.3f}")
-    print(f"loss at the spectral embedding: {float(population_prediction_loss(Phi1, Phi1, Pi)):.4f}; 2 * sum(1 - mu_i), i = 1..2: {float(2 * (1 - mu[1:3]).sum()):.4f}")
-    print(f"loss of the collapsed embedding (every state at one point): {float(population_prediction_loss(t.zeros(N_STATES, 2), t.zeros(N_STATES, 2), Pi)):.4f}")
-
-# %%
-
-def heldout_misalignment(Phi1: Tensor, Phi2: Tensor, p: Tensor, fit: Tensor) -> float:
-    """Fit the rotation on the states where `fit` is True; return the p-weighted RMS misalignment on the other states."""
-    held = ~fit
-    if not fit.any() or not held.any():
-        raise ValueError("need some states to fit the rotation on and some to score it on")
-    Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])
-    return float(((p[held] * (Phi1[held] - Phi2[held] @ Q.T).square().sum(1)).sum() / p[held].sum()).sqrt())
-
-
-if MAIN:
-    tests.test_heldout_misalignment(heldout_misalignment)
-
-# %%
-
-if MAIN:
-    worlds = [("wide", WIDE_TILT), ("narrow", NARROW_TILT), ("tied", TIED_TILT)]
-    fit = t.arange(N_STATES) % 2 == 0  # fit the rotation on the even states, score on the odd ones
+    towns = {"wide": utils.ring_world(WIDE_TILT), "narrow": utils.ring_world(NARROW_TILT), "tied": utils.ring_world(TIED_TILT)}
+    p = validate_positive_kernel(towns["wide"])  # every house has marginal 1/24, in all three towns
     agreement = {}
-    print(f"{'world':<7} {'gap':>6}   {'trained loss':>12} {'2*(1 - mu_1)':>13}   {'worst pair':>10} {'worst vs closed form':>21}")
-    for name, tilt in worlds:
-        Pi_w = utils.ring_world(tilt)
-        p_w = validate_positive_kernel(Pi_w)
-        observers = [utils.train_jepa(Pi_w, 1, seed, population_prediction_loss) for seed in range(6)]
-        closed, mu_w = spectral_embedding(Pi_w, 1)
-        pairs = [heldout_misalignment(observers[i], observers[j], p_w, fit) for i in range(6) for j in range(i + 1, 6)]
-        versus_closed = [heldout_misalignment(closed, observer, p_w, fit) for observer in observers]
-        agreement[f"{name} (gap {utils.describe_world(Pi_w, 1)['eigengap']:.3f})"] = {"trained": pairs, "closed form": versus_closed}
-        losses = [float(population_prediction_loss(obs, obs, Pi_w)) for obs in observers]
-        optimum = float(2 * (1 - mu_w[1]))
-        assert max(abs(value - optimum) for value in losses) < 1e-6, "Check the loss and its gradient before comparing optima."
-        loss = losses[0]
-        print(f"{name:<7} {utils.describe_world(Pi_w, 1)['eigengap']:>6.3f}   {loss:>12.4f} {float(2 * (1 - mu_w[1])):>13.4f}   {max(pairs):>10.4f} {max(versus_closed):>21.4f}")
-    utils.plot_independent_observers(agreement)
+    print(f"{'town':<7} {'mu_1 - mu_2':>11} {'lowest loss':>12} {'worst trained loss':>19} {'largest error between two observers':>36}")
+    for name, Pi in towns.items():
+        observers = [utils.train_jepa(Pi, 1, seed, population_prediction_loss) for seed in range(6)]
+        _, mu = spectral_embedding(Pi, 1)
+        losses = [float(population_prediction_loss(Phi, Phi, Pi)) for Phi in observers]
+        agreement[name] = [misalignment(observers[i], observers[j], p) for i in range(6) for j in range(i + 1, 6)]
+        print(f"{name:<7} {float(mu[1] - mu[2]):>11.4f} {float(2 * (1 - mu[1])):>12.6f} {max(losses):>19.6f} {max(agreement[name]):>36.4f}")
+    utils.plot_agreement(agreement)
+
+# %%
+
+def needle(Phi: Tensor, splits: Tensor, p: Tensor) -> Tensor:
+    """The p-weighted correlations of a one-dimensional embedding with the two splits, `[2]`, first coordinate >= 0."""
+    coordinates = (p[:, None] * Phi * splits).sum(0)
+    return -coordinates if coordinates[0] < 0 else coordinates
+
+
+if MAIN:
+    tests.test_needle(needle)
+
+# %%
+
+if MAIN:
+    SPLITS = utils.two_splits()
+    PILES = (1_000, 10_000, 100_000, 1_000_000)
+    tables = {town: {n: [utils.sample_pairs(Pi, n, seed) for seed in range(50)] for n in PILES} for town, Pi in towns.items()}
+    needles = {
+        town: {n: t.stack([needle(spectral_embedding(table, 1)[0], SPLITS, p) for table in by_size[n]]) for n in PILES}
+        for town, by_size in tables.items()
+    }
+    print(f"{'town':<7} {'pairs each':>10} {'median angle':>13} {'shortest needle':>16} {'median ||K_hat - K||_2':>23}")
+    for town, Pi in towns.items():
+        for n in PILES:
+            x, y = needles[town][n].T
+            angle = t.rad2deg(t.atan2(y, x)).abs().median()
+            noise = np.median([float(t.linalg.matrix_norm(normalized_pair_operator(table) - normalized_pair_operator(Pi), 2)) for table in tables[town][n]])
+            print(f"{town:<7} {n:>10,} {float(angle):>12.1f}° {float(needles[town][n].norm(dim=1).min()):>16.3f} {noise:>23.4f}")
+    utils.plot_needles(needles)
+
+# %%
+
+def count_arrow(G: Tensor) -> Tensor:
+    """The arrow `[x, y]` whose direction is twice the needle's angle, from the `[4, 4]` table of group shares."""
+    A, B, C, D = range(4)
+    share = G + G.T  # share[A, B]: pairs that join A and B, in either order
+    x = share[A, B] + share[C, D] - share[B, C] - share[D, A]
+    y = 2 * (share[B, D] - share[A, C])
+    return t.stack([x, y])
+
+
+def needle_angle(arrow: Tensor) -> float:
+    """The predicted needle angle in degrees, in [-90, 90]: half the angle of the arrow."""
+    return math.degrees(math.atan2(float(arrow[1]), float(arrow[0]))) / 2
+
+
+if MAIN:
+    tests.test_count_arrow(count_arrow)
+    tests.test_needle_angle(needle_angle)
+
+# %%
+
+if MAIN:
+    def count_row(name: str, table: Tensor) -> str:
+        """The pair counts of a table, per 10,000 pairs, and the needle angle that they predict."""
+        G = utils.group_shares(table)
+        share = 10_000 * (G + G.T)  # both orders
+        numbers = (share[0, 1] + share[2, 3], share[1, 2] + share[3, 0], share[1, 3], share[0, 2])
+        return f"{name:>10}" + "".join(f"{float(number):>9.0f}" for number in numbers) + f"{needle_angle(count_arrow(G)):>17.1f}°"
+    
+    print(f"{'table of':>10}{'AB + CD':>9}{'BC + DA':>9}{'BD':>9}{'AC':>9}{'predicted angle':>18}{'measured angle':>17}")
+    for seed in range(3):
+        x, y = needles["narrow"][10_000][seed]
+        print(count_row(f"observer {seed}", tables["narrow"][10_000][seed]) + f"{math.degrees(math.atan2(y, x)):>16.1f}°")
+    print(count_row("true town", towns["narrow"]))
+
+# %%
+
+if MAIN:
+    arrows = {town: {n: t.stack([count_arrow(utils.group_shares(table)) for table in tables[town][n]]) for n in PILES} for town in towns}
+    print(f"{'town':<7} {'x in the true town':>19}   error of the predicted angle (median, 90th percentile) with")
+    print(" " * 30 + "".join(f"{n:>13,} pairs" for n in PILES))
+    for town, Pi in towns.items():
+        row = ""
+        for n in PILES:
+            measured = t.rad2deg(t.atan2(needles[town][n][:, 1], needles[town][n][:, 0]))
+            predicted = t.tensor([needle_angle(arrow) for arrow in arrows[town][n]], dtype=t.float64)
+            gap = ((measured - predicted + 90) % 180 - 90).abs()  # needles at -90 and +90 degrees are the same
+            row += f"{float(gap.median()):>9.1f}°, {float(gap.quantile(0.9)):>5.1f}°"
+        print(f"{town:<7} {float(count_arrow(utils.group_shares(Pi))[0]):>19.5f}    {row}")
+    # How bad can the prediction get? 400 observers of the narrow town with 10,000 pairs each.
+    misses, lengths = [], []
+    for seed in range(400):
+        table = utils.sample_pairs(towns["narrow"], 10_000, seed)
+        x, y = needle(spectral_embedding(table, 1)[0], SPLITS, p)
+        arrow = count_arrow(utils.group_shares(table))
+        misses.append(abs((math.degrees(math.atan2(y, x)) - needle_angle(arrow) + 90) % 180 - 90))
+        lengths.append(10_000 * float(arrow.norm()))
+    misses, lengths = np.array(misses), np.array(lengths)
+    print(f"400 observers, narrow, 10,000 pairs: median {np.median(misses):.1f}°, 90th percentile {np.quantile(misses, 0.9):.1f}°, more than 5° off {(misses > 5).mean():.1%}, worst {misses.max():.0f}°")
+    print(f"median arrow length (pairs per 10,000): {np.median(lengths[misses > 5]):.0f} where the prediction is more than 5° off, {np.median(lengths[misses <= 5]):.0f} elsewhere, {lengths[misses.argmax()]:.1f} for the worst one")
+    utils.plot_arrow_clouds(arrows, needles)
+
+# %%
+
+def direction_error(K1: Tensor, K2: Tensor) -> float:
+    """The RMS error between the one-dimensional observers of two operators (your `misalignment`, computed from K directly)."""
+    u1, u2 = (t.linalg.eigh(K).eigenvectors[:, -2] for K in (K1, K2))  # the last column is the constant direction
+    return float((2 - 2 * (u1 @ u2).abs()).clamp_min(0).sqrt())
+
+
+def patch_block(K_to: Tensor, K_from: Tensor, axes: Tensor) -> Tensor:
+    """`K_to` with its block along the orthonormal columns of `axes` replaced by the block of `K_from`."""
+    difference = axes.T @ (K_from - K_to) @ axes
+    return K_to + axes @ difference @ axes.T
+
+
+def patching_errors(K1: Tensor, K2: Tensor, K_other: Tensor, axes: Tensor) -> dict[str, float]:
+    """How far observer 1 is from observer 2 after each of four patches."""
+    return {
+        "no patch": direction_error(K1, K2),
+        "block": direction_error(patch_block(K1, K2, axes), K2),
+        "wrong donor": direction_error(patch_block(K1, K_other, axes), K2),
+        "everything else": direction_error(patch_block(K2, K1, axes), K2),
+    }
+
+
+if MAIN:
+    tests.test_patch_block(patch_block)
+    tests.test_patching_errors(patching_errors)
+
+# %%
+
+if MAIN:
+    AXES = SPLITS * p.sqrt()[:, None]  # columns of length 1
+    first, second = (
+        [normalized_pair_operator(utils.sample_pairs(towns["narrow"], 10_000, start + seed)) for seed in range(200)] for start in (0, 1000)
+    )
+    results = [patching_errors(first[i], second[i], second[(i + 1) % 200], AXES) for i in range(200)]
+    patching = {name: [result[name] for result in results] for name in results[0]}
+    for name, values in patching.items():
+        low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+        print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+
+# %%
+
+if MAIN:
+    def block_parts(K: Tensor) -> tuple[float, float, float]:
+        """The three numbers of the block, written as the mean m and the length and angle of the arrow."""
+        M = AXES.T @ K @ AXES
+        x, y = float(M[0, 0] - M[1, 1]) / 2, float(M[0, 1])
+        return float(M.trace()) / 2, math.hypot(x, y), math.atan2(y, x)
+    
+    def block_from(m: float, length: float, angle: float) -> Tensor:
+        """A 24 x 24 matrix with this block, and zeros everywhere else."""
+        x, y = length * math.cos(angle), length * math.sin(angle)
+        return AXES @ t.tensor([[m + x, y], [y, m - x]], dtype=t.float64) @ AXES.T
+    
+    smaller = {"only the angle": [], "m and the length": [], "block, repaired": []}
+    negative = self_pairs = 0
+    for K1, K2 in zip(first, second):
+        (m1, length1, angle1), (m2, length2, angle2) = block_parts(K1), block_parts(K2)
+        smaller["only the angle"].append(direction_error(patch_block(K1, block_from(m1, length1, angle2), AXES), K2))
+        smaller["m and the length"].append(direction_error(patch_block(K1, block_from(m2, length2, angle1), AXES), K2))
+        table = patch_block(K1, K2, AXES) / 24  # from K back to a table of pairs
+        negative += float(table.min()) < -1e-12
+        self_pairs += float(table.diagonal().abs().max()) > 1e-12
+        repaired = table.clamp_min(0).fill_diagonal_(0)
+        repaired = utils.fit_marginal((repaired + repaired.T) / 2, p)
+        smaller["block, repaired"].append(direction_error(normalized_pair_operator(repaired), K2))
+    for name, values in {"no patch": patching["no patch"], "block": patching["block"], **smaller}.items():
+        low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+        print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+    print(f"before the repair: {negative} of 200 tables have a negative entry, {self_pairs} pair a house with itself")
+    figure = {"no patch": patching["no patch"], "block": patching["block"], "only the\nangle": smaller["only the angle"],
+              "m and the\nlength": smaller["m and the length"], "wrong donor": patching["wrong donor"], "everything\nelse": patching["everything else"]}
+    utils.plot_patching(figure, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
 
 # %%
 
@@ -169,7 +336,7 @@ def misalignment_and_bound(Pi1: Tensor, Pi2: Tensor, k: int) -> tuple[float, flo
     """Measured misalignment and Eq. 3's bound for two observers of one world.
 
     Returns `(min_Q (E_p |Phi1 - Q Phi2|^2)^{1/2}, 2 sqrt(2) / delta * min(sqrt(k) |K1 - K2|_2, |K1 - K2|_F))`, with
-    `delta = mu_k - mu_{k+1}` of `K2`. Return `inf` for `delta <= 1e-12`. Raises ValueError if the kernels differ in marginal.
+    `delta = mu_k - mu_{k+1}` of `K2`. The bound is `inf` for `delta <= 1e-12`. Raises ValueError if the marginals differ.
     """
     p1, p2 = validate_positive_kernel(Pi1), validate_positive_kernel(Pi2)
     if p1.shape != p2.shape:
@@ -181,13 +348,12 @@ def misalignment_and_bound(Pi1: Tensor, Pi2: Tensor, k: int) -> tuple[float, flo
         raise ValueError(f"need 1 <= k <= {n - 2} so that mu_(k+1) exists, got k = {k}")
     Phi1, _ = spectral_embedding(Pi1, k)
     Phi2, mu2 = spectral_embedding(Pi2, k)
-    Q = weighted_procrustes(Phi1, Phi2, p1)
-    misalignment = (p1 * (Phi1 - Phi2 @ Q.T).square().sum(1)).sum().sqrt()
+    error = misalignment(Phi1, Phi2, p1)
     delta = float(mu2[k] - mu2[k + 1])
     diff = normalized_pair_operator(Pi1) - normalized_pair_operator(Pi2)
     norm = min(math.sqrt(k) * float(t.linalg.matrix_norm(diff, 2)), float(t.linalg.matrix_norm(diff, "fro")))
     bound = 2 * math.sqrt(2) / delta * norm if delta > 1e-12 else float("inf")
-    return float(misalignment), bound
+    return error, bound
 
 
 if MAIN:
@@ -196,72 +362,56 @@ if MAIN:
 
 # %%
 
+def worst_change(Pi: Tensor) -> Tensor:
+    """A valid table with the marginal of `Pi` whose one-dimensional observer uses at least 95% of Eq. 3's bound."""
+    x = float(count_arrow(utils.group_shares(Pi))[0])
+    moved = 1.01 * x / 2  # share of all pairs to move from AB and CD to BC and DA: x falls by twice this share
+    A, B, C, D = range(4)
+    change = t.zeros(4, 4, dtype=t.float64)
+    for i, j, sign in [(A, B, -1), (C, D, -1), (B, C, 1), (D, A, 1)]:
+        change[i, j] = change[j, i] = sign * moved / 4  # each share is split over two links and two orders
+    return utils.add_links(Pi, change)
+
+
 if MAIN:
-    noise = utils.marginal_preserving_noise(N_STATES)  # one fixed draw: the same nudge pattern for every world
-    worlds = [("wide", WIDE_TILT), ("narrow", NARROW_TILT), ("tied", TIED_TILT)]
-    break_rows = {}
-    print(f"{'world':<7} {'gap':>6}   " + "   ".join(f"eps = {eps:<6}" for eps in EPSILONS) + "      (misalignment, Eq. 3 bound)")
-    for name, tilt in worlds:
-        Pi1 = utils.ring_world(tilt)
-        gap = utils.describe_world(Pi1, 1)["eigengap"]
-        results = [misalignment_and_bound(Pi1, utils.perturb_positives(Pi1, eps, noise), 1) for eps in EPSILONS]
-        break_rows[f"{name} (gap {gap:.3f})"] = [err for err, _ in results]
-        print(f"{name:<7} {gap:>6.3f}   " + "   ".join(f"{err:5.3f} ({bound:6.2f})" for err, bound in results))
-    utils.plot_break_table(break_rows, [f"eps = {eps}" for eps in EPSILONS])
+    tests.test_worst_change(worst_change)
 
 # %%
 
 if MAIN:
-    def kernel_distance(Pi1: Tensor, Pi2: Tensor) -> float:
-        """||K1 - K2||_F of the two observers' normalised pair operators."""
-        return float(t.linalg.matrix_norm(normalized_pair_operator(Pi1) - normalized_pair_operator(Pi2), "fro"))
-    Pi = utils.ring_world(WIDE_TILT)
-    p = Pi.sum(1)
-    lifted_merges = {}
-    for name, other in [("merge states 0 and 1 (same group A)", 1), ("merge states 0 and 12 (across the kept split)", 12)]:
-        merged, index = utils.merge_states(Pi, 0, other)
-        lifted = utils.lift_merged_kernel(merged, index, p)
-        err, bound = misalignment_and_bound(Pi, lifted, 1)
-        lifted_merges[other] = lifted
-        print(f"{name}: misalignment {err:.3f}, ||K1 - K2||_F = {kernel_distance(Pi, lifted):.6f}, Eq. 3 bound {bound:.2f}")
-    within, across = lifted_merges[1], lifted_merges[12]
-    alpha = kernel_distance(Pi, within) / kernel_distance(Pi, across)
-    matched = (1 - alpha) * Pi + alpha * across
-    matched_error, matched_bound = misalignment_and_bound(Pi, matched, 1)
-    matched_distance = kernel_distance(Pi, matched)
-    assert math.isclose(matched_distance, kernel_distance(Pi, within), rel_tol=1e-10)
-    print(f"mix {alpha:.3f} across: misalignment {matched_error:.3f}, ||K1 - K2||_F = {matched_distance:.6f}, Eq. 3 bound {matched_bound:.2f}")
-    for k in (1, 2):
-        Phi, mu = spectral_embedding(Pi, k)
-        print(f"k = {k}: loss at the spectral embedding {float(population_prediction_loss(Phi, Phi, Pi)):.4f}, "
-              f"at the collapsed embedding {float(population_prediction_loss(t.zeros(N_STATES, k), t.zeros(N_STATES, k), Pi)):.4f}")
-
-# %%
-
-if MAIN:
-    eps_grid = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3]
+    SWEEP = (1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000)
     sweeps = {}
-    for label, tilt in [("gap 0.107", WIDE_TILT), ("gap 0.011", NARROW_TILT), ("tied (gap 0)", TIED_TILT)]:
-        Pi1 = utils.ring_world(tilt)
-        sweep = {"norm": [], "error": [], "bound": []}
-        for eps in eps_grid:
-            Pi2 = utils.perturb_positives(Pi1, eps, noise)
-            err, bound = misalignment_and_bound(Pi1, Pi2, 1)
-            sweep["norm"].append(kernel_distance(Pi1, Pi2))
-            sweep["error"].append(err)
-            sweep["bound"].append(bound)
-            print(f"{label:<13} eps = {eps:<7} ||K1 - K2||_F = {sweep['norm'][-1]:.5f}   misalignment {err:.4f}   Eq. 3 bound {bound:8.3f}")
-        sweeps[label] = sweep
-    
-    Pi = utils.ring_world(WIDE_TILT)
-    marked = {}
-    for label, other in [("merge in A (zero)", 1), ("merge across split", 12)]:
+    print("median error (10 to 90%), median bound, largest error / bound")
+    for town, Pi in towns.items():
+        sweeps[town] = {"pairs": list(SWEEP), "errors": [], "bounds": []}
+        for n in SWEEP:
+            runs = [misalignment_and_bound(utils.sample_pairs(Pi, n, seed), utils.sample_pairs(Pi, n, 1000 + seed), 1) for seed in range(100)]
+            errors, bounds = map(list, zip(*runs))
+            sweeps[town]["errors"].append(errors)
+            sweeps[town]["bounds"].append(bounds)
+            low, middle, high = np.quantile(errors, [0.1, 0.5, 0.9])
+            print(f"{town:<7} {n:>11,} pairs: error {middle:.3f} ({low:.3f} to {high:.3f}), bound {np.median(bounds):>7.3f}, largest share {max(e / b for e, b in runs):.2f}")
+    aimed = {}
+    for town in ("wide", "narrow"):
+        changed = worst_change(towns[town])
+        aimed[f"your change, {town}"] = error, bound = misalignment_and_bound(changed, towns[town], 1)
+        moved = float((changed - towns[town]).clamp_min(0).sum())
+        print(f"designed change, {town}: move {1e4 * moved:.1f} of 10,000 pairs, error {error:.3f}, bound {bound:.3f}, share {error / bound:.2f}")
+    utils.plot_error_and_bound(sweeps, aimed)
+
+# %%
+
+if MAIN:
+    Pi = towns["wide"]
+    for other in (1, 12):
         merged, index = utils.merge_states(Pi, 0, other)
         lifted = utils.lift_merged_kernel(merged, index, Pi.sum(1))
-        err, _ = misalignment_and_bound(Pi, lifted, 1)
-        marked[label] = (kernel_distance(Pi, lifted), max(err, 1e-6))  # a misalignment of 0 can't sit on a log axis: drawn at 1e-6
-    marked["partial cross-split mixture"] = (matched_distance, matched_error)
-    utils.plot_signature(sweeps, marked)
+        err, bound = misalignment_and_bound(Pi, lifted, 1)
+        size = float(t.linalg.matrix_norm(normalized_pair_operator(Pi) - normalized_pair_operator(lifted), 2))
+        x, y = needle(spectral_embedding(lifted, 1)[0], SPLITS, p)
+        G = utils.group_shares(lifted)
+        print(f"confuse houses 0 and {other:>2}: error {err:.3f}, ||K1 - K2||_2 = {size:.3f}, Eq. 3 bound {bound:.2f}")
+        print(f"    share of A-C pairs {100 * float(G[0, 2] + G[2, 0]):.1f}%, the needle turns by {abs(math.degrees(math.atan2(y, x))):.1f}°, predicted from the counts {abs(needle_angle(count_arrow(G))):.1f}°")
 
 # %%
 
@@ -294,97 +444,94 @@ if MAIN:
 
 if MAIN:
     Pi_state = utils.ring_world(WIDE_TILT)
-    for shared in (0.0, 0.8, 0.99):
+    for shared in (0.0, 0.5, 0.65, 0.7, 0.8):
         Pi, state, nuisance = utils.nuisance_world(Pi_state, 4, shared)
         Phi, mu = spectral_embedding(Pi, 3)
         nuisance_r2, state_r2 = nuisance_share(Phi, nuisance, state, Pi.sum(1))
-        print(f"shared = {shared:<4}: eigenvalues mu_1..mu_4 = {[round(float(m), 3) for m in mu[1:5]]}; "
-              f"share on nuisance {nuisance_r2:.3f}, on state {state_r2:.3f}")
+        print(f"shared = {shared:<4}: eigenvalues mu_1..mu_6 = {[round(float(m), 3) for m in mu[1:7]]}; "
+              f"share on colour {nuisance_r2:.3f}, on house {state_r2:.3f}")
 
 # %%
 
-def transport_edit(Phi_src: Tensor, Phi_tgt: Tensor, anchors: Tensor, edit_src: Tensor, p: Tensor) -> Tensor:
-    """Carry an edit of the source embedding into the target's coordinates, through a rotation fitted on the anchors only."""
-    k = Phi_src.shape[1]
+def cross_modal_error(Phi1: Tensor, house1: Tensor, p1: Tensor, Phi2: Tensor, house2: Tensor, p2: Tensor) -> float:
+    """RMS distance, after the best rotation, between the embeddings of two observations of one house with independent nuisances."""
+    n_houses, k = int(house1.max()) + 1, Phi1.shape[1]
+
+    def house_means(Phi: Tensor, house: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        p_house = t.zeros(n_houses, dtype=t.float64).index_add(0, house, p.double())
+        sums = t.zeros(n_houses, k, dtype=t.float64).index_add(0, house, p.double()[:, None] * Phi.double())
+        return sums / p_house[:, None], p_house
+
+    means1, p_house = house_means(Phi1, house1, p1)
+    means2, _ = house_means(Phi2, house2, p2)
+    C = (p_house[:, None] * means1).T @ means2
+    lengths = (p1 * Phi1.double().square().sum(1)).sum() + (p2 * Phi2.double().square().sum(1)).sum()
+    return float((lengths - 2 * t.linalg.svdvals(C).sum()).clamp_min(0).sqrt())
+
+
+if MAIN:
+    tests.test_cross_modal_error(cross_modal_error)
+
+# %%
+
+if MAIN:
+    PAIR_COUNTS = (3_000, 10_000, 100_000, 1_000_000, 10_000_000)
+    Pi_text, house_text, _ = utils.nuisance_world(Pi_state, 4, 0.0)  # good views: nothing but the house is shared
+    p_text = Pi_text.sum(1)
+    
+    def modality_gap(Pi_photo: Tensor, Pi_description: Tensor, house_photo: Tensor) -> float:
+        """The error between the best photo observer and the best description observer for two tables of pairs."""
+        photo, description = spectral_embedding(Pi_photo, 3)[0], spectral_embedding(Pi_description, 3)[0]
+        return cross_modal_error(photo, house_photo, Pi_photo.sum(1), description, house_text, p_text)
+    
+    gaps, floors = {}, {}
+    print(f"{'colour copied':>13} " + "".join(f"{n:>12,}" for n in PAIR_COUNTS) + f"{'exact tables':>14}{'squared':>9}")
+    for shared in (0.0, 0.5, 0.65, 0.7, 0.8):
+        Pi_photo, house_photo, _ = utils.nuisance_world(Pi_state, 4, shared)
+        gaps[shared] = [
+            [modality_gap(utils.sample_pairs(Pi_photo, n, seed), utils.sample_pairs(Pi_text, n, 1000 + seed), house_photo) for seed in range(30)]
+            for n in PAIR_COUNTS
+        ]
+        floors[shared] = modality_gap(Pi_photo, Pi_text, house_photo)
+        print(f"{shared:>13.0%} " + "".join(f"{np.median(errors):>12.3f}" for errors in gaps[shared]) + f"{floors[shared]:>14.3f}{floors[shared] ** 2:>9.2f}")
+    utils.plot_modality_gap(PAIR_COUNTS, gaps, floors)
+
+# %%
+
+def anchor_accuracy(Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, partners: Tensor) -> float:
+    """Fit a rotation from source rows `anchors` to target rows `partners`. How often is another state's nearest target row its own?"""
+    n, k = Phi_src.shape
     if len(anchors) < k:
-        raise ValueError(f"need at least k = {k} anchor states to fix a rotation, got {len(anchors)}")
-    Q = weighted_procrustes(Phi_tgt[anchors], Phi_src[anchors], p[anchors])
-    return edit_src.double() @ Q.T
-
-
-def edit_landing_accuracy(Phi_tgt: Tensor, start: Tensor, goal: Tensor, edit_tgt: Tensor) -> float:
-    """The exact state oracle: the fraction of edits whose start embedding plus edit has the goal as its nearest state."""
-    landed = Phi_tgt[start].double() + edit_tgt.double()
-    nearest = t.cdist(landed, Phi_tgt.double()).argmin(1)
-    return float((nearest == goal).double().mean())
+        raise ValueError(f"need at least k = {k} anchors to fix a rotation, got {len(anchors)}")
+    Q = weighted_procrustes(Phi_tgt[partners], Phi_src[anchors], p[anchors])
+    others = t.tensor([state for state in range(n) if state not in set(anchors.tolist())])
+    nearest = t.cdist(Phi_src[others].double() @ Q.T, Phi_tgt.double()).argmin(1)
+    return float((nearest == others).double().mean())
 
 
 if MAIN:
-    tests.test_transport_edit(transport_edit)
-    tests.test_edit_landing_accuracy(edit_landing_accuracy)
-
-# %%
-
-def compare_transport(
-    Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, shuffled_anchors: Tensor, directions: Tensor
-) -> dict[str, float]:
-    """Score the same ordered non-anchor edits with a real fit, shuffled fit, length control and no map."""
-    start, goal = utils.edit_pairs(len(p), anchors)
-    edit = Phi_src[goal] - Phi_src[start]
-    shuffled = Phi_tgt.clone()
-    shuffled[anchors] = Phi_tgt[shuffled_anchors]
-    random_edit = directions / directions.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
-    candidates = {
-        "real map": transport_edit(Phi_src, Phi_tgt, anchors, edit, p),
-        "shuffled anchors": transport_edit(Phi_src, shuffled, anchors, edit, p),
-        "random edit": transport_edit(Phi_src, Phi_tgt, anchors, random_edit, p),
-        "untransported": edit,
-    }
-    return {name: edit_landing_accuracy(Phi_tgt, start, goal, candidate) for name, candidate in candidates.items()}
-
-
-if MAIN:
-    tests.test_compare_transport(compare_transport)
+    tests.test_anchor_accuracy(anchor_accuracy)
 
 # %%
 
 if MAIN:
-    def transport_inputs(seed: int, sigma: float, k: int = 3, n_anchors: int = 8):
-        """Keep the anchor set and random coordinates paired across changes to sigma."""
-        Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
-        Phi_src, _ = spectral_embedding(Pi1, k)
-        Phi_tgt, _ = spectral_embedding(Pi2, k)
-        generator = make_generator(seed + 1)
-        Phi_tgt = Phi_tgt @ utils.random_rotation(k, generator)
-        anchors = t.randperm(30, generator=generator)[:n_anchors]
-        return Phi_src, Phi_tgt, Pi1.sum(1), anchors, generator
-    # Trace one edit from seed 0. Neither state 1 nor state 2 is an anchor.
-    for sigma in (0.0, 0.2):
-        src, tgt, p, anchors, _ = transport_inputs(0, sigma)
-        landed = tgt[1] + transport_edit(src, tgt, anchors, src[2] - src[1], p)
-        nearest = (tgt - landed).norm(dim=1).argmin()
-        print(f"sigma = {sigma}, edit 1 -> 2, nearest target state = {nearest.item()}")
-
-# %%
-
-if MAIN:
-    def transport_trial(seed: int, sigma: float, k: int = 3, n_anchors: int = 8) -> dict[str, float]:
-        """One world pair with the same held-out edits in every condition."""
-        src, tgt, p, anchors, generator = transport_inputs(seed, sigma, k, n_anchors)
-        shuffled_anchors = anchors[t.randperm(len(anchors), generator=generator)]
-        n_held = len(p) - len(anchors)
-        directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
-        return compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
-    # First average within each world, then give each world the same weight.
-    names = ("real map", "shuffled anchors", "random edit", "untransported")
-    print(f"{'sigma':>6}  " + "  ".join(f"{name:>16}" for name in names))
+    mapped = {}
+    print(f"{'sigma':>6}{'3 anchors':>11}{'4':>7}{'8':>7}{'16':>7}{'shuffled':>10}{'median misalignment':>21}{'correlation with accuracy':>27}")
     for sigma in (0.0, 0.1, 0.2, 0.4):
-        trials = [transport_trial(seed, sigma) for seed in range(10)]
-        print(f"{sigma:>6}  " + "  ".join(f"{np.mean([trial[name] for trial in trials]):>16.2f}" for name in names))
-        if sigma == 0:
-            shuffled_scores = [trial["shuffled anchors"] for trial in trials]
-    print(f"Shuffled anchors at sigma = 0, range across worlds: {min(shuffled_scores):.3f} to {max(shuffled_scores):.3f}")
-    tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
+        table, errors = [], []
+        for seed in range(30):
+            Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
+            generator = make_generator(seed + 1)
+            source, target = spectral_embedding(Pi1, 3)[0], spectral_embedding(Pi2, 3)[0] @ utils.random_rotation(3, generator)
+            weights, order = Pi1.sum(1), t.randperm(30, generator=generator)
+            row = [anchor_accuracy(source, target, weights, order[:n], order[:n]) for n in (3, 4, 8, 16)]
+            table.append([*row, anchor_accuracy(source, target, weights, order[:8], order[:8].roll(1))])
+            errors.append(misalignment(target, source, weights))
+        mapped[sigma] = (errors, [row[2] for row in table])
+        means = np.mean(table, axis=0)
+        correlation = f"{np.corrcoef(*mapped[sigma])[0, 1]:.2f}" if sigma else "-"
+        print(f"{sigma:>6}{means[0]:>11.2f}{means[1]:>7.2f}{means[2]:>7.2f}{means[3]:>7.2f}{means[4]:>10.2f}{np.median(errors):>21.2f}{correlation:>27}")
+    utils.plot_anchor_accuracy(mapped)
 
 # %%
 
@@ -394,12 +541,14 @@ if MAIN:
         "Q2": "",  # "a" to "e"
         "Q3": "",  # "a" to "e"
         "Q4": "",  # "a" to "e"
+        "Q5": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
         "Q2": "",
         "Q3": "",
         "Q4": "",
+        "Q5": "",
     }
 
 # %%
@@ -408,10 +557,11 @@ if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
     from quiz import Interval, Quiz
     quiz = Quiz({
-        "Q1": Interval("c", points=3),
-        "Q2": Interval("d", points=2),
-        "Q3": Interval("b", points=3),
-        "Q4": Interval("a", points=2),
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("e", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("d", points=2),
+        "Q5": Interval("b", points=2),
     })
     quiz.score(my_answers)
 
@@ -424,57 +574,45 @@ if MAIN:
         """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
         return "abcde"[bisect_right(edges, value)]
     
+    def separate_piles(Pi: Tensor, n_pairs: int, k: int, n_runs: int = 100) -> list[float]:
+        """Errors between pairs of observers whose piles were drawn separately."""
+        return [misalignment_and_bound(utils.sample_pairs(Pi, n_pairs, seed), utils.sample_pairs(Pi, n_pairs, 1000 + seed), k)[0] for seed in range(n_runs)]
+    
     started = time.perf_counter()
-    Pi_narrow = utils.ring_world(NARROW_TILT)
-    q1_values = [
-        misalignment_and_bound(Pi_narrow, utils.perturb_positives(Pi_narrow, 3e-3, utils.marginal_preserving_noise(N_STATES, seed)), 1)[0]
-        for seed in range(50)
-    ]
-    q1_value = float(np.mean(q1_values))
-    print(f"Q1: narrow gap, eps = 0.003, mean misalignment over 50 nudge patterns: {q1_value:.3f} (single draws {min(q1_values):.3f} to {max(q1_values):.3f})")
-    print(f"    seeds 0 and 6: {q1_values[0]:.3f}, {q1_values[6]:.3f}. Even and odd means: {np.mean(q1_values[::2]):.3f}, {np.mean(q1_values[1::2]):.3f}")
-    
-    Pi_wide = utils.ring_world(WIDE_TILT)
-    p_wide = Pi_wide.sum(1)
+    q1 = separate_piles(utils.ring_world(0.04), 10_000, 1)
+    print(f"Q1: tilt 0.04, 10,000 pairs, k = 1: median {np.median(q1):.3f} (even seeds {np.median(q1[::2]):.3f}, odd seeds {np.median(q1[1::2]):.3f})")
     q2 = {}
-    for k, other in [(2, 6), (1, 6), (2, 12)]:
-        merged, index = utils.merge_states(Pi_wide, 0, other)
-        q2[(k, other)] = misalignment_and_bound(Pi_wide, utils.lift_merged_kernel(merged, index, p_wide), k)[0]
-    q2_value = q2[(2, 6)]
-    print(f"Q2: merge state 0 with state 6, k = 2: {q2_value:.3f}; with k = 1: {q2[(1, 6)]:.3f}; merge with state 12, k = 2: {q2[(2, 12)]:.3f}")
-    
-    Pi_tied = utils.ring_world(TIED_TILT)
-    _, mu_tied = spectral_embedding(Pi_tied, 2)
-    q3_gap = float(mu_tied[2] - mu_tied[3])
-    q3_k2 = [
-        misalignment_and_bound(Pi_tied, utils.perturb_positives(Pi_tied, 1e-3, utils.marginal_preserving_noise(N_STATES, seed)), 2)[0]
-        for seed in range(20)
-    ]
-    q3_k1 = [
-        misalignment_and_bound(Pi_tied, utils.perturb_positives(Pi_tied, 1e-3, utils.marginal_preserving_noise(N_STATES, seed)), 1)[0]
-        for seed in range(20)
-    ]
-    q3_value = float(np.mean(q3_k2))
-    print(f"Q3: tied world, mu_2 - mu_3 = {q3_gap:.3f}; mean misalignment over 20 nudge patterns, k = 2: {q3_value:.3f} ({min(q3_k2):.3f} to {max(q3_k2):.3f}); k = 1: {np.mean(q3_k1):.3f}")
-    
-    Pi2 = utils.ring_world(WIDE_TILT)
-    Pi1 = utils.perturb_positives(Pi2, 3e-5, utils.marginal_preserving_noise(N_STATES))
-    (err_old, bound_old), (err_new, bound_new) = misalignment_and_bound(Pi1, Pi2, 1), misalignment_and_bound(2 * Pi1 - Pi2, Pi2, 1)
-    q4_value = 100 * err_new / bound_new
-    print(f"Q4: bound {bound_old:.5f} -> {bound_new:.5f}, ratio {bound_new / bound_old:.3f}; measured misalignment {err_old:.5f} -> {err_new:.5f}, ratio {err_new / err_old:.3f}; new error / new bound: {q4_value:.2f}%")
+    for other, k in [(6, 2), (6, 1), (12, 2)]:
+        merged, index = utils.merge_states(towns["wide"], 0, other)
+        q2[(other, k)] = misalignment_and_bound(towns["wide"], utils.lift_merged_kernel(merged, index, towns["wide"].sum(1)), k)[0]
+    print(f"Q2: confuse 0 and 6: k = 2 {q2[(6, 2)]:.3f}, k = 1 {q2[(6, 1)]:.3f}. Confuse 0 and 12, k = 2: {q2[(12, 2)]:.3f}")
+    q3 = {k: separate_piles(towns["tied"], 10_000, k) for k in (1, 2, 3)}
+    wide_two = separate_piles(towns["wide"], 10_000, 2)
+    print(f"Q3: tied town, 10,000 pairs: " + ", ".join(f"k = {k} median {np.median(v):.3f}" for k, v in q3.items())
+          + f" (k = 2: even seeds {np.median(q3[2][::2]):.3f}, odd seeds {np.median(q3[2][1::2]):.3f}). Wide town, k = 2: {np.median(wide_two):.3f}")
+    q4 = [misalignment_and_bound(*utils.sample_overlapping_pairs(towns["tied"], 9_000, 1_000, seed), 1)[0] for seed in range(400)]
+    print(f"Q4: tied town, 9,000 of 10,000 pairs shared: median {np.median(q4):.3f} (even seeds {np.median(q4[::2]):.3f}, odd seeds {np.median(q4[1::2]):.3f})")
+    x = float(count_arrow(utils.group_shares(towns["narrow"]))[0])
+    up = utils.push_arrow_up(towns["narrow"], 1.01 * x)
+    half = towns["narrow"] + 0.5 * (worst_change(towns["narrow"]) - towns["narrow"])
+    q5, q5_bound = misalignment_and_bound(up, towns["narrow"], 1)
+    q5_half, _ = misalignment_and_bound(half, towns["narrow"], 1)
+    moved = 10_000 * float((up - towns["narrow"]).clamp_min(0).sum())
+    print(f"Q5: push up by 1.01 x: {moved:.1f} of 10,000 pairs moved, error {q5:.3f}, bound {q5_bound:.3f}. Half of the push to the left: error {q5_half:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     
-    utils.plot_quiz_runs(
-        q1={"per nudge pattern": q1_values, "mean": [q1_value]},
-        q2={"state 6, k = 2": [q2_value], "state 6, k = 1": [q2[(1, 6)]], "state 12, k = 2": [q2[(2, 12)]]},
-        q3={"k = 2": q3_k2, "mean (2)": [q3_value], "k = 1": q3_k1, "mean (1)": [np.mean(q3_k1)]},
-        q4={"original": [100 * err_old / bound_old], "doubled": [q4_value]},
-    )
+    utils.plot_quiz_runs([
+        ("Q1. Tilt 0.04", {"10,000 pairs": q1}),
+        ("Q2. Confuse two houses, wide", {"0, 6\nk = 1": [q2[(6, 1)]], "0, 6\nk = 2": [q2[(6, 2)]], "0, 12\nk = 2": [q2[(12, 2)]]}),
+        ("Q3. Tied town, 10,000 pairs", {f"k = {k}": v for k, v in q3.items()}),
+        ("Q4. Tied town, k = 1", {"separate\npiles": q3[1], "90%\nshared": q4}),
+        ("Q5. One push, narrow town", {"left,\nhalf": [q5_half], "up": [q5], "left": [aimed["your change, narrow"][0]]}),
+    ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.30, 0.55, 0.85, 1.10], "Q2": [0.01, 0.25, 0.50, 1.0],
-             "Q3": [0.01, 0.30, 0.60, 1.0], "Q4": [5, 10, 25, 50]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4": q4_value}
+    EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.2, 0.4, 0.7, 1.0],
+             "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.2, 0.5, 0.9, 1.3]}
+    measured = {"Q1": np.median(q1), "Q2": q2[(6, 2)], "Q3": np.median(q3[2]), "Q4": np.median(q4), "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
