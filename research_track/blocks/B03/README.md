@@ -972,7 +972,7 @@ No code this time. Each week ended with a claim, and each claim has a rival: ano
 | **W15** For small steps, three heads read the wave | **E** Cut the wave to the length of what it leaves over | **5** The probe learned a rule that fits new nouns, too |
 | | **F** Delete one of each pair, or both. Do the same with unrelated neurons | |
 
-Then pick one claim, and write down a result that would have made you side with its rival.
+Then take the claim that you chose in W05. (None yet? Use one of these five.) Suppose it turns out true. What is the simplest other story that would explain it? Write down a result that would make you side with that story.
 
 <details><summary>Answer</summary>
 
@@ -989,6 +989,18 @@ Could the same scores still tell you the number in that W14 example? Imagine bot
 B is left over. It shows that a straight line through the states can tell the place. It doesn't show that any head uses that line. The step of one whole period did that. Up to 200 places, the heads hardly noticed the line.
 
 </details>
+
+**Now build your simpler story.** Take half an hour, in place of the bonus below. Start from the code of the week that your claim comes from. Use the examples that gave you the idea to build both stories. Give them the same cases and count how far each gets. For W30 reserve **fresh families of examples** whose outcomes you haven't seen or used, even in a course average. Keep variations of one example together. If all the results are already public to you, write a recipe for generating new cases and leave it unrun.
+
+Here are three rivals you've met.
+
+- the word's own vector, before any block has run (W01)
+- a push of the same size in a random direction (W11)
+- labels dealt out by coin flips (W13)
+
+Does the simple story get as far as your claim? Then you've found out early. In W30 you'll look for a case where the two disagree.
+
+Or has another result caught your eye since W05? Change your question now, and start with its simplest rival. ([The whole path](../../guides/thesis.md))
 
 ### Bonus · The same question in the catalog
 

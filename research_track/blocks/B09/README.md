@@ -782,6 +782,14 @@ The coin "catches" 67% of the mistakes in the stories. It rings about once per r
 
 W59 brings this problem back: the same alarm, with other customers.
 
+**Keep your own question, or let it go?** Take 15 minutes, in place of the bonus below. The 77% above came with a warning: we'd seen the stories before we picked that network. So go through what you've found since W30, and cross out every result on examples that helped you choose your claim. Let the question go if
+
+- the simpler story does just as well on what's left,
+- no result you can think of would change your mind, or
+- the test that could settle it is out of reach.
+
+Letting go for a good reason is a success. "The simpler story is enough" is a finding too, and you have the comparison that shows it. Take that to W55. If you keep your question, shrink the sentence until it says no more than your results do. ([The whole path](../../guides/thesis.md))
+
 ### Bonus · The same question in the toy loop
 
 Now the toy loop's sensors get rotated and shifted. The model's answers stay exactly the same, but the monitor sees its inputs in other coordinates. The test scenes also have more extreme observations than before.

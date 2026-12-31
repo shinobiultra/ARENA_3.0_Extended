@@ -4,7 +4,7 @@ Keep one small note per experiment. For a quick reading, one sentence about the 
 
 - **Question and control.** Name the figure or comparison, the experimental unit and split, the main effect you expect and one rival explanation.
 - **Evidence.** Write the result and its uncertainty, including missing cases and one disagreement you can replay. Record the model and tokenizer revision, hook location, index convention, threshold and exact data available to each reader if those details affect the comparison.
-- **Decision.** State the narrowest claim the result supports and the smallest next change that could disprove it. Say which parts of a published experiment you matched and which changed. If a public review altered your interpretation, point to the objection and show what changed.
+- **Decision.** State the narrowest claim the result supports and the smallest next change that could disprove it. Name the examples that helped you choose the claim. They can't test it any more. Say which parts of a published experiment you matched and which changed. If a public review altered your interpretation, point to the objection and show what changed.
 
 ## Come back on a different day
 

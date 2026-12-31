@@ -137,7 +137,7 @@
         "G45"
       ],
       "investigation": "Take W44's alarm and two trained monitors from plain sums to the same sums told as short stories. All weights and thresholds stay as they are.",
-      "output": "Write the threshold and the score. For each alarm, report the share of mistakes caught in time and the number of rings in a right run, in both places.",
+      "output": "Write the threshold and the score. For each alarm, report the share of mistakes caught in time and the number of rings in a right run, in both places. Then decide whether your own question is worth keeping.",
       "check": "Compare with a coin and with a rival that knows nothing about the model. Count how many mistakes of each kind your monitors learned from.",
       "statistics": {
         "family": "Many tries",

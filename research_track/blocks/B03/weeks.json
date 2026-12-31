@@ -111,7 +111,7 @@
         "A16"
       ],
       "investigation": "Fit local and global linear estimates around a periodic variable, then select a held-out location where they disagree.",
-      "output": "Predict where local and global linear estimators disagree. Test one intervention there.",
+      "output": "Predict where local and global linear estimators disagree. Test one intervention there. Then build the simplest other story for your own claim from W05.",
       "check": "Match the edit size and test the predicted direction before extending to a text task.",
       "statistics": {
         "family": "Many tries",

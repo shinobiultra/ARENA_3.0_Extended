@@ -1074,6 +1074,10 @@ Only the rival of claim 2 survives, so the claim has to shrink: this score stops
 
 </details>
 
+**Choose a question for the year.** Which result of these five weeks surprised you most? Go one step further than the week did, and write that step down as a sentence that could be wrong. W04 moved countries, for example. *It works for cities and the countries they're in, too* would be a step.
+
+That's your sentence for this week's note, so it takes no extra time. You'll come back to it in W15, W30, W45 and W55, and you may still swap it for a better one. ([The whole path](../../guides/thesis.md))
+
 ### Bonus · The same question in small examples
 
 A verbalizer proposes one of four color words. A reconstructor returns a vector for the word. A separate oracle gives the original color. Imagine that the true color is blue but the red word reconstructs the state best.

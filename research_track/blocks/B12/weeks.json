@@ -12,7 +12,7 @@
         "A28"
       ],
       "investigation": "Let Qwen add up the same bill twice, with its lines in another order, and ask whether its doubt tells you which total is wrong. Then copy states from one order into the other, and look for the place where they part ways.",
-      "output": "Write Qwen's doubt, a test in which the rival explanation can't help, and a hook that copies states. Rewrite the claim in one sentence.",
+      "output": "Write Qwen's doubt, a test in which the rival explanation can't help, and a hook that copies states. Rewrite the claim in one sentence. For your project, find another way to get the same number. Can you hold that factor fixed?",
       "check": "Run a score that can't know the answer through your test. Say what an honest model would get, and what you would take back.",
       "statistics": {
         "family": "Training variation",
@@ -32,7 +32,7 @@
         "A64"
       ],
       "investigation": "A shop can check 20 of every 100 totals by hand. Compare the alarms that choose them, once by the mistakes they catch and once by the euros they save.",
-      "output": "Write what the shop still loses after its checks. Compare Qwen's doubt with rules that need no model, and then build an alarm of your own.",
+      "output": "Write what the shop still loses after its checks. Compare Qwen's doubt with rules that need no model, and then build an alarm of your own. For your project, name the costliest mistake and who pays for it.",
       "check": "Say what a miss costs, and who pays for it, before you look at any alarm. Compare alarms only at the same number of checks.",
       "statistics": {
         "family": "Paired effects",
@@ -52,7 +52,7 @@
         "A67"
       ],
       "investigation": "Store Qwen in fewer bits, and let it judge the totals that the full Qwen wrote. Find out which of your tests would notice if it broke.",
-      "output": "Write the rounding. Then plant mistakes under the bills, and count how often the alarm rings for them, for right totals and for Qwen's own mistakes.",
+      "output": "Write the rounding. Then plant mistakes under the bills, and count how often the alarm rings for them, for right totals and for Qwen's own mistakes. For your project, break your tool on purpose. Which check catches the fault?",
       "check": "Say what each test would show for a judge that always rings, and for one that never does. Say what a planted mistake tells you about real ones.",
       "statistics": {
         "family": "Thresholds and prevalence",
@@ -72,7 +72,7 @@
         "L2"
       ],
       "investigation": "Take the same alarm to customers who buy fewer things, and to customers with a voucher. Leave its cut-off alone.",
-      "output": "Write recall, false alarms and precision for any mix of bills, and the textbook's forecast for a new mix. Compare the forecast with what the alarm does.",
+      "output": "Write recall, false alarms and precision for any mix of bills, and the textbook's forecast for a new mix. Compare the forecast with what the alarm does. For your project, score a chance rule and try a different mix of examples.",
       "check": "Ask what an alarm would get that rings at random, just as often. Say what could still happen, although it never did in your data.",
       "statistics": {
         "family": "Power and decisions",
@@ -92,7 +92,7 @@
         "L19"
       ],
       "investigation": "An examiner attacks the claim, one round at a time. Say before each round whether it survives, and attack it yourself as well.",
-      "output": "Write a test that holds a second rival fixed, and a rival of your own. End with one sentence, one figure with its strongest counterexample, and the command that draws it again.",
+      "output": "Write a test that holds a second rival fixed, and a rival of your own. End with one sentence, one figure with its strongest counterexample, and the command that draws it again. For your project, answer the strongest objection. Sign the claim you can defend and list which examples could still test it.",
       "check": "Say what would sink the claim before you ask about new bills. Name the bills, the comparison and the limit.",
       "statistics": {
         "family": "Averaging",
