@@ -16,6 +16,8 @@ Use these activities as substitutions within the 60 weeks. Keep your answers in 
 
 ## Pick one comparison
 
+- **Can you separate a binding rule from copying a whole answer?** Try [the W03 glyph lab](http://127.0.0.1:18505/?week=W03&practice=lab-Binding-01-Binding). After the experiment open **Take your result to G13**. Use the G13 link below the question to compare your design with the Goodfire reading.
+
 - **Can two hidden memories look like one?** Try [shifting the bell in W07](http://127.0.0.1:18505/?week=W07&practice=C17). The other [math investigations](README.md#try-to-break-a-measurement) test feature axes, warning signs and the price of a second opinion.
 
 - **Can loss fall while the model gets worse at the one answer you care about?** Begin with [W01 recall](http://127.0.0.1:18505/?week=W01&practice=return-M01-recall), then compare [a pair of fair bits](http://127.0.0.1:18505/?week=W03&practice=return-M01-change) and [a target embedded in a sequence](http://127.0.0.1:18505/?week=W09&practice=return-M01-transfer). Each of the 26 topics has three worked checks on the dates already in the course.

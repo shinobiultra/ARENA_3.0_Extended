@@ -19,6 +19,15 @@
 3. **Run one test.** Choose a [short methods exercise](ARENA-V/Studio/Methods/README.md), a [longer lab](ARENA-V/Studio/README.md) or one of the [seven Alchemy units](../ALCHEMY.md). Each Alchemy pilot lets you download a Python starter before revealing its solution.
 4. **Try to overturn your result.** Use the [experiment handbook](ARENA-V/Studio/Atlas/Handbook.md) to choose a control and the [research protocol](ARENA-V/Studio/Research/Protocol.md) to separate exploration from evaluation. State which outcomes would leave your explanations tied.
 
+## Take a notebook result to a reading
+
+After trying any of the 98 labs and warm-ups or 16 short course labs, open **Take your result to…** on its practice page. Write down what you expect to carry over. Under **Try a connected case**, follow the reading code and use **Locate the evidence** to check your prediction. The reading links back to the lab.
+
+- In W03, **What binds a word to an object?** leads to Goodfire **G13**. Find a donor that forces two plausible binding rules to disagree.
+- In W11, **How much can fit on a line?** leads to Anthropic **A11**. Keep the two feature frequencies fixed and change how often they occur together. Does the cost of sharing a line change?
+
+These are optional questions about applying a method. The readings keep their original weeks, so a link may take you ahead or back. Record your answer before changing pages.
+
 ## Try a course exercise twice
 
 In **All weeks**, filter by **External course** for 20 routes into the weekly comparisons. In W33, open the seventh Alchemy pilot and fit a two-caption policy. Then open **C02** and predict a second batch of photos. Decide how to distinguish a change in the captioner’s behavior on the same photos from a change in which photos appear. The [MIT intensive](https://eecsis.mit.edu/plugins/IAP2027.html) inspired the forecast format. The example and numbers are ours.
