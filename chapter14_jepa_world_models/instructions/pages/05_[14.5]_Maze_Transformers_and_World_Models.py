@@ -15,7 +15,7 @@ metadata = [
     {'title': 'Mazes and a solver', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Behaviour', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Does it know the walls?', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Edit a wall', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Who reads the walls?', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

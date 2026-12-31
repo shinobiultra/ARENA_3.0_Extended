@@ -314,18 +314,42 @@ if MAIN:
 
 # %%
 
-def train_maze_transformer(puzzles, n_layers=4, steps=12_000, batch_size=128, lr=1e-3, seed=0, progress=True):
-    """Train a MazeTransformer on `puzzles`; returns (model, list of per-step losses)."""
+class BatchMaker:
+    """Training rows in the format of tokenize_maze_adjacency, with a fresh random passage order and orientation, built on the GPU."""
+
+    def __init__(self, puzzles):
+        n, most = len(puzzles), max(len(p.maze.edges) for p in puzzles)
+        paths = [bfs_shortest_path(p.maze, p.origin, p.target) + (PATH_END,) for p in puzzles]
+        longest = max(len(path) for path in paths)
+        self.edges = t.tensor([sorted(p.maze.edges) + [(PAD, PAD)] * (most - len(p.maze.edges)) for p in puzzles], device=device)
+        self.n_edges = t.tensor([len(p.maze.edges) for p in puzzles], device=device)
+        self.tail = t.tensor(  # the question and the answer, everything after the list
+            [[ADJ_END, ORIGIN, p.origin, TARGET, p.target, PATH_START, *path] + [PAD] * (longest - len(path)) for p, path in zip(puzzles, paths)], device=device
+        )
+        self.n, self.most = n, most
+
+    def __call__(self, index):
+        """Tokens [batch, seq] and prefix lengths [batch] for the puzzles in `index`."""
+        n_edges, batch = self.n_edges[index], len(index)
+        unused = t.arange(self.most, device=device)[None] >= n_edges[:, None]
+        order = (t.rand(batch, self.most, device=device) + 2 * unused).argsort(1)  # unused slots go last
+        edges = self.edges[index].gather(1, order[:, :, None].expand(-1, -1, 2))
+        flip = t.rand(batch, self.most, 1, device=device) < 0.5
+        x = t.full((batch, 2 * self.most + self.tail.shape[1]), PAD, device=device)
+        x[:, : 2 * self.most] = t.where(flip, edges.flip(-1), edges).flatten(1)
+        x.scatter_(1, 2 * n_edges[:, None] + t.arange(self.tail.shape[1], device=device), self.tail[index])
+        return x, 2 * n_edges + 6
+
+
+def train_maze_transformer(make_batch, n_layers=4, steps=12_000, batch_size=128, lr=1e-3, seed=0, progress=True):
+    """Train a MazeTransformer on a BatchMaker's puzzles; returns (model, list of per-step losses)."""
     t.manual_seed(seed)
-    rng = random.Random(seed)
     model = MazeTransformer(n_layers).to(device)
-    opt = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    opt = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01, fused=device.type == "cuda")
     sched = t.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=0.05)
     losses = []
-    for step in tqdm(range(steps), disable=not progress, desc=f"{n_layers}-layer"):
-        batch = [puzzles[rng.randrange(len(puzzles))] for _ in range(batch_size)]
-        x, prefix_len = batch_tokens(batch, seed=seed * 1_000_003 + step)
-        x, prefix_len = x.to(device), prefix_len.to(device)
+    for _ in tqdm(range(steps), disable=not progress, desc=f"{n_layers}-layer"):
+        x, prefix_len = make_batch(t.randint(make_batch.n, (batch_size,), device=device))
         with t.autocast(device.type, dtype=t.bfloat16, enabled=device.type == "cuda"):
             logits = model(x)
         loss = path_loss(logits.float(), x, prefix_len)
@@ -334,14 +358,20 @@ def train_maze_transformer(puzzles, n_layers=4, steps=12_000, batch_size=128, lr
         t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         sched.step()
-        losses.append(loss.item())
-    return model.eval(), losses
+        losses.append(loss.detach())
+    return model.eval(), t.stack(losses).tolist()
 
 # %%
 
 if MAIN:
+    make_batch = BatchMaker(train_puzzles)
+    for row, puzzle in zip(make_batch(t.arange(20, device=device))[0].tolist(), train_puzzles):
+        list_end = row.index(ADJ_END)
+        assert {tuple(sorted(row[k : k + 2])) for k in range(0, list_end, 2)} == puzzle.maze.edges, "a row lists other passages than its maze has"
+        assert row[list_end : row.index(PATH_END) + 1] == tokenize_maze_adjacency(puzzle)[0][2 * len(puzzle.maze.edges) :]
+    
     start = time.time()
-    model, train_losses = train_maze_transformer(train_puzzles)
+    model, train_losses = train_maze_transformer(make_batch)
     print(f"trained in {time.time() - start:.0f}s on {device}; final loss {np.mean(train_losses[-200:]):.3f}")
     fig, ax = plt.subplots(figsize=(5.5, 3.2))
     ax.plot(range(100, len(train_losses) + 1), np.convolve(train_losses, np.ones(100) / 100, mode="valid"), color="#1c7ed6", label="solver")
