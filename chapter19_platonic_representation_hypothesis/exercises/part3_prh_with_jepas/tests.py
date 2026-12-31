@@ -146,8 +146,8 @@ def test_spectral_embedding(student_fn):
     Phi, mu = student_fn(Pi, 1)
     g = utils.group_of_state()
     side = (g >= 2).double()  # the AB | CD split
-    assert abs(float(t.corrcoef(t.stack([Phi[:, 0], side]))[0, 1])) > 0.999, "the wide-gap world's first mode should be AB | CD"
-    assert abs(float(mu[1] - mu[2]) - 0.1071) < 1e-3, "the eigengap of the wide world should be about 0.107"
+    assert abs(float(t.corrcoef(t.stack([Phi[:, 0], side]))[0, 1])) > 0.999, "the wide town's first direction should be AB | CD"
+    assert abs(float(mu[1] - mu[2]) - 0.6 / 6.5) < 1e-6, "the eigengap of the wide town should be 0.092"
     print("All tests in `test_spectral_embedding` passed!")
 
 
@@ -307,48 +307,160 @@ def test_bound_on_random_worlds(student_fn, n_worlds: int = 300, max_ratio: floa
     print(f"All tests in `test_bound_on_random_worlds` passed! (largest misalignment / bound = {max(ratios):.3f})")
 
 
-def _oracle_heldout(Phi1: np.ndarray, Phi2: np.ndarray, p: np.ndarray, fit: np.ndarray) -> float:
-    """Fit the rotation on the `fit` rows only (sqrt(p)-weighted scipy Procrustes), then the p-weighted RMS on the other rows."""
-    w = np.sqrt(p[fit])[:, None]
-    R, _ = scipy.linalg.orthogonal_procrustes(w * Phi2[fit], w * Phi1[fit])
-    held = ~fit
-    return float(np.sqrt((p[held] * ((Phi2[held] @ R - Phi1[held]) ** 2).sum(1)).sum() / p[held].sum()))
-
-
-def test_heldout_misalignment(student_fn):
-    n, k = 20, 2
-    p = _random_kernel(n, 21).sum(1)
-    g = utils.make_generator(22)
+def test_misalignment(student_fn):
+    n, k = 15, 3
+    p = _random_kernel(n, 5).sum(1)
+    g = utils.make_generator(6)
     Phi2 = t.randn(n, k, generator=g, dtype=t.float64)
-    Q0 = t.from_numpy(_random_rotation(k, 23))
-    fit = t.arange(n) % 2 == 0
-    # an exact rotation on every state: nothing is left on the held-out states either
-    assert student_fn(Phi2 @ Q0.T, Phi2, p, fit) < 1e-8, "an exact rotation should leave no held-out misalignment"
-    # a noisy pair, non-uniform marginal: matches the numpy oracle (rotation fitted on `fit` with weights p, error on the rest, weighted by p)
+    Q0 = t.from_numpy(_random_rotation(k, 7))
+    assert student_fn(Phi2 @ Q0.T, Phi2, p) < 1e-7, "an exact rotation should leave no error"
     Phi1 = Phi2 @ Q0.T + 0.3 * t.randn(n, k, generator=g, dtype=t.float64)
-    want = _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), fit.numpy())
-    got = student_fn(Phi1, Phi2, p, fit)
-    assert abs(got - want) < 1e-8, f"held-out misalignment {got:.5f}, expected {want:.5f}: fit on the `fit` states only, weight by p, divide by the held-out p mass"
-    # the two observers agree on the fit states only. The held-out states are unrelated, and a rotation fitted on them would hide that
-    Phi1 = t.where(fit[:, None], Phi2 @ Q0.T, t.randn(n, k, generator=g, dtype=t.float64))
-    want = _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), fit.numpy())
-    got = student_fn(Phi1, Phi2, p, fit)
-    assert want > 0.5 and abs(got - want) < 1e-8, f"held-out misalignment {got:.5f}, expected {want:.5f}: the rotation must come from the fit states, not the held-out ones"
-    # swapping the roles of the two halves changes the answer: the mask is not symmetric
-    assert abs(student_fn(Phi1, Phi2, p, ~fit) - _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), ~fit.numpy())) < 1e-8
-    try:
-        student_fn(Phi1, Phi2, p, t.ones(n, dtype=t.bool))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("with no held-out states there is nothing to evaluate: raise ValueError")
-    try:
-        student_fn(Phi1, Phi2, p, t.zeros(n, dtype=t.bool))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("An empty fit set cannot identify a rotation. Raise ValueError.")
-    print("All tests in `test_heldout_misalignment` passed!")
+    heavy = t.full((n,), 1e-3, dtype=t.float64)
+    heavy[:3] = 1.0
+    for weights in (p, heavy / heavy.sum()):
+        want = _oracle_misalignment(Phi1.numpy(), Phi2.numpy(), weights.numpy())
+        got = float(student_fn(Phi1, Phi2, weights))
+        assert abs(got - want) < 1e-8, (
+            f"error {got:.5f}, expected {want:.5f}: fit Q with the weights, sum the squared differences over the coordinates, weight the houses by p, then take the root"
+        )
+    # one number per house: opposite signs are the same observer, and two uncorrelated splits are as far apart as possible
+    splits = utils.two_splits()
+    uniform = t.full((24,), 1 / 24, dtype=t.float64)
+    assert student_fn(splits[:, :1], -splits[:, :1], uniform) < 1e-7, "for k = 1 the rotation is a sign"
+    assert abs(float(student_fn(splits[:, :1], splits[:, 1:], uniform)) - 2**0.5) < 1e-9
+    print("All tests in `test_misalignment` passed!")
+
+
+def test_needle(student_fn):
+    splits = utils.two_splits()
+    uniform = t.full((24,), 1 / 24, dtype=t.float64)
+    for degrees in (0.0, 30.0, 80.0, -35.0):
+        c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+        Phi = c * splits[:, :1] + s * splits[:, 1:]
+        for sign in (1, -1):
+            out = student_fn(sign * Phi, splits, uniform)
+            assert tuple(out.shape) == (2,), f"return one tensor of shape [2], got {tuple(out.shape)}"
+            assert np.allclose(out.numpy(), [c, s], atol=1e-9), (
+                f"a mixture at {degrees} degrees should give ({c:.3f}, {s:.3f}), also with all signs flipped; got {out.tolist()}"
+            )
+    # an embedding that also follows something else has a shorter needle; houses with more weight count more
+    p = _random_kernel(24, 31).sum(1)
+    Phi = t.randn(24, 1, generator=utils.make_generator(32), dtype=t.float64)
+    want = np.array([sum(float(p[z] * Phi[z, 0] * splits[z, j]) for z in range(24)) for j in range(2)])
+    want = want if want[0] >= 0 else -want
+    assert np.allclose(student_fn(Phi, splits, p).numpy(), want, atol=1e-9), "weight every house by p, don't rescale the needle to length 1"
+    print("All tests in `test_needle` passed!")
+
+
+def _random_group_table(seed: int) -> Tensor:
+    """A symmetric `[4, 4]` table of shares in which every group has marginal 1/4."""
+    W = t.rand(4, 4, generator=utils.make_generator(seed), dtype=t.float64) + 0.05
+    return utils.fit_marginal(W + W.T, t.full((4,), 0.25, dtype=t.float64))
+
+
+def test_count_arrow(student_fn):
+    s = utils.two_splits()[[0, 6, 12, 18]].numpy()  # the two splits, one row per group
+    for seed in range(20):
+        G = _random_group_table(seed)
+        M = [[sum(float(G[g, h]) * s[g, i] * s[h, j] for g in range(4) for h in range(4)) for j in range(2)] for i in range(2)]
+        want = [(M[0][0] - M[1][1]) / 2, M[0][1]]
+        got = student_fn(G)
+        assert tuple(got.shape) == (2,), "return the tensor [x, y]"
+        assert abs(float(got[0]) - want[0]) < 1e-9, f"x = {float(got[0]):.4f}, expected (M11 - M22) / 2 = {want[0]:.4f}. The share AB counts both orders"
+        assert abs(float(got[1]) - want[1]) < 1e-9, f"y = {float(got[1]):.4f}, expected M12 = {want[1]:.4f}. Don't forget the pairs inside the groups"
+    for tilt in (0.25, 0.01, 0.0):  # the arrow of a true town is half the eigengap long
+        gap = 24 * utils.NEIGHBOUR * tilt / 6.5
+        assert np.allclose(student_fn(utils.group_shares(utils.ring_world(tilt))).numpy(), [gap / 2, 0], atol=1e-12)
+    print("All tests in `test_count_arrow` passed!")
+
+
+def test_needle_angle(student_fn):
+    for x, y, want in [(1, 0, 0), (0, 1, 45), (0, -1, -45), (1, 1, 22.5), (1, -1, -22.5), (-1, 1, 67.5), (-1, -1, -67.5)]:
+        for scale in (1.0, 1e-6):  # only the direction matters
+            got = float(student_fn(scale * t.tensor([x, y], dtype=t.float64)))
+            assert abs(got - want) < 1e-6, f"arrow ({x}, {y}) times {scale}: expected {want} degrees, got {got:.2f}. The arrow can point into all four quadrants"
+    assert abs(abs(float(student_fn(t.tensor([-1.0, 0.0], dtype=t.float64)))) - 90) < 1e-6, "an arrow to the left is the pure BC | DA needle"
+    # the best mixture, found by trying out many angles
+    grid = np.radians(np.linspace(-90, 90, 36001))
+    for seed in range(5):
+        x, y = np.random.default_rng(seed).standard_normal(2)
+        best = np.degrees(grid[np.argmax(x * np.cos(2 * grid) + y * np.sin(2 * grid))])
+        difference = float(student_fn(t.tensor([x, y], dtype=t.float64))) - best
+        assert abs((difference + 90) % 180 - 90) < 0.02, "the needle should have the highest score of all mixtures"
+    print("All tests in `test_needle_angle` passed!")
+
+
+def _random_operator_and_axes(seed: int, n: int = 11) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Three symmetric operators with one constant direction (eigenvalue 1), and two orthonormal axes at a right angle to it."""
+    rng = np.random.default_rng(seed)
+    basis, _ = np.linalg.qr(np.concatenate([np.ones((n, 1)), rng.standard_normal((n, n - 1))], axis=1))
+    operators = []
+    for _ in range(3):
+        A = rng.standard_normal((n - 1, n - 1)) * 0.08
+        inner = A + A.T + np.diag(np.linspace(0.5, -0.3, n - 1))
+        operators.append(t.from_numpy(basis[:, :1] @ basis[:, :1].T + basis[:, 1:] @ inner @ basis[:, 1:].T))
+    return (*operators, t.from_numpy(basis[:, 1:3]))
+
+
+def _oracle_patch(K_to: np.ndarray, K_from: np.ndarray, axes: np.ndarray) -> np.ndarray:
+    projector = axes @ axes.T
+    return K_to - projector @ K_to @ projector + projector @ K_from @ projector
+
+
+def _oracle_direction_error(K1: np.ndarray, K2: np.ndarray) -> float:
+    u, w = (np.linalg.eigh(K)[1][:, -2] for K in (K1, K2))
+    return float(min(np.linalg.norm(u - w), np.linalg.norm(u + w)))
+
+
+def test_patch_block(student_fn):
+    for seed in range(4):
+        K1, K2, _, axes = _random_operator_and_axes(seed)
+        before = K1.clone(), K2.clone()
+        got = student_fn(K1, K2, axes)
+        assert t.equal(K1, before[0]) and t.equal(K2, before[1]), "return a new matrix and leave the inputs alone"
+        assert t.allclose(axes.T @ got @ axes, axes.T @ K2 @ axes, atol=1e-10), "the 2 x 2 block along the axes should be the one of K_from"
+        assert np.allclose(got.numpy(), _oracle_patch(K1.numpy(), K2.numpy(), axes.numpy()), atol=1e-10), "everything outside the block should stay as in K_to"
+    print("All tests in `test_patch_block` passed!")
+
+
+def test_patching_errors(student_fn):
+    hints = {
+        "no patch": "compare observer 1 with observer 2 as they are",
+        "block": "put observer 2's block into observer 1",
+        "wrong donor": "put the third observer's block into observer 1, and still compare with observer 2",
+        "everything else": "observer 1 keeps only its own block. Start from the other table",
+    }
+    for seed in range(4):
+        K1, K2, K3, axes = _random_operator_and_axes(10 + seed)
+        got = student_fn(K1, K2, K3, axes)
+        assert isinstance(got, dict) and got.keys() == hints.keys(), f"return the four errors under {list(hints)}"
+        A, B, C, V = K1.numpy(), K2.numpy(), K3.numpy(), axes.numpy()
+        want = {
+            "no patch": _oracle_direction_error(A, B),
+            "block": _oracle_direction_error(_oracle_patch(A, B, V), B),
+            "wrong donor": _oracle_direction_error(_oracle_patch(A, C, V), B),
+            "everything else": _oracle_direction_error(_oracle_patch(B, A, V), B),
+        }
+        for name, value in want.items():
+            assert abs(float(got[name]) - value) < 1e-6, f"`{name}` is {float(got[name]):.4f}, expected {value:.4f}: {hints[name]}"
+    print("All tests in `test_patching_errors` passed!")
+
+
+def test_worst_change(student_fn, min_share: float = 0.95):
+    for name, tilt in (("wide", utils.WIDE_TILT), ("narrow", utils.NARROW_TILT)):
+        Pi = utils.ring_world(tilt)
+        changed = student_fn(Pi.clone())
+        assert changed.shape == Pi.shape and t.isfinite(changed).all(), "return a table of the same shape"
+        assert float(changed.min()) >= 0, f"{name} town: a share of pairs can't be negative (smallest entry {float(changed.min()):.2e})"
+        assert t.allclose(changed, changed.T, atol=1e-12, rtol=0), "the table should stay symmetric"
+        assert t.allclose(changed.sum(1), Pi.sum(1), atol=0, rtol=1e-12), "every house should keep its marginal: each row of the change has to sum to 0"
+        p = Pi.sum(1).numpy()
+        error = _oracle_misalignment(_oracle_embedding(changed, 1)[0], _oracle_embedding(Pi, 1)[0], p)
+        bound = _oracle_bound(changed, Pi, 1)
+        assert bound > 1e-9, "the table hasn't changed"
+        assert error / bound >= min_share, f"{name} town: error {error:.3f} is only {100 * error / bound:.0f}% of the bound {bound:.3f}"
+        assert error <= bound * (1 + 1e-9)
+    print("All tests in `test_worst_change` passed!")
 
 
 def _transport_setup(seed: int = 0, n: int = 30, k: int = 3, sigma: float = 0.2, n_anchors: int = 8):

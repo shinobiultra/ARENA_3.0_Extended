@@ -59,8 +59,14 @@ SIMPLE = [
     "spectral_embedding",
     "weighted_procrustes",
     "population_prediction_loss",
-    "heldout_misalignment",
+    "misalignment",
+    "needle",
+    "count_arrow",
+    "needle_angle",
+    "patch_block",
+    "patching_errors",
     "misalignment_and_bound",
+    "worst_change",
     "transport_edit",
     "edit_landing_accuracy",
     "nuisance_share",
@@ -144,64 +150,172 @@ def test_loss_without_squaring_fails(sol, T):
     assert fails(T.test_population_prediction_loss, wrong)
 
 
-# ---- the check on independently trained observers ----------------------------------------------------------------------
+# ---- the error, the needle and the arrow -------------------------------------------------------------------------------
 
 
-def test_rotation_fitted_on_the_evaluation_states_fails(sol, T):
-    wrong = variant(
-        sol,
-        "heldout_misalignment",
-        "Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])",
-        "Q = weighted_procrustes(Phi1[held], Phi2[held], p[held])",
-    )
-    assert fails(T.test_heldout_misalignment, wrong)
+def test_unweighted_misalignment_fails(sol, T):
+    wrong = variant(sol, "misalignment", "(p.double() * (Phi1", "(t.full_like(p, 1 / len(p)).double() * (Phi1")
+    assert fails(T.test_misalignment, wrong)
 
 
-def test_rotation_fitted_on_every_state_fails(sol, T):
-    wrong = variant(
-        sol,
-        "heldout_misalignment",
-        "Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])",
-        "Q = weighted_procrustes(Phi1, Phi2, p)",
-    )
-    assert fails(T.test_heldout_misalignment, wrong)
+def test_misalignment_without_rotation_fails(sol, T):
+    wrong = variant(sol, "misalignment", "Q = weighted_procrustes(Phi1, Phi2, p)", "Q = t.eye(Phi1.shape[1]).double()")
+    assert fails(T.test_misalignment, wrong)
 
 
-def test_heldout_unweighted_fails(sol, T):
-    wrong = variant(
-        sol,
-        "heldout_misalignment",
-        "(p[held] * (Phi1[held] - Phi2[held] @ Q.T).square().sum(1)).sum() / p[held].sum()",
-        "(Phi1[held] - Phi2[held] @ Q.T).square().sum(1).mean()",
-    )
-    assert fails(T.test_heldout_misalignment, wrong)
+def test_misalignment_without_root_fails(sol, T):
+    wrong = variant(sol, "misalignment", ".sum().sqrt())", ".sum())")
+    assert fails(T.test_misalignment, wrong)
 
 
-def test_trained_observers_follow_the_theorem(sol):
-    """The check itself, with the solutions: a gap gives agreement between independently trained observers, a tie does not."""
-    from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas import utils
+def test_needle_mistakes_fail(sol, T):
+    no_flip = variant(sol, "needle", "return -coordinates if coordinates[0] < 0 else coordinates", "return coordinates")
+    unweighted = variant(sol, "needle", "p[:, None] * Phi * splits", "Phi * splits / len(p)")
+    normalised = variant(sol, "needle", ".sum(0)\n", ".sum(0)\n    coordinates = coordinates / coordinates.norm()\n")
+    for wrong in (no_flip, unweighted, normalised):
+        assert fails(T.test_needle, wrong)
 
-    fit = t.arange(utils.N_STATES) % 2 == 0
+
+def test_count_arrow_mistakes_fail(sol, T):
+    one_order = variant(sol, "count_arrow", "share = G + G.T", "share = G")
+    no_factor = variant(sol, "count_arrow", "y = 2 * (share", "y = (share")
+    flipped = variant(sol, "count_arrow", "share[B, D] - share[A, C]", "share[A, C] - share[B, D]")
+    for wrong in (one_order, no_factor, flipped):
+        assert fails(T.test_count_arrow, wrong)
+
+
+def test_needle_angle_mistakes_fail(sol, T):
+    full_angle = variant(sol, "needle_angle", " / 2", "")
+    arctan = variant(sol, "needle_angle", "math.atan2(float(arrow[1]), float(arrow[0]))", "math.atan(float(arrow[1]) / (float(arrow[0]) + 1e-300))")
+    swapped = variant(sol, "needle_angle", "math.atan2(float(arrow[1]), float(arrow[0]))", "math.atan2(float(arrow[0]), float(arrow[1]))")
+    for wrong in (full_angle, arctan, swapped):
+        assert fails(T.test_needle_angle, wrong)
+
+
+def test_other_correct_forms_pass(sol, T):
+    """Correct answers that look different from the solution."""
+    def needle(Phi, splits, p):
+        c = splits.T @ (p * Phi.squeeze(1))
+        return c * (1 if c[0] >= 0 else -1)
+
+    def count_arrow(G):
+        s = t.tensor([[1, 1], [1, -1], [-1, -1], [-1, 1]], dtype=G.dtype)
+        M = s.T @ G @ s
+        return t.stack([(M[0, 0] - M[1, 1]) / 2, M[0, 1]])
+
+    def needle_angle(arrow):
+        x, y = arrow
+        values, vectors = t.linalg.eigh(t.stack([t.stack([x, y]), t.stack([y, -x])]))
+        c, s = vectors[:, -1]
+        return float(t.rad2deg(t.atan2(s, c) if c >= 0 else t.atan2(-s, -c)))
+
+    def patch_block(K_to, K_from, axes):
+        P = axes @ axes.T
+        return K_to - P @ K_to @ P + P @ K_from @ P
+
+    def worst_change(Pi):  # change the tilt of the ring instead of moving a share
+        from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas import utils
+
+        tilt = float(Pi[0, 6] - Pi[0, 18]) / float(Pi[0, 6] + Pi[0, 18])
+        return utils.ring_world(-0.01 * tilt)
+
+    T.test_needle(needle)
+    T.test_count_arrow(count_arrow)
+    T.test_needle_angle(needle_angle)
+    T.test_patch_block(patch_block)
+    T.test_worst_change(worst_change)
+
+
+def test_patch_mistakes_fail(sol, T):
+    added = variant(sol, "patch_block", "(K_from - K_to)", "K_from")
+    whole = variant(sol, "patch_block", "return K_to + axes @ difference @ axes.T", "return K_from")
+    backwards = variant(sol, "patch_block", "K_to + axes @", "K_from - axes @")
+    for wrong in (added, whole, backwards):
+        assert fails(T.test_patch_block, wrong)
+
+
+def test_patching_error_mistakes_fail(sol, T):
+    wrong_target = variant(sol, "patching_errors", "patch_block(K1, K_other, axes), K2)", "patch_block(K1, K_other, axes), K_other)")
+    not_the_rest = variant(sol, "patching_errors", "patch_block(K2, K1, axes), K2)", "patch_block(K2, K1, axes), K1)")
+    same_as_block = variant(sol, "patching_errors", "patch_block(K2, K1, axes), K2)", "patch_block(K1, K2, axes), K2)")
+    for wrong in (wrong_target, not_the_rest, same_as_block):
+        assert fails(T.test_patching_errors, wrong)
+
+
+def test_worst_change_mistakes_fail(sol, T):
+    too_little = variant(sol, "worst_change", "1.01 * x / 2", "0.99 * x / 2")
+    too_much = variant(sol, "worst_change", "1.01 * x / 2", "2 * x / 2")
+    breaks_marginal = variant(sol, "worst_change", "(B, C, 1), (D, A, 1)", "(B, C, 1)")
+    for wrong in (too_little, too_much, breaks_marginal, lambda Pi: Pi):
+        assert fails(T.test_worst_change, wrong)
+
+
+# ---- what the lesson claims, on random seeds that the lesson doesn't use -------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def U():
+    return importlib.import_module(PART + ".utils")
+
+
+def median_error(sol, U, Pi, n_pairs, k, start=50_000, runs=60):
+    errors = [
+        sol.misalignment_and_bound(U.sample_pairs(Pi, n_pairs, start + s), U.sample_pairs(Pi, n_pairs, start + 1000 + s), k)[0]
+        for s in range(runs)
+    ]
+    return float(t.tensor(errors).median())
+
+
+def test_sampled_tables_are_valid(sol, U):
+    for tilt in (U.WIDE_TILT, U.NARROW_TILT, U.TIED_TILT):
+        Pi = U.ring_world(tilt)
+        for n_pairs in (300, 10_000, 10**8):
+            table = U.sample_pairs(Pi, n_pairs, 7)
+            assert t.allclose(table.sum(1), Pi.sum(1), atol=0, rtol=1e-12)
+            assert (table >= 0).all() and t.allclose(table, table.T, atol=1e-15, rtol=0) and float(table.diagonal().sum()) == 0
+
+
+def test_overlapping_piles_share_what_they_should(U):
+    Pi = U.ring_world(0.0)
+    first, second = U.sample_overlapping_pairs(Pi, 9_000, 1_000, 3)
+    same, _ = U.sample_overlapping_pairs(Pi, 10_000, 0, 3)
+    apart = [U.sample_pairs(Pi, 10_000, s) for s in (1, 2)]
+    assert not t.equal(first, second)
+    assert float((first - second).abs().sum()) < 0.5 * float((apart[0] - apart[1]).abs().sum())
+    assert t.allclose(same.sum(1), Pi.sum(1))
+
+
+def test_trained_observers_follow_the_theorem(sol, U):
+    """A gap gives agreement between independently trained observers, however small it is. A tie does not."""
     spread = {}
-    for name, tilt in [
-        ("wide", utils.WIDE_TILT),
-        ("narrow", utils.NARROW_TILT),
-        ("tied", utils.TIED_TILT),
-    ]:
-        Pi = utils.ring_world(tilt)
+    for name, tilt in [("wide", U.WIDE_TILT), ("narrow", U.NARROW_TILT), ("tied", U.TIED_TILT)]:
+        Pi = U.ring_world(tilt)
         p = Pi.sum(1)
-        observers = [
-            utils.train_jepa(Pi, 1, seed, sol.population_prediction_loss) for seed in range(5)
-        ]
-        spread[name] = max(
-            sol.heldout_misalignment(observers[0], other, p, fit) for other in observers[1:]
-        )
+        observers = [U.train_jepa(Pi, 1, seed, sol.population_prediction_loss) for seed in range(20, 25)]
+        spread[name] = max(sol.misalignment(observers[0], other, p) for other in observers[1:])
         _, mu = sol.spectral_embedding(Pi, 1)
-        assert float(
-            sol.population_prediction_loss(observers[0], observers[0], Pi)
-        ) == pytest.approx(float(2 * (1 - mu[1])), abs=1e-6)
+        assert float(sol.population_prediction_loss(observers[0], observers[0], Pi)) == pytest.approx(float(2 * (1 - mu[1])), abs=1e-6)
     assert spread["wide"] < 1e-3 and spread["narrow"] < 1e-3, spread
     assert spread["tied"] > 0.3, spread
+
+
+def test_more_pairs_help_only_with_a_gap(sol, U):
+    wide, narrow, tied = (U.ring_world(tilt) for tilt in (U.WIDE_TILT, U.NARROW_TILT, U.TIED_TILT))
+    assert median_error(sol, U, wide, 10_000, 1) < 0.12
+    assert median_error(sol, U, narrow, 10_000, 1) > 0.45
+    assert median_error(sol, U, narrow, 1_000_000, 1) < 0.2
+    assert median_error(sol, U, tied, 1_000_000, 1) > 0.45
+    assert median_error(sol, U, tied, 10_000, 2) < 0.2  # the plane is stable, only the needle in it isn't
+
+
+def test_block_carries_the_disagreement(sol, U):
+    Pi = U.ring_world(U.NARROW_TILT)
+    axes = U.two_splits() / 24**0.5
+    first, second = ([sol.normalized_pair_operator(U.sample_pairs(Pi, 10_000, start + s)) for s in range(100)] for start in (60_000, 61_000))
+    runs = [sol.patching_errors(first[i], second[i], second[(i + 1) % 100], axes) for i in range(100)]
+    median = {name: float(t.tensor([run[name] for run in runs]).median()) for name in runs[0]}
+    assert median["block"] < 0.15, median
+    assert min(median[name] for name in ("no patch", "wrong donor", "everything else")) > 0.45, median
 
 
 # ---- Eq. 3 ------------------------------------------------------------------------------------------------------------
@@ -211,8 +325,8 @@ def test_unweighted_rms_fails(sol, T):
     wrong = variant(
         sol,
         "misalignment_and_bound",
-        "Q = weighted_procrustes(Phi1, Phi2, p1)\n    misalignment = (p1 * (Phi1",
-        "Q = weighted_procrustes(Phi1, Phi2, t.full_like(p1, 1 / n))\n    misalignment = (t.full_like(p1, 1 / n) * (Phi1",
+        "error = misalignment(Phi1, Phi2, p1)",
+        "error = misalignment(Phi1, Phi2, t.full_like(p1, 1 / n))",
     )
     assert fails(T.test_misalignment_and_bound, wrong)
 
