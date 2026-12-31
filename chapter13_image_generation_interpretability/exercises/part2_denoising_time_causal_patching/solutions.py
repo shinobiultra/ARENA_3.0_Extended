@@ -131,7 +131,7 @@ if MAIN:
     runs = utils.run_each_once(runner, swaps)  # every prompt of every swap once, for all 20 steps: {(prompt, seed): [21, 4, 64, 64]}
     old_states, new_states, filler_states = (t.stack([runs[getattr(s, which), s.seed] for s in swaps], dim=1) for which in ("old_prompt", "new_prompt", "filler_prompt"))
     
-    SWITCH_STEPS = (1, 2, 3, 4, 5, 6, 8, 11)
+    SWITCH_STEPS = (1, 2, 3, 4, 6, 8, 11)
     began = time.perf_counter()
     finished = {k: three_starts(runner.run, swaps, old_states, filler_states, k, seed=1000 + k) for k in tqdm(SWITCH_STEPS, desc="switch steps")}
     print(f"{len(swaps)} swaps x 3 starts x {len(SWITCH_STEPS)} switch steps: {runner.steps_run:,} denoising steps so far, {time.perf_counter() - began:.0f} s")
@@ -183,6 +183,16 @@ if MAIN:
     utils.plot_starts(shows_new, scenes, SWITCH_STEPS)
     table = pd.DataFrame({f"{kind}, {start}": shows_new[kind][start].mean(0) for kind in used for start in STARTS}, index=pd.Index(SWITCH_STEPS, name="switch at step")).T
     print("share of pictures that show the new word\n" + table.round(2).to_string())
+    for kind in used:
+        words = [(reads[AT]["old"][i], swaps[i]) for i in used[kind]]
+        is_new, is_old = np.mean([w == s.new for w, s in words]), np.mean([w == s.old for w, s in words])
+        print(f"{kind} swaps, old start, step {AT}: {is_new:.2f} show the new word, {is_old:.2f} the old word, {1 - is_new - is_old:.2f} another one")
+    
+    gaps = {}  # paired: the same swap from two starts, mean and 95% interval over scenes
+    for kind, (better, worse) in itertools.product(used, (("filler", "old"), ("static", "filler"))):
+        bands = zip(*utils.scene_band(shows_new[kind][better] - shows_new[kind][worse], scenes[kind]))
+        gaps[f"{kind}, {better} - {worse}"] = [f"{m:+.2f} [{low:+.2f}, {high:+.2f}]" for m, low, high in bands]
+    print("\nhow much more often the new word wins from one start than from another\n" + pd.DataFrame(gaps, index=pd.Index(SWITCH_STEPS, name="step")).to_string())
 
 # %%
 
@@ -492,7 +502,7 @@ if MAIN:
             rows.append({"swap": swaps[i].kind, "block": name, "shows old": word == swaps[i].old, "shows new": word == swaps[i].new})
     blocks_table = pd.DataFrame(rows).groupby(["swap", "block"], sort=False)[["shows old", "shows new"]].mean().unstack("block").swaplevel(axis=1)
     print(blocks_table.stack(0, future_stack=True)[["shows old", "shows new"]].reindex(BLOCKS, level=1).round(2).to_string())
-    EXAMPLES = [next(i for i in one_way if swaps[i].kind == kind) for kind in ("colour", "thing")]
+    EXAMPLES = [i for scene in (7, 3) for i in one_way if swaps[i].scene == scene]  # two scenes in which it's easy to see
     utils.show_grid(
         [runner.pictures(t.cat([held[i], new_states[-1, i][None]])) for i in EXAMPLES], row_titles=[swaps[i].name for i in EXAMPLES],
         column_titles=["old prompt", *[f"{name} held" for name in BLOCKS], "new prompt"], title="The new prompt's run, with one block held at the old prompt's values",
@@ -522,11 +532,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("KEY1", points=2),
-    "Q2": Interval("KEY2", points=3),
-    "Q3": Interval("KEY3", points=3),
-    "Q4": Ranking("KEY4"),
-    "Q5": Interval("KEY5", points=3),
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("e", points=3),
+    "Q3": Interval("c", points=3),
+    "Q4": Ranking("C < B < A"),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -607,8 +617,8 @@ if MAIN:
     plt.show()
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [EDGE1], "Q2": [EDGE2], "Q3": [EDGE3], "Q5": [EDGE5]}
-    EPS = EPS4
+    EDGES = {"Q1": [0.1, 0.35, 0.65, 0.9], "Q2": [0.2, 0.45, 0.75, 0.9], "Q3": [0.1, 0.3, 0.7, 0.9], "Q5": [0.06, 0.15, 0.25, 0.55]}
+    EPS = 0.1
     for name, value in {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"

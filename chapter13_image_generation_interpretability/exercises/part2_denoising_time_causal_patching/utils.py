@@ -307,7 +307,7 @@ class Runner:
     `steps_run` counts how many denoising steps were computed (one step of one picture counts as one).
     """
 
-    def __init__(self, pipe, denoise: Callable, batch_size: int = 12):
+    def __init__(self, pipe, denoise: Callable, batch_size: int = 8):
         self.pipe, self.denoise, self.batch_size = pipe, denoise, batch_size
         self.device, self.steps_run, self._embeds = pipe.device, 0, {}
 
@@ -339,8 +339,8 @@ class Runner:
     def pictures(self, latents: Tensor) -> list:
         """Decode latents [n, 4, 64, 64] to n PIL pictures of 512 x 512 pixels."""
         out = []
-        for start in range(0, len(latents), 4):
-            decoded = self.pipe.vae.decode(latents[start : start + 4] / self.pipe.vae.config.scaling_factor, return_dict=False)[0]
+        for start in range(0, len(latents), 2):
+            decoded = self.pipe.vae.decode(latents[start : start + 2] / self.pipe.vae.config.scaling_factor, return_dict=False)[0]
             out += self.pipe.image_processor.postprocess(decoded, output_type="pil")
         return out
 
