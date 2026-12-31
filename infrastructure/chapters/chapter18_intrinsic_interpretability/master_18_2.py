@@ -2153,6 +2153,9 @@ On the left, each row is one network. The first square is the whole output: high
 low where they differ. The next two squares are what two of its nodes send. For the KANs these are all the nodes, so the
 two squares add up to the first. For the ordinary network they are the two busiest of 16 neurons. On the right, each bar
 is one network, and each block in a bar is one node. The bar at the bottom is the ordinary network.
+
+The KANs were trained with a price on their curves and the ordinary network without a price. So the contrast between the
+coloured bars and the grey one is mostly a contrast of price. The answer below comes back to this.
 </details>
 
 **Question:** the networks agree on every product. On what do they disagree? Write down the two formulas you see.
@@ -2172,9 +2175,22 @@ Eight of the thirteen networks use the first recipe, four use the second, and on
 before electronic calculators there were printed tables of "quarter squares", and you multiplied two numbers by looking
 up two squares and subtracting.
 
-In the ordinary network about ten neurons share the product, and the busiest one has 19% of it. Every one of them does a
-bit, and none has a job you could name. Keep in mind that this network also has more neurons (16 against 2) and trained
-without a price, so the curves are not the only difference.
+The grey bar looks very different: many neurons each do a bit. Is that because this network has no curves? It also has more
+neurons (16 against 2), and it trained without a price. So we ran a separate check outside this notebook: both kinds of
+network with 16 nodes, with and without the price, four seeds each. We counted the nodes that have at least 2% of the
+product.
+
+| 16 nodes | without a price | with a price of 0.01 |
+|---|---|---|
+| ordinary network | 7 to 11 neurons, the busiest has 17 to 24% | 4 neurons, about a quarter each (19 to 31%) |
+| KAN | 8 to 12 nodes, the busiest has 25 to 39% | 2 nodes, about half each (once 63 and 36%) |
+
+Without a price, an ordinary network spreads the product over 7 to 11 of its 16 neurons, and a KAN with 16 nodes does
+much the same. With the price, both shrink to a few parts with jobs you can name. In the KANs, one node sends roughly
+$\frac14(x+y)^2$ and the other $-\frac14(x-y)^2$. In the ordinary networks, two neurons look at a sum close to $x+y$ and
+two at
+one close to $x-y$, one for each side, because a ReLU bends only once. So it is mostly the price that makes the picture
+simple, not the curves. It wasn't free for the ordinary network: its error rose from about 0.002 to 0.015.
 
 We repeated this with 32 more random starts (seeds 100 to 131). 25 of them learned the job: in 18 one node had at least
 93% of the product,
@@ -2437,8 +2453,9 @@ formula to anyone.
 ## Summary of 3️⃣
 
 - Apply $\Delta$ to one node's part, and you get its share of the product.
-- With the same error, some of our networks let one node do all the multiplying, and others split it in half. An
-  ordinary network spreads it over many neurons.
+- With the same error, some of our networks let one node do all the multiplying, and others split it in half. Without a
+  price, an ordinary network spreads it over 7 to 11 of its 16 neurons, and so does a KAN with 16 nodes, more or
+  less. With the price, both shrink to a few parts with jobs you can name.
 - With a lower price on the curves, half of the networks landed somewhere between the two clean recipes. What you read
   depends on the start
   and on the price, not only on the job.
@@ -3362,8 +3379,11 @@ r'''
 
 Our models are tiny, and each one was trained on a job that we chose because we know the answer. A network with 12
 neurons per layer splits into modules easily. We don't know from these runs how the same prices behave in a network with
-millions of weights. Our KAN has two nodes, so it had to find a recipe with two parts, and our list of names has only
-two entries. We also left out steps of the original methods. BIMT raises its price in stages and checks only the most
+millions of weights. Our KANs had only two nodes, and "often one node does everything" is a result for that size. With
+16 nodes and the same
+price, four more KANs also used just two nodes, but three of the four split the product about in half. Our list of names
+has only two entries. We also left out steps of the original methods. BIMT raises its price in stages and checks only
+the most
 important neurons for swaps. The KAN paper refines the knots during training, removes unneeded nodes, and compares
 curves with a longer list of functions.
 
