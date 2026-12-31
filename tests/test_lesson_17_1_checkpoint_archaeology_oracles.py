@@ -64,6 +64,7 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_key_frequencies(sol.key_frequencies)
     tests_mod.test_project_logits(sol.project_logits, sol.addition_fourier_mask)
     tests_mod.test_restricted_and_excluded_loss(sol.restricted_loss, sol.excluded_loss, sol.addition_fourier_mask, sol.exact_addition_logits, sol.make_modular_addition_dataset)
+    tests_mod.test_lookup_control(sol.lookup_control)
 
 
 def test_stubs_fail(tests_mod):
@@ -165,6 +166,7 @@ def test_power_fraction_wrong_variants_fail(sol, tests_mod, name, replacements):
         "held_out_includes_training_pairs": ("permutation[n_train:]", "permutation"),
         "global_random_state": ("t.randperm(p * p, generator=t.Generator().manual_seed(seed))", "t.randperm(p * p)"),
         "seed_ignored": ("manual_seed(seed)", "manual_seed(0)"),
+        "fraction_ignored": ("train_fraction * ", "0.3 * "),
     }.items(),
 )
 def test_split_wrong_variants_fail(sol, tests_mod, name, replacements):
@@ -195,6 +197,7 @@ def test_train_and_checkpoint_wrong_variants_fail(sol, tests_mod, name, replacem
         "last_crossing_not_first": ("generalised[0, 0]", "generalised[-1, 0]"),
         "gap_must_be_strict": ("first_generalised >= first_fit + min_gap", "first_generalised > first_fit + min_gap"),
         "returns_the_fit_step": ("return first_generalised if", "return first_fit if"),
+        "either_order_counts": ("first_generalised >= first_fit + min_gap", "abs(first_generalised - first_fit) >= min_gap"),
     }.items(),
 )
 def test_grokking_step_wrong_variants_fail(sol, tests_mod, name, replacements):
@@ -240,3 +243,39 @@ def test_restricted_and_excluded_wrong_variants_fail(sol, tests_mod):
     assert fails(tests_mod.test_restricted_and_excluded_loss, swapped, sol.excluded_loss, sol.addition_fourier_mask, sol.exact_addition_logits, sol.make_modular_addition_dataset)
     on_the_wrong_rows = variant(sol, "excluded_loss", ("[rows], labels", "[: len(labels)], labels"))
     assert fails(tests_mod.test_restricted_and_excluded_loss, sol.restricted_loss, on_the_wrong_rows, sol.addition_fourier_mask, sol.exact_addition_logits, sol.make_modular_addition_dataset)
+
+
+@pytest.mark.parametrize("name", ["restricted_loss", "excluded_loss"])
+def test_losses_that_only_accept_legal_modes_fail(sol, tests_mod, name):
+    """Cutting the supplied mask down to the legal modes looks right on every addition table."""
+    real = getattr(sol, name)
+
+    def legal_only(logits, rows, labels, mask, p):
+        return real(logits, rows, labels, mask & sol.addition_fourier_mask(p), p)
+
+    losses = {"restricted_loss": sol.restricted_loss, "excluded_loss": sol.excluded_loss, name: legal_only}
+    assert fails(tests_mod.test_restricted_and_excluded_loss, losses["restricted_loss"], losses["excluded_loss"], sol.addition_fourier_mask, sol.exact_addition_logits, sol.make_modular_addition_dataset)
+
+
+def test_power_fraction_accepts_any_wording_of_the_error(sol, tests_mod):
+    message = 'f"logits must have shape {(p * p, p)}, got {tuple(logits.shape)}"'
+    reworded = variant(sol, "fourier_power_fraction", (message, '"Expected 121 rows with 11 answer columns"'))
+    tests_mod.test_fourier_power_fraction(reworded, sol.addition_fourier_mask, sol.random_fourier_mask, sol.exact_addition_logits)
+
+
+@pytest.mark.parametrize(
+    "name, replacements",
+    {
+        "held_out_rows_not_blank": ("lookup[train_rows] = logits[train_rows]", "lookup = logits.clone()"),
+        "projects_only_the_unseen_rows": ("lookup[train_rows] = logits[train_rows]", "lookup[test_rows] = logits[test_rows]"),
+        "raw_table_projected_too": ("(lookup, projected, shifted)", "(projected, projected, shifted)"),
+        "shifts_left": ("lookup.roll(1, dims=-1)", "lookup.roll(-1, dims=-1)"),
+        "shifts_the_inputs": ("lookup.roll(1, dims=-1)", "lookup.roll(1, dims=0)"),
+        "removes_the_mask": ("project_logits(lookup, mask, p, keep=True)", "project_logits(lookup, mask, p, keep=False)"),
+        "scores_every_row_with_addition": ("table[test_rows]", "table[test_rows].roll(1, dims=-1)"),
+        "loss_and_accuracy_swapped": ("t.stack([accuracy, F.cross_entropy(held_out, test_labels)])", "t.stack([F.cross_entropy(held_out, test_labels), accuracy])"),
+        "overwrites_the_scores": ("lookup = t.zeros_like(logits)\n", "lookup = logits.mul_(0)\n"),
+    }.items(),
+)
+def test_lookup_control_wrong_variants_fail(sol, tests_mod, name, replacements):
+    assert fails(tests_mod.test_lookup_control, variant(sol, "lookup_control", replacements)), name

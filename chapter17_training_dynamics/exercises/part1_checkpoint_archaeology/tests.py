@@ -108,10 +108,8 @@ def test_fourier_power_fraction(fourier_power_fraction: Callable, addition_fouri
     bad_logits = t.zeros(3, 3)
     try:
         fourier_power_fraction(bad_logits, legal, p)
-    except ValueError as error:
-        message = str(error).lower().replace(" ", "")
-        dimensions = (f"{rows},{cols}" for rows, cols in (bad_logits.shape, logits.shape))
-        assert "shape" in message or any(dims in message for dims in dimensions), "The ValueError should mention the shape"
+    except ValueError:
+        pass  # any wording will do
     else:
         raise AssertionError("logits of the wrong shape must raise a ValueError")
     print("All tests in `test_fourier_power_fraction` passed!")
@@ -128,6 +126,9 @@ def test_train_test_split(train_test_split: Callable):
     assert len(train) == round(0.3 * p * p) and len(test) == p * p - len(train), f"expected {round(0.3 * p * p)} training pairs and the rest held out"
     expected = t.randperm(p * p, generator=t.Generator().manual_seed(5))
     assert t.equal(t.cat((train, test)), expected), "Use randperm with the split seed and preserve the order of both slices"
+    half = round(0.5 * p * p)
+    train_half, test_half = train_test_split(p, 0.5, 5)
+    assert t.equal(train_half, expected[:half]) and t.equal(test_half, expected[half:]), "Use train_fraction for the size of the training set"
     a, b = train_test_split(7, 0.3, 5)
     assert len(a) == 15 and len(b) == 34, "Round the size of the training set to the nearest integer, not down"
     assert set(train.tolist()).isdisjoint(test.tolist()), "no pair may be in both the training and the held-out set"
@@ -209,6 +210,7 @@ def test_grokking_step(grokking_step: Callable):
     assert grokking_step(steps, curve(2), curve(12)) == 1200, "a gap of exactly min_gap steps counts"
     assert grokking_step(steps, curve(2), curve(11)) is None, "a gap of 900 steps is less than the default 1000"
     assert grokking_step(steps, curve(2), curve(11), min_gap=500) == 1100, "min_gap must be used"
+    assert grokking_step(steps, curve(15), curve(2)) is None, "held-out accuracy came first here. Grokking means that the fit comes first, by at least min_gap steps"
     # never generalises, never fits
     assert grokking_step(steps, curve(2), curve(None)) is None, "a run that never generalises doesn't grok"
     assert grokking_step(steps, curve(None), curve(15)) is None, "a run that never fits its training pairs doesn't grok"
@@ -356,6 +358,16 @@ def test_restricted_and_excluded_loss(restricted_loss: Callable, excluded_loss: 
     # Removing no modes leaves the original scores up to an additive constant per row.
     loss = excluded_loss(exact, rows, wrong_labels, t.zeros_like(everything), p)
     assert abs(float(loss) - float(expected)) < 1e-4, "Excluded loss must also use the supplied labels in row order"
+    # A wave in c - b alone lies outside the legal set. The supplied mask decides what is kept, not the legal modes.
+    _, b, c = t.meshgrid(*(t.arange(p, dtype=t.float32),) * 3, indexing="ij")
+    wave = (2 * math.pi * (c - b) / p).cos().reshape(p * p, p)
+    outside = t.zeros_like(everything)
+    outside[0, -1, 1] = outside[0, 1, -1] = True
+    loss = restricted_loss(wave, rows, labels[rows], outside, p)
+    expected = F.cross_entropy(wave[rows], labels[rows])
+    assert abs(float(loss) - float(expected)) < 1e-4, "Restricted loss must keep the modes of the supplied mask, even when they aren't legal modes"
+    loss = excluded_loss(wave, rows, labels[rows], outside, p)
+    assert abs(float(loss) - math.log(p)) < 1e-4, "Excluded loss must remove the modes of the supplied mask, even when they aren't legal modes"
     print("All tests in `test_restricted_and_excluded_loss` passed!")
 
 
