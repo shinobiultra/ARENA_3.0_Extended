@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import random
 
@@ -57,6 +58,24 @@ def test_wrong_kv_caches_fail():
         return b * sum(n if k == "full_attention" else cfg["sliding_window"] for k in cfg["layer_types"]) * per_token
 
     fails(lesson_tests.test_kv_cache_bytes, window_even_when_short)
+
+
+def test_cache_quiz_same_total_tokens_but_twice_as_many_windows():
+    # Read the actual Q1 inputs without loading the models in the rest of the quiz cell.
+    master = sol.root_dir / "infrastructure/chapters/chapter1_transformer_interp/master_1_6.py"
+    (q1,) = [
+        node.value for node in ast.parse(master.read_text()).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "q1"
+    ]
+    assert isinstance(q1, ast.BinOp) and isinstance(q1.left, ast.Call)
+    tokens, batch, width = map(ast.literal_eval, q1.left.args[1:])
+    assert tokens * batch == 8192 * 4 and width == 2
+
+    original = sol.kv_cache_bytes(sol.utils.GEMMA_3_1B, 8192, 4, 2)
+    split = sol.kv_cache_bytes(sol.utils.GEMMA_3_1B, tokens, batch, width)
+    # Full attention retains the same tokens. Each of 22 sliding layers adds four windows.
+    assert split - original == 4 * 22 * 512 * 1024
+    assert split == 226_492_416
 
 
 def test_wrong_estimates_fail():

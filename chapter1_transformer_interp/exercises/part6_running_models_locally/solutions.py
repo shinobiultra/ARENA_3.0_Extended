@@ -724,7 +724,7 @@ if MAIN:
     
     
     # Q1: arithmetic
-    q1 = kv_cache_bytes(utils.GEMMA_3_1B, 8192, 4, 2) / utils.GB
+    q1 = kv_cache_bytes(utils.GEMMA_3_1B, 4096, 8, 2) / utils.GB
     
     # Q2: every head of Gemma patched, read from the bf16 logits and with the readout in fp32
     gemma_pairs = utils.ioi_pairs(tokenizer, 16)
@@ -789,7 +789,7 @@ if MAIN:
     utils.free_gpu()
     q5 = float(np.mean(q5_runs))
     
-    print(f"Q1: KV cache, 8,192 tokens, batch 4: {q1:.3f} GB")
+    print(f"Q1: estimated KV cache, 4,096 tokens, batch 8: {q1:.3f} GB")
     gemma_lost = {name: gemma_effects[name].sign() != gemma_effects["fp32"].sign() for name in ("bf16", "fp32 readout")}
     recovered, newly_lost = int((gemma_lost["bf16"] & ~gemma_lost["fp32 readout"]).sum()), int((gemma_lost["fp32 readout"] & ~gemma_lost["bf16"]).sum())
     print(f"Q2: Gemma, net fall in lost effects with the fp32 readout: {q2:.3f}   thirds: {np.round(q2_chunks, 3).tolist()}")
@@ -818,7 +818,7 @@ if MAIN:
     )
     
     # the written key must still be what these runs produce
-    assert letter(q1, [0.05, 0.10, 0.15, 0.40]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q1, [0.05, 0.12, 0.20, 0.40]) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, [0.05, 0.4, 0.65, 0.9]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     ranking = Ranking.from_values(q3, eps=0.04)
     assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
