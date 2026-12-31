@@ -1,47 +1,27 @@
-"""Plumbing for 8.6: the planted toy, GPT-2 with its residual SAEs, agreement prompts and Bias in Bios."""
+"""Plumbing for 8.6: GPT-2 with its residual SAEs, agreement prompts, plots and Bias in Bios."""
 
 from __future__ import annotations
 
+import matplotlib.pyplot as plt
+import numpy as np
 import torch as t
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Part 1: the planted circuit
-# ---------------------------------------------------------------------------------------------------------------------
-
-# Six source features feed four receiver features. Source 0 -> receiver 0 and source 1 -> receiver 1 are the planted
-# circuit. The others are nuisance edges that carry the same value in the clean and the corrupt run, or nothing.
-TOY_EDGES = t.tensor(
-    [
-        [2.0, 0.0, 0.0, 0.0],
-        [0.0, 2.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 0.0],
-        [0.3, 0.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
-)
-TOY_CLEAN = t.tensor([1.0, 0.0, 1.0, 0.0, 1.0, 1.0])
-TOY_CORRUPT = t.tensor([0.0, 1.0, 1.0, 0.0, 1.0, 1.0])
-TOY_READOUT = t.tensor([1.0, -1.0, 0.0, 0.0])
-
-
-def toy_metric(receivers: t.Tensor, scale: float = 1.0) -> t.Tensor:
-    """Readout of the four receiver values: sum_j v_j tanh(scale * r_j). `scale` sets how saturated the readout is."""
-    return (TOY_READOUT * t.tanh(scale * receivers)).sum(-1)
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Parts 2 and 3: GPT-2 Small, its residual SAEs and the data
+# GPT-2 Small, its residual SAEs and the data
 # ---------------------------------------------------------------------------------------------------------------------
 
 RES_RELEASE = "gpt2-small-res-jb"
 N_LAYERS = 12
 
-# Nouns whose singular and plural are each one GPT-2 token (checked in `agreement_prompts`).
-SUBJECTS = [
-    "key", "author", "farmer", "pilot", "teacher", "doctor", "lawyer", "surgeon", "senator", "painter",
-    "driver", "player", "guard", "clerk", "student", "manager", "worker", "child", "artist", "writer",
-    "chef", "actor", "nurse", "judge", "expert", "critic", "owner", "dancer", "singer", "officer",
+# Every noun is one GPT-2 token in the singular and in the plural. We look for features on the first list and test
+# them on the second, so no noun appears in both. Each list has ten things and ten people.
+DISCOVERY_NOUNS = [
+    "key", "author", "car", "farmer", "river", "pilot", "book", "teacher", "tree", "doctor",
+    "door", "guard", "table", "student", "road", "artist", "ship", "judge", "phone", "singer",
+]  # fmt: skip
+HELDOUT_NOUNS = [
+    "chair", "lawyer", "boat", "senator", "letter", "driver", "song", "player", "mountain", "clerk",
+    "machine", "manager", "house", "worker", "camera", "writer", "star", "actor", "horse", "nurse",
 ]  # fmt: skip
 OBJECTS = ["cabinet", "building", "garden", "window", "kitchen", "office", "street", "bridge", "castle", "library"]
 PREPOSITIONS = ["to", "near", "behind", "beside", "from", "inside"]
@@ -70,51 +50,57 @@ def load_saes(device: str, layers: range | list[int] = range(N_LAYERS)):
     return saes
 
 
-def agreement_prompts(model, kind: str = "prep", n: int = 120, seed: int = 0):
-    """Plural-subject prompts and their singular-subject corrupt twins, all the same length.
+def agreement_prompts(model, nouns: list[str], kind: str = "prep", n: int = 80, seed: int = 0):
+    """Plural-subject prompts and their singular-subject twins, as two token tensors of the same shape.
 
-    kind="prep":  "The keys to the cabinet" / "The key to the cabinet", next token " are" vs " is".
-    kind="rel":   "The keys that I saw" ... a relative clause instead of a prepositional phrase (same length).
-    Returns (clean_tokens, corrupt_tokens, are_id, is_id).
+    kind="prep":  "The keys to the cabinet" / "The key to the cabinet".
+    kind="rel":   "The keys that I saw" / "The key that I saw" (a relative clause of the same length).
+    Row i of both tensors has the same noun, and every noun appears equally often (up to rounding).
     """
-    tokenizer = model.tokenizer
     generator = t.Generator().manual_seed(seed)
 
-    def one_token(word: str) -> bool:
-        return len(tokenizer.encode(" " + word, add_special_tokens=False)) == 1
+    def pick(words: list[str]) -> str:
+        return words[int(t.randint(len(words), (), generator=generator))]
 
-    subjects = [s for s in SUBJECTS if one_token(s) and one_token(s + "s")]
-    objects = [o for o in OBJECTS if one_token(o)]
-    rows = []
-    for _ in range(10 * n):
-        subject = subjects[int(t.randint(len(subjects), (), generator=generator))]
-        obj = objects[int(t.randint(len(objects), (), generator=generator))]
-        prep = PREPOSITIONS[int(t.randint(len(PREPOSITIONS), (), generator=generator))]
-        if kind == "prep":
-            tail = f" {prep} the {obj}"
-        elif kind == "rel":
-            tail = f" that {RELATIVE_CLAUSES[int(t.randint(len(RELATIVE_CLAUSES), (), generator=generator))]}"
-        else:
-            raise ValueError(kind)
-        clean = f"The {subject}s{tail}"
-        corrupt = f"The {subject}{tail}"
-        if (clean, corrupt) not in rows:
-            rows.append((clean, corrupt))
-        if len(rows) == n:
-            break
-    clean_tokens = model.to_tokens([c for c, _ in rows])
-    corrupt_tokens = model.to_tokens([c for _, c in rows])
-    assert clean_tokens.shape == corrupt_tokens.shape, "plural and singular must tokenize to the same length"
-    are_id, is_id = (
-        tokenizer.encode(" are", add_special_tokens=False)[0],
-        tokenizer.encode(" is", add_special_tokens=False)[0],
-    )
-    return clean_tokens, corrupt_tokens, are_id, is_id
+    n_tails = {"prep": len(PREPOSITIONS) * len(OBJECTS), "rel": len(RELATIVE_CLAUSES)}[kind]
+    assert n <= len(nouns) * n_tails // 2, f"only {len(nouns) * n_tails} different sentences exist, ask for at most half"
+    rows: list[tuple[str, str]] = []
+    while len(rows) < n:
+        noun = nouns[len(rows) % len(nouns)]
+        tail = {"prep": f"{pick(PREPOSITIONS)} the {pick(OBJECTS)}", "rel": f"that {pick(RELATIVE_CLAUSES)}"}[kind]
+        if (noun, tail) not in rows:
+            rows.append((noun, tail))
+    plural = model.to_tokens([f"The {noun}s {tail}" for noun, tail in rows])
+    singular = model.to_tokens([f"The {noun} {tail}" for noun, tail in rows])
+    assert plural.shape == singular.shape, "plural and singular must tokenize to the same length"
+    return plural, singular
+
+
+def is_one_token(model, word: str) -> bool:
+    """True if `word`, with a space before it, is a single GPT-2 token."""
+    return len(model.tokenizer.encode(" " + word, add_special_tokens=False)) == 1
+
+
+def token_id(model, word: str) -> int:
+    """The id of a one-token word such as " are" (keep the leading space)."""
+    ids = model.tokenizer.encode(word, add_special_tokens=False)
+    assert len(ids) == 1, f"{word!r} is {len(ids)} tokens"
+    return ids[0]
 
 
 def agreement_metric(logits: t.Tensor, are_id: int, is_id: int) -> t.Tensor:
     """logit(' are') - logit(' is') at the last position, per prompt."""
     return logits[:, -1, are_id] - logits[:, -1, is_id]
+
+
+def logits_from(model, resid: t.Tensor, layer: int) -> t.Tensor:
+    """Run GPT-2 from `resid`, the residual stream before block `layer`, to the logits at the last token.
+
+    `resid` is (batch, seq, d_model). Returns (batch, 1, d_vocab): only the last position, to save memory.
+    """
+    if layer < N_LAYERS:
+        resid = model(resid, start_at_layer=layer, stop_at_layer=N_LAYERS)
+    return model.unembed(model.ln_final(resid[:, -1:]))
 
 
 def resid_gradients_at(model, clean_tokens, corrupt_tokens, alpha, metric_fn):
@@ -173,6 +159,152 @@ def exact_node_effects(model, saes, clean_tokens, corrupt_tokens, nodes, metric_
     return t.stack(effects)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------------------------------------------------
+
+BLUE, RED, ORANGE, GREEN, GREY = "#2a6f97", "#c8553d", "#d18f00", "#21856c", "#8a8a8a"
+
+
+def _token_heatmap(ax, values: np.ndarray, token_names: list[str], vmax: float = 1.0):
+    """Layers on the y axis (0 at the bottom), tokens on the x axis, the value written into every cell."""
+    image = ax.imshow(values, origin="lower", aspect="auto", cmap="Blues", vmin=0, vmax=vmax)
+    for layer in range(values.shape[0]):
+        for position in range(values.shape[1]):
+            value = values[layer, position]
+            color = "white" if value > 0.6 * vmax else "black"
+            ax.text(position, layer, f"{value:.2f}", ha="center", va="center", fontsize=8, color=color)
+    ax.set_xticks(range(len(token_names)), token_names)
+    ax.set_yticks(range(values.shape[0]))
+    return image
+
+
+def plot_token_map(shares: t.Tensor, token_names: list[str], title: str):
+    """Heat map of a (layers, tokens) tensor of recovered shares."""
+    fig, ax = plt.subplots(figsize=(1.6 + 0.95 * len(token_names), 5.2), constrained_layout=True)
+    image = _token_heatmap(ax, shares.float().cpu().numpy(), token_names)
+    ax.set(xlabel="the one token that comes from the plural sentence", ylabel="before block", title=title)
+    ax.title.set_fontsize(10)
+    fig.colorbar(image, ax=ax, label="recovered share of the gap")
+    return fig
+
+
+def plot_score_maps(feature_share: t.Tensor, error_share: t.Tensor, token_names: list[str]):
+    """Summed IG scores by layer and token as shares of the gap: features on the left, error nodes on the right."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5), constrained_layout=True, sharey=True)
+    for ax, values, title in zip(axes, (feature_share, error_share), ("all features added up", "error node")):
+        image = _token_heatmap(ax, values.float().cpu().numpy(), token_names)
+        ax.set(xlabel="token", title=f"IG score: {title}")
+    axes[0].set_ylabel("before block")
+    fig.colorbar(image, ax=axes, label="score / measured gap")
+    return fig
+
+
+def plot_rescues(rescues: dict[int, dict], whole_token: float, error_node: float):
+    """Recovered share against the number of features, for the rescue, its controls and the donor test."""
+    fig, ax = plt.subplots(figsize=(8.6, 4.8), constrained_layout=True)
+    sizes = list(rescues)
+    draws = np.array([rescues[k]["random features"] for k in sizes])
+    ax.fill_between(sizes, draws.min(1), draws.max(1), color=GREY, alpha=0.3, lw=0)
+    ax.plot(sizes, draws.mean(1), color=GREY, label="k random features that also changed (mean, min to max)")
+    lines = (
+        ("top features", BLUE, "o-", "top-k features from the plural twin"),
+        ("other plural", ORANGE, "D--", "same features, values from another plural noun"),
+        ("other singular", GREEN, "s-", "same features, values from another singular noun"),
+        ("one word later", RED, "^-", "same push, one word later"),
+    )
+    for name, color, style, label in lines:
+        ax.plot(sizes, [rescues[k][name] for k in sizes], style, color=color, label=label, ms=5)
+    ax.axhline(whole_token, color="black", ls="--", lw=1)
+    ax.text(sizes[0], whole_token + 0.01, "the whole token", fontsize=8)
+    ax.axhline(error_node, color="black", ls=":", lw=1)
+    ax.text(sizes[-1], error_node + 0.01, "its error node", fontsize=8, ha="right")
+    ax.set(
+        xscale="log",
+        xticks=sizes,
+        xticklabels=sizes,
+        xlabel="features given new values on the word after the noun",
+        ylabel="recovered share of the gap",
+        title="Writing the plural on the word after the noun, on held-out nouns",
+    )
+    ax.minorticks_off()
+    ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0.0, 0.93))
+    return fig
+
+
+def plot_noun_test(readout: t.Tensor, verdicts: list[float], nouns: list[str], features: list[int], n_plural: int):
+    """Heat map of feature activations (nouns, features) on the word after each noun, and GPT-2's own choice below."""
+    fig, axes = plt.subplots(
+        2, 1, figsize=(12, 4.6), constrained_layout=True, sharex=True, gridspec_kw={"height_ratios": [3, 1.4]}
+    )
+    image = axes[0].imshow(readout.T.float().numpy(), aspect="auto", cmap="Blues", vmin=0)
+    axes[0].set_yticks(range(len(features)), [f"feature {feature}" for feature in features])
+    axes[0].set_title('Features on the word AFTER the noun, in "The ___ to the garden" (mean over six prepositions)')
+    fig.colorbar(image, ax=axes[0], label="activation")
+    axes[1].bar(range(len(nouns)), verdicts, color=[BLUE if value > 0 else RED for value in verdicts])
+    axes[1].axhline(0, color="black", lw=0.8)
+    axes[1].set_ylabel("are minus is")
+    axes[1].set_xticks(range(len(nouns)), nouns, rotation=45, ha="right")
+    for ax in axes:
+        ax.axvline(n_plural - 0.5, color="black", lw=1.5)
+    return fig
+
+
+def plot_sweep(table, errors_only: float, title: str, norm_limit: float | None = None):
+    """Faithfulness against graph size. With `norm_limit`, runs whose largest norm ratio is above it are hollow."""
+    fig, ax = plt.subplots(figsize=(8, 4.6), constrained_layout=True)
+    sizes = table.index.to_numpy()
+    ax.fill_between(sizes, table["random min"], table["random max"], color=GREY, alpha=0.3, lw=0)
+    ax.plot(sizes, table["random + errors"], color=GREY, label="random features + error nodes (mean, min to max)")
+    for name, color, style, label in (
+        ("top-k + errors", BLUE, "-", "top-k features + error nodes"),
+        ("top-k alone", ORANGE, "--", "top-k features alone"),
+    ):
+        ax.plot(sizes, table[name], style, color=color, label=label)
+        healthy = np.ones(len(sizes), dtype=bool)
+        if norm_limit is not None:
+            healthy = table[f"norm, {name}"].to_numpy() < norm_limit
+            if not healthy.all():
+                ax.scatter(sizes[~healthy], table[name][~healthy], facecolors="white", edgecolors=color, zorder=3)
+        ax.scatter(sizes[healthy], table[name][healthy], color=color, zorder=3)
+    if norm_limit is not None:
+        ax.scatter([], [], facecolors="white", edgecolors="black", label=f"hollow: norm ratio above {norm_limit:g}")
+    ax.axhline(errors_only, color=RED, ls=":", label="error nodes only")
+    ax.axhline(1.0, color="black", lw=0.5)
+    ax.set(
+        xscale="log",
+        xlabel="features in the graph (whole model)",
+        ylabel="faithfulness on held-out nouns",
+        ylim=(-0.1, 1.35),
+        title=title,
+    )
+    ax.legend(frameon=False, loc="upper left", fontsize=8, ncols=2)
+    return fig
+
+
+def plot_norm_ratios(ratios: dict[str, list[float]]):
+    """Residual norm relative to the plain plural run, by layer, on a log scale. Infinite values are cut off."""
+    fig, ax = plt.subplots(figsize=(7.2, 4), constrained_layout=True)
+    for (name, values), color, style in zip(ratios.items(), (RED, BLUE, GREEN, ORANGE), ("o-", "s-", "D--", "^:")):
+        values = np.array(values, dtype=float)
+        ax.plot(range(len(values)), np.where(np.isfinite(values), values, np.nan), style, color=color, label=name)
+    ax.axhline(1, color="black", lw=0.8)
+    ax.set(
+        yscale="log",
+        xlabel="before block",
+        xticks=range(12),
+        ylabel="length of the residual stream\nrelative to the plural run",
+        title="Is it still GPT-2 in there?",
+    )
+    ax.legend(frameon=False, fontsize=8)
+    return fig
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bias in Bios
+# ---------------------------------------------------------------------------------------------------------------------
+
+
 def bios_slice(split: str, max_per_group: int | None = None, seed: int = 0):
     """Bias in Bios biographies of professors and nurses: (texts, profession (1 = professor), gender (1 = female))."""
     from datasets import load_dataset
@@ -196,7 +328,7 @@ def bios_slice(split: str, max_per_group: int | None = None, seed: int = 0):
 
 
 @t.inference_mode()
-def pooled_bios_activations(model, sae, texts: list[str], layer: int, max_len: int = 128, batch_size: int = 64):
+def pooled_bios_activations(model, sae, texts: list[str], layer: int, max_len: int = 128, batch_size: int = 16):
     """Mean over real tokens (BOS and padding excluded) of the residual stream and of the SAE features at `layer`.
 
     Returns (resid (n, d_model), features (n, d_sae)). The decoder is linear, so
@@ -226,7 +358,7 @@ def feature_contexts(
     best = {f: [] for f in feature_ids}
     counts = {f: {} for f in feature_ids}
     idx = t.tensor(feature_ids, device=model.cfg.device)
-    for start in range(0, len(texts), 64):
+    for start in range(0, len(texts), 64):  # eight strongest tokens per batch of 64
         tokens = model.to_tokens(texts[start : start + 64], truncate=True)[:, :max_len].to(model.cfg.device)
         _, cache = model.run_with_cache(tokens, names_filter=name, stop_at_layer=layer + 1)
         acts = sae.encode(cache[name].float())[..., idx]

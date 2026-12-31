@@ -143,7 +143,9 @@ def test_batched_restarts(fit=methods.fit_ccs_restarts):
 
 
 def test_restart_selection(select=methods.select_restart):
-    history = torch.tensor([[[0.3, 0.1, 0.2], [0.1, 0.05, 0.05], [0.1, 0.0, 0.1]]])
+    # Restart 0 wins before training, on the mean over training and on confidence alone; restart 2 wins on consistency alone.
+    before, after = [[0.1, 0.05, 0.05], [0.9, 0.5, 0.4], [0.5, 0.3, 0.2]], [[0.3, 0.3, 0.0], [0.1, 0.06, 0.04], [0.1, 0.02, 0.08]]
+    history = torch.tensor([before, after])
     fits = {"history": history, "weights": torch.eye(3), "biases": torch.arange(3.0), "seeds": [9, 6, 1]}
     chosen = select(fits)
     assert (

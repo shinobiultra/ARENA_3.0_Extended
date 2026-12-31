@@ -13,8 +13,8 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'Entropy, Cross-Entropy & KL', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Covariance, PCA & Effective Rank', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 't-SNE & UMAP', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Covariance, PCA & Effective Rank', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 't-SNE & UMAP', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Least Squares, Ridge & Probes', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Bootstrap, Monte Carlo & Permutation Nulls', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},

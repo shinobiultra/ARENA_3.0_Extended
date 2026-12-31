@@ -12,12 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify the counterfactual', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
-    {'title': 'Implement a distributed intervention', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Learn and falsify an alignment', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Intervene on a GPT-2 role', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Compare predictive and causal objectives', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Test the frozen hypothesis', 'icon': '6-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What should a swap do?', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Swap one direction', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Let the swap teach you the direction', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Mary, John or James?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Reading a role, swapping a role', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'New names, new sentences', 'icon': '6-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

@@ -1,8 +1,8 @@
-"""Plumbing for [11.2] CCA, SVCCA and Representation Alignment: prompts, model loading, batching, the GPT-2 study and plots.
+"""Plumbing for [11.2] CCA, SVCCA and Representation Alignment: prompts, model loading, batching, running hooks and plots.
 
-The methods the lesson teaches (whitening, CCA, Procrustes, ridge, KL, the transport hook, the name-change rate) are
-written by you in the notebook. This module only runs them: the functions here take a `learner` namespace holding your
-functions and call them.
+The methods the lesson teaches (whitening, CCA, Procrustes, ridge, KL, the hooks, the comparison of the two carriers, the
+name table) are written by you in the notebook. Where a function here needs one of them, it takes a `learner` namespace that
+holds your functions and calls yours.
 """
 
 from __future__ import annotations
@@ -19,100 +19,95 @@ PYTHIA_ID = "EleutherAI/pythia-160m"
 PYTHIA_REVISION = "50f5173d932e8e61f858120bcb800b97af589f46"
 PILE_REVISION = "127bfedcd5047750df5ccf3a12979a47bfa0bafa"  # NeelNanda/pile-10k
 BATCH_SIZE = 24
-LAYER_PAIRS = [(2, 6), (4, 8), (6, 10)]  # residual-stream inputs of blocks, zero indexed
-RANKS = [2, 4, 8, 16]
-CCA_INPUT_CAP = 32  # principal components kept in each view before CCA, to limit the sample-dimension problem
+DEVICE = t.device("cuda" if t.cuda.is_available() else "cpu")
+CCA_INPUT_CAP = (
+    32  # principal components kept in each view before CCA, to limit the sample-size problem of Part 2
+)
+CCA_RANK = 16  # canonical pairs the CCA map carries
 SVCCA_VARIANCE = 0.99
 RIDGE = 0.1
-NULL_DRAWS = 16
-NULL_SEED = 941
 COLORS = {
+    "own": "#d1495b",
+    "ridge": "#2a7f62",
     "cca": "#37688c",
     "svcca": "#925c9e",
     "procrustes": "#cd8738",
-    "shuffled_cca": "#b64e32",
-    "ridge": "#438579",
-    "donor": "#315845",
-    "unchanged": "#999999",
-}
-LABELS = {
-    "baseline": "Unchanged",
-    "cca": "CCA",
-    "svcca": "SVCCA",
-    "procrustes": "Procrustes",
-    "ridge": "Ridge",
-    "shuffled_cca": "Shuffled CCA",
-    "native_donor": "Actual donor",
+    "shuffled": "#8d6e63",
+    "random": "#999999",
+    "unchanged": "#555555",
+    "donor": "#222222",
+    "table": "#7a5195",
 }
 
-# --- Indirect-object prompts ---------------------------------------------------------------------------------------------
+# --- Prompts ---------------------------------------------------------------------------------------------------------------
 
-NAMES = tuple("Mary John Tom James Sarah Daniel David Emily Michael Robert Lisa Alice Anne Paul Mark Susan".split())
+# Every name is one GPT-2 token, with a space before it and without. A sentence and its swapped partner then always have
+# the same number of tokens, and position i is the same word slot in both.
+FAMILIAR_NAMES = tuple("Mary John Tom James Sarah Daniel David Emily Michael Robert Lisa Alice".split())
+NEW_NAMES = tuple("Anne Paul Mark Susan Peter Kate Kevin Jason".split())
+MORE_NAMES = tuple(
+    "Laura Brian Anna George Henry Steven Rachel Jack Adam Ryan Amy Martin Simon Andrew Scott Jennifer Jessica Matthew Richard Thomas Eric "
+    "Chris Frank Jane William Charles Joseph Joe Sam Max Alex Ben Dan Bob Bill Jim Mike Steve Tim Maria Elizabeth Michelle Kim Sean Ian "
+    "Luke Roger Patrick Rose Jean".split()
+)
+# Every sentence has a word before its first name. At the very start a name is another token (no space in front), and GPT-2 then misses it.
 TRAIN_TEMPLATES = (
     "When {a} and {b} went to the store, {b} gave a book to",
     "After {a} and {b} visited the park, {b} handed a drink to",
-    "{a} and {b} were at the office. {b} gave a letter to",
+    "Then {a} and {b} were at the office. {b} gave a letter to",
 )
-DEVELOPMENT_TEMPLATES = (
-    "While {a} and {b} were at the school, {b} gave a pen to",
-    "When {a} and {b} arrived at the station, {b} handed a ticket to",
-)
-FINAL_TEMPLATES = (
+CHECK_TEMPLATES = (
     "After {a} and {b} went to the cafe, {b} gave a cup to",
-    "{a} and {b} met at the library. {b} handed a notebook to",
+    "Yesterday {a} and {b} met at the library. {b} handed a notebook to",
     "When {a} and {b} visited the garden, {b} gave a flower to",
 )
 
 
-def paired_rows(split: str) -> list[dict]:
-    """Prompts in role-reversed pairs: the model should name `recipient`; its donor partner swaps the two names.
+def ring(names, step: int = 1) -> list[tuple[str, str]]:
+    """Pairs (name i, name i + step), going round the list. Each name is in two pairs."""
+    return [(names[i], names[(i + step) % len(names)]) for i in range(len(names))]
 
-    `train` and `development` use the first twelve names; `final` uses all sixteen, so 30 of its 96 prompts hold a
-    name the fit never saw. Templates never overlap between splits.
-    """
-    templates, count = {
-        "train": (TRAIN_TEMPLATES, 12),
-        "development": (DEVELOPMENT_TEMPLATES, 12),
-        "final": (FINAL_TEMPLATES, 16),
-    }[split]
-    rows = []
-    for template_index, template in enumerate(templates):
-        for pair in range(count):
-            left, right = NAMES[pair], NAMES[(pair + 1) % count]
-            for orientation in (0, 1):
-                a, b = (left, right) if orientation == 0 else (right, left)
-                rows.append(
-                    {
-                        "id": f"{split}/template{template_index}/pair{pair}/orientation{orientation}",
-                        "split": split,
-                        "template": template_index,
-                        "pair": pair,
-                        "orientation": orientation,
-                        "recipient": a,
-                        "subject": b,
-                        "prompt": template.format(a=a, b=b),
-                        "word_seen_in_training": a in NAMES[:12] and b in NAMES[:12],
-                    }
-                )
-    return rows
+
+def make_rows(templates, pairs, group: str) -> list[dict]:
+    """Every template with every pair of names, in both orders. `original` is the name the prompt asks for, `other` the giver."""
+    return [
+        {
+            "prompt": template.format(a=a, b=b),
+            "original": a,
+            "other": b,
+            "template": i,
+            "pair": j,
+            "order": k,
+            "group": group,
+        }
+        for i, template in enumerate(templates)
+        for j, (left, right) in enumerate(pairs)
+        for k, (a, b) in enumerate([(left, right), (right, left)])
+    ]
 
 
 def donor_indices(rows: list[dict]) -> list[int]:
-    """For each prompt, the index of its role-reversed partner (the same names, swapped)."""
-    lookup = {(r["template"], r["pair"], r["orientation"]): i for i, r in enumerate(rows)}
+    """For each prompt, the index of its donor: the same sentence with the two names swapped."""
+    lookup = {(r["group"], r["template"], r["pair"], r["order"]): i for i, r in enumerate(rows)}
     if len(lookup) != len(rows):
         raise ValueError("Prompts must be unique.")
-    return [lookup[r["template"], r["pair"], r["orientation"] ^ 1] for r in rows]
+    return [lookup[r["group"], r["template"], r["pair"], 1 - r["order"]] for r in rows]
 
 
-# --- Loading, batching and the provided hooks ----------------------------------------------------------------------------
+# --- Loading, batching and the provided hooks ------------------------------------------------------------------------------
 
 
 def load_gpt2():
-    """Pinned GPT-2 small on the CPU (eager attention, float32) and its left-padding tokenizer."""
+    """GPT-2 small at a fixed revision (float32), on the graphics card if there is one, and its tokenizer with left padding."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    model = AutoModelForCausalLM.from_pretrained(MODEL_ID, revision=REVISION, dtype=t.float32, attn_implementation="eager").cpu().eval()
+    model = (
+        AutoModelForCausalLM.from_pretrained(
+            MODEL_ID, revision=REVISION, dtype=t.float32, attn_implementation="eager"
+        )
+        .to(DEVICE)
+        .eval()
+    )
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION)
     tokenizer.padding_side = "left"
     tokenizer.pad_token = tokenizer.eos_token
@@ -120,17 +115,21 @@ def load_gpt2():
 
 
 def encode_rows(tokenizer, rows: list[dict], batch_size: int = BATCH_SIZE) -> list[dict]:
-    """Left-padded batches. Position ids follow the attention mask, so padding never shifts a prompt's positions.
+    """Batches, padded on the left to one common length. Position ids follow the attention mask, so padding never shifts a prompt.
 
     The last position of every row is then the one that predicts the answer.
     """
+    prompts = [r["prompt"] for r in rows]
+    longest = max(len(ids) for ids in tokenizer(prompts)["input_ids"])
     batches = []
     for start in range(0, len(rows), batch_size):
-        batch = tokenizer([r["prompt"] for r in rows[start : start + batch_size]], return_tensors="pt", padding=True)
+        batch = tokenizer(
+            prompts[start : start + batch_size], return_tensors="pt", padding="max_length", max_length=longest
+        )
         if not batch["attention_mask"][:, -1].all():
             raise ValueError("Use left padding before reading the last position.")
         batch["position_ids"] = (batch["attention_mask"].long().cumsum(1) - 1).clamp_min(0)
-        batches.append(dict(batch))
+        batches.append({name: values.to(DEVICE) for name, values in batch.items()})
     return batches
 
 
@@ -142,7 +141,7 @@ def block_list(model) -> list:
 
 
 def name_ids(tokenizer, rows: list[dict], field: str) -> t.Tensor:
-    """The (single) output token of each row's `recipient` or `subject` name, with a leading space."""
+    """The output token of each row's `original` or `other` name, with a space before it."""
     ids = [tokenizer.encode(" " + r[field], add_special_tokens=False) for r in rows]
     if any(len(i) != 1 for i in ids):
         raise ValueError("Names must be single output tokens.")
@@ -150,31 +149,50 @@ def name_ids(tokenizer, rows: list[dict], field: str) -> t.Tensor:
 
 
 @t.inference_mode()
-def capture_rows(model, batches: list[dict]) -> SimpleNamespace:
-    """Run the prompts once. Keeps the last position's residual at every block input, and the answer logits.
-
-    Every hook is removed in a `finally` block, including if a forward pass fails.
-    """
+def capture_states(model, batches: list[dict]) -> tuple[t.Tensor, t.Tensor]:
+    """Run the prompts once. Returns the state at every block input, `[prompt, layer, position, width]`, and the answer logits, on the CPU."""
     boundaries = block_list(model)
-    hidden, logits = [], []
+    states, logits = [], []
     for batch in batches:
         cache, handles = {}, []
 
         def make_hook(index):
             def hook(module, args):
-                cache[index] = args[0][:, -1].detach().clone()
+                cache[index] = args[0].detach().cpu().clone()
 
             return hook
 
         try:
             for index, block in enumerate(boundaries):
                 handles.append(block.register_forward_pre_hook(make_hook(index)))
-            logits.append(model(**batch, use_cache=False).logits[:, -1].float())
+            logits.append(model(**batch, use_cache=False).logits[:, -1].float().cpu())
         finally:
             for handle in handles:
                 handle.remove()
-        hidden.append(t.stack([cache[i] for i in range(len(boundaries))], 1))
-    return SimpleNamespace(activations=t.cat(hidden), logits=t.cat(logits))
+        states.append(t.stack([cache[i] for i in range(len(boundaries))], 1))
+    return t.cat(states), t.cat(logits)
+
+
+def prepare(model, tokenizer, rows: list[dict]) -> SimpleNamespace:
+    """Everything we need about a set of prompts: batches, states, answer logits, donors and the two names' tokens."""
+    batches = encode_rows(tokenizer, rows)
+    lengths = t.cat([b["attention_mask"].sum(1) for b in batches]).cpu()
+    donors = t.tensor(donor_indices(rows))
+    if not t.equal(lengths, lengths[donors]):
+        raise ValueError(
+            "A prompt and its donor must have the same number of tokens: use names that are one token each."
+        )
+    states, logits = capture_states(model, batches)
+    return SimpleNamespace(
+        rows=rows,
+        batches=batches,
+        states=states,
+        logits=logits,
+        donors=donors,
+        original_ids=name_ids(tokenizer, rows, "original"),
+        other_ids=name_ids(tokenizer, rows, "other"),
+        group=np.array([r["group"] for r in rows]),
+    )
 
 
 def replace_hook(replacement: t.Tensor):
@@ -190,293 +208,345 @@ def replace_hook(replacement: t.Tensor):
 
 @t.inference_mode()
 def run_with_hook(model, batches: list[dict], layer: int, make_hook) -> t.Tensor:
-    """Answer logits with `make_hook(start, stop)` registered on the input of block `layer` for each batch."""
+    """Answer logits with `make_hook(start, stop)` registered on the input of block `layer`, for prompts start to stop of each batch."""
     block = block_list(model)[layer]
     logits, start = [], 0
     for batch in batches:
         stop = start + len(batch["input_ids"])
         handle = block.register_forward_pre_hook(make_hook(start, stop))
         try:
-            logits.append(model(**batch, use_cache=False).logits[:, -1].float())
+            logits.append(model(**batch, use_cache=False).logits[:, -1].float().cpu())
         finally:
             handle.remove()
         start = stop
     return t.cat(logits)
 
 
-def transported_logits(model, batches, layer, mapping, delta, learner) -> t.Tensor:
-    """Run the model with your `transport_hook` adding `delta @ mapping` to the layer input at the last position."""
-    return run_with_hook(model, batches, layer, lambda start, stop: learner.transport_hook(mapping, delta[start:stop]))
+@t.inference_mode()
+def state_after_hook(model, batches: list[dict], layer: int, make_hook, read_layer: int) -> t.Tensor:
+    """The last position's state at the input of block `read_layer` (float64, on the CPU), while `make_hook` edits the input of block `layer`."""
+    states = []
+
+    def read(module, args):
+        states.append(args[0][:, -1].double().cpu())
+
+    reader = block_list(model)[read_layer].register_forward_pre_hook(read)
+    try:
+        run_with_hook(model, batches, layer, make_hook)
+    finally:
+        reader.remove()
+    return t.cat(states)
 
 
-# --- The study ----------------------------------------------------------------------------------------------------------
+# --- Small helpers for Part 3 ----------------------------------------------------------------------------------------------
 
 
-def fit_candidates(learner, x: t.Tensor, y: t.Tensor) -> list[dict]:
-    """Every candidate map from source states `x` to target states `y`. Parameters are learned from training rows only."""
-    candidates = []
-    eye = t.eye(x.shape[1], device=x.device, dtype=x.dtype)
-    cca = learner.fit_cca(x, y, max_rank=CCA_INPUT_CAP)
-    svcca = learner.fit_cca(x, y, variance_fraction=SVCCA_VARIANCE)
-    shuffled = learner.fit_cca(x, y[t.randperm(len(y), generator=t.Generator().manual_seed(910))], max_rank=CCA_INPUT_CAP)
-    for requested in RANKS:
-        for method, fit in [("cca", cca), ("svcca", svcca), ("shuffled_cca", shuffled)]:
-            k = min(requested, len(fit["correlations"]))
-            candidates.append(
-                {
-                    "name": f"{method}_rank{requested}",
-                    "method": method,
-                    "requested_rank": requested,
-                    "effective_rank": k,
-                    "map": learner.cca_difference_transport(eye, fit, k),
-                    "fit": fit,
-                }
+def fit_cca_map(learner, x: t.Tensor, y: t.Tensor) -> t.Tensor:
+    """The `[width, width]` matrix of your CCA transport: 32 principal components in each view, then 16 canonical pairs."""
+    fit = learner.fit_cca(x, y, max_rank=CCA_INPUT_CAP)
+    return learner.cca_difference_transport(
+        t.eye(x.shape[1], dtype=x.dtype), fit, min(CCA_RANK, len(fit["correlations"]))
+    )
+
+
+def fit_maps(learner, x: t.Tensor, y: t.Tensor) -> dict[str, t.Tensor]:
+    """Your four maps from `x` to `y` as matrices, and ridge fitted on wrongly paired rows. Training rows only."""
+    eye = t.eye(x.shape[1], dtype=x.dtype)
+    left, right = (
+        learner.svd_whitener(x, max_rank=CCA_RANK)["basis"],
+        learner.svd_whitener(y, max_rank=CCA_RANK)["basis"],
+    )
+    rigid = learner.fit_procrustes((x - x.mean(0)) @ left, (y - y.mean(0)) @ right)["rotation"]
+    wrong_order = t.randperm(len(y), generator=t.Generator().manual_seed(910))
+    return {
+        "ridge": learner.fit_ridge_transport(x, y, RIDGE)["weights"],
+        "cca": fit_cca_map(learner, x, y),
+        "svcca": learner.cca_difference_transport(
+            eye, learner.fit_cca(x, y, variance_fraction=SVCCA_VARIANCE)
+        ),
+        "procrustes": left @ rigid @ right.T,
+        "ridge, wrong rows": learner.fit_ridge_transport(x, y[wrong_order], RIDGE)["weights"],
+    }
+
+
+def same_size_noise(edit: t.Tensor, seed: int) -> t.Tensor:
+    """A random direction for every row, exactly as long as that row's edit."""
+    noise = t.randn(edit.shape, generator=t.Generator().manual_seed(941 + seed), dtype=edit.dtype)
+    return noise / noise.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
+
+
+def another_pair(rows: list[dict]) -> t.Tensor:
+    """For each sentence, the index of the same sentence frame, in the same order, with a pair that shares no name with it."""
+    lookup = {(r["group"], r["template"], r["pair"], r["order"]): i for i, r in enumerate(rows)}
+    pairs = {
+        group: 1 + max(r["pair"] for r in rows if r["group"] == group) for group in {r["group"] for r in rows}
+    }
+    return t.tensor(
+        [lookup[r["group"], r["template"], (r["pair"] + 2) % pairs[r["group"]], r["order"]] for r in rows]
+    )
+
+
+def pair_interval(values: t.Tensor, rows: list[dict], draws: int = 2000) -> tuple[float, float]:
+    """A 95% interval for the mean of `values`, from drawing name pairs with replacement (a pair's six sentences stay together)."""
+    keys = [(r["group"], r["pair"]) for r in rows]
+    means = np.array(
+        [np.mean([float(v) for v, k in zip(values, keys) if k == key]) for key in dict.fromkeys(keys)]
+    )
+    picks = np.random.default_rng(0).integers(0, len(means), size=(draws, len(means)))
+    low, high = np.quantile(means[picks].mean(1), [0.025, 0.975])
+    return float(low), float(high)
+
+
+# --- Tables and plots --------------------------------------------------------------------------------------------------------
+
+MAP_LABELS = {
+    "ridge": "Ridge map",
+    "cca": "CCA map, 16 pairs",
+    "svcca": "SVCCA map, 99% variance",
+    "procrustes": "Procrustes map",
+    "ridge, wrong rows": "Ridge, wrong rows",
+}
+
+
+def _color(name: str) -> str:
+    keys = {
+        "own": "own",
+        "ridge, wrong": "shuffled",
+        "random": "random",
+        "another": "shuffled",
+        "map from the name": "table",
+        "name table": "table",
+        "map": "ridge",
+        "donor": "donor",
+    }
+    return COLORS.get(name) or COLORS[next((v for k, v in keys.items() if name.startswith(k)), "unchanged")]
+
+
+def plot_maps(runs: dict, sizes: dict, prompts, learner) -> None:
+    """Left: how long each map's edit is. Right: on how many sentences the other name then wins."""
+    names = list(runs)
+    wins = [len(prompts.rows) * learner.name_change_rate(runs[n], prompts.other_ids) for n in names]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True, sharey=True)
+    for ax, values, label, form in (
+        (axes[0], [sizes[n] for n in names], "Mean length of the edit at layer 10", "{:.1f}"),
+        (axes[1], wins, f"Sentences where the other name wins (of {len(prompts.rows)})", "{:.0f}"),
+    ):
+        bars = ax.barh(range(len(names)), values, color=[_color(n) for n in names])
+        ax.bar_label(bars, [form.format(v) for v in values], padding=3, fontsize=9)
+        ax.set(xlabel=label, xlim=(0, 1.12 * max(values)))
+        ax.grid(axis="y", visible=False)
+    axes[0].set_yticks(range(len(names)), [MAP_LABELS.get(n, n[0].upper() + n[1:]) for n in names])
+    axes[0].invert_yaxis()
+    axes[1].axvline(wins[0], color=COLORS["unchanged"], linestyle="--", linewidth=1)
+    fig.suptitle("Five maps carry the same difference from layer 6 to layer 10")
+    plt.show()
+
+
+def print_one_sentence(tokenizer, runs: dict, prompts, row: int = 0) -> None:
+    """The probabilities of the two names, and GPT-2's best next word, for one sentence."""
+    original, other = int(prompts.original_ids[row]), int(prompts.other_ids[row])
+    print(prompts.rows[row]["prompt"], "...")
+    for name, logits in runs.items():
+        p = logits[row].softmax(-1)
+        names = f"P({prompts.rows[row]['original']}) {float(p[original]):.2f}   P({prompts.rows[row]['other']}) {float(p[other]):.2f}"
+        print(f"   {name:22} {names}   GPT-2 says{tokenizer.decode(int(p.argmax()))}")
+
+
+def print_maps(runs: dict, sizes: dict, prompts, donor_logits: t.Tensor, learner) -> None:
+    """One line per edit: its length, wins of the other name, wins gained and lost, name score, KL from the donor."""
+    print(f"{'':25}{'length of edit':>15}{'other name wins':>17}{'gained, lost':>14}{'name score':>12}{'KL from donor at 10':>21}")
+    before = prompts.logits.argmax(-1) == prompts.other_ids
+    for name, logits in runs.items():
+        now = logits.argmax(-1) == prompts.other_ids
+        wins = round(len(now) * learner.name_change_rate(logits, prompts.other_ids))
+        moved = f"+{int((now & ~before).sum())}, -{int((before & ~now).sum())}"
+        score = float(learner.name_score(logits, prompts.other_ids, prompts.original_ids).mean())
+        kl = float(learner.distribution_kl(donor_logits, logits).mean())
+        print(f"   {name:22}{sizes[name]:>15.1f}{wins:>17}{moved:>14}{score:>12.2f}{kl:>21.2f}")
+
+
+def print_sweep(sweep: list[dict], prompts) -> None:
+    """Wins and the change of the name score for each source layer and carrier; an interval for GPT-2's own layers and for ridge."""
+    carriers = [
+        ("own", "GPT-2's own layers"),
+        ("ridge", "ridge map"),
+        ("cca", "CCA map"),
+        ("random", "random"),
+    ]
+    print(f"{'source layer':<14}" + "".join(f"{label:>29}" for _, label in carriers))
+    for source in sorted({r["source"] for r in sweep}):
+        line = f"{source:<14}"
+        for carrier, _ in carriers:
+            row = next((r for r in sweep if r["source"] == source and r["carrier"] == carrier), None)
+            if row is None:
+                line += f"{'-':>29}"
+                continue
+            low, high = pair_interval(row["change"], prompts.rows)
+            line += (
+                f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f} ({low:+.2f}, {high:+.2f})".rjust(
+                    29
+                )
+                if carrier in ("own", "ridge")
+                else f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f}".rjust(29)
             )
-        px = learner.svd_whitener(x, max_rank=requested)
-        py = learner.svd_whitener(y, max_rank=requested)
-        k = min(px["retained_rank"], py["retained_rank"])
-        bx, by = px["basis"][:, :k], py["basis"][:, :k]
-        rigid = learner.fit_procrustes((x - px["mean"]) @ bx, (y - py["mean"]) @ by)
-        candidates.append(
-            {
-                "name": f"procrustes_rank{requested}",
-                "method": "procrustes",
-                "requested_rank": requested,
-                "effective_rank": k,
-                "map": bx @ rigid["rotation"] @ by.T,
-            }
+        print(line)
+    print("The second number is the mean change of the name score, with a 95% interval over name pairs.")
+
+
+def plot_two_carriers(sweep: list[dict], prompts, learner) -> None:
+    """The signature figure: the same difference, carried to layer 10 by GPT-2's own layers or by a fitted map."""
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
+    styles = {
+        "own": ("GPT-2's own layers", "o-", 2.6),
+        "ridge": ("Ridge map", "s-", 2.6),
+        "cca": ("CCA map, 16 pairs", "^-", 1.4),
+        "random": ("Random, as long as ridge's edit", ".:", 1.2),
+    }
+    unchanged = len(prompts.rows) * learner.name_change_rate(prompts.logits, prompts.other_ids)
+    for carrier, (label, style, width) in styles.items():
+        rows = sorted((r for r in sweep if r["carrier"] == carrier), key=lambda r: r["source"])
+        x = [r["source"] for r in rows]
+        axes[0].plot(x, [r["wins"] for r in rows], style, color=COLORS[carrier], linewidth=width, label=label)
+        axes[1].plot(
+            x,
+            [float(r["change"].mean()) for r in rows],
+            style,
+            color=COLORS[carrier],
+            linewidth=width,
+            label=label,
         )
-    ridge = learner.fit_ridge_transport(x, y, RIDGE)
-    candidates.append(
-        {
-            "name": f"ridge_{RIDGE}",
-            "method": "ridge",
-            "requested_rank": None,
-            "effective_rank": int(t.linalg.matrix_rank(ridge["weights"])),
-            "map": ridge["weights"],
-        }
+        if carrier in ("own", "ridge"):
+            bounds = np.array([pair_interval(r["change"], prompts.rows) for r in rows])
+            axes[1].fill_between(
+                x, bounds[:, 0], bounds[:, 1], color=COLORS[carrier], alpha=0.18, linewidth=0
+            )
+    axes[0].axhline(unchanged, color=COLORS["unchanged"], linestyle="--", linewidth=1, label="No edit")
+    axes[1].axhline(0, color=COLORS["unchanged"], linestyle="--", linewidth=1)
+    axes[0].set(
+        ylabel=f"Sentences where the other name wins (of {len(prompts.rows)})", ylim=(0, len(prompts.rows))
     )
-    return candidates
-
-
-def summarise(learner, logits, native_logits, recipient_ids, subject_ids, seen) -> SimpleNamespace:
-    """Per-prompt KL to the actual donor and winning token, and the name-change rate on all, seen-name and new-name prompts."""
-    return SimpleNamespace(
-        kl=learner.distribution_kl(native_logits, logits),
-        top=logits.argmax(-1),
-        name_rate=learner.name_change_rate(logits, subject_ids),
-        name_rate_seen=learner.name_change_rate(logits[seen], subject_ids[seen]),
-        name_rate_unseen=learner.name_change_rate(logits[~seen], subject_ids[~seen]),
-        original_rate=learner.name_change_rate(logits, recipient_ids),
-    )
-
-
-def run_study(model, tokenizer, learner, progress=print) -> SimpleNamespace:
-    """Fit every candidate on the training prompts, choose ranks on the development prompts, test on the final prompts."""
-    rows = {split: paired_rows(split) for split in ("train", "development", "final")}
-    if len({r["prompt"] for split in rows.values() for r in split}) != sum(map(len, rows.values())):
-        raise ValueError("Prompt splits overlap.")
-    batches = {split: encode_rows(tokenizer, split_rows) for split, split_rows in rows.items()}
-    captured = {split: capture_rows(model, batches[split]) for split in rows}
-    donors = {split: t.tensor(donor_indices(split_rows)) for split, split_rows in rows.items()}
-    recipient_ids = name_ids(tokenizer, rows["final"], "recipient")
-    subject_ids = name_ids(tokenizer, rows["final"], "subject")
-    seen = t.tensor([r["word_seen_in_training"] for r in rows["final"]])
-    study = SimpleNamespace(rows=rows, captured=captured, donors=donors, seen=seen, pairs={}, recipient_ids=recipient_ids, subject_ids=subject_ids)
-    for pair_index, (source_layer, target_layer) in enumerate(LAYER_PAIRS):
-        key = f"{source_layer}_to_{target_layer}"
-        x = captured["train"].activations[:, source_layer].double()
-        y = captured["train"].activations[:, target_layer].double()
-        candidates = fit_candidates(learner, x, y)
-        # Development prompts: the rank of each method is chosen here, never on the final prompts.
-        dev = captured["development"].activations
-        dev_donor = dev[:, :, :][donors["development"]]
-        dev_delta = dev[donors["development"], source_layer].double() - dev[:, source_layer].double()
-        dev_native = run_with_hook(model, batches["development"], target_layer, lambda a, b: replace_hook(dev_donor[a:b, target_layer]))
-        dev_kl = {}
-        for candidate in candidates:
-            logits = transported_logits(model, batches["development"], target_layer, candidate["map"], dev_delta, learner)
-            dev_kl[candidate["name"]] = float(learner.distribution_kl(dev_native, logits).mean())
-        selected = {m: min((c for c in candidates if c["method"] == m), key=lambda c: (dev_kl[c["name"]], c["name"]))["name"] for m in ("cca", "svcca", "procrustes", "shuffled_cca")}
-        # Final prompts.
-        final = captured["final"].activations
-        target = final[:, target_layer]
-        delta = final[donors["final"], source_layer].double() - final[:, source_layer].double()
-        native = run_with_hook(model, batches["final"], target_layer, lambda a, b: replace_hook(final[donors["final"]][a:b, target_layer]))
-        noop = run_with_hook(model, batches["final"], target_layer, lambda a, b: replace_hook(target[a:b]))
-        if not t.equal(noop, captured["final"].logits):
-            raise ValueError("Putting each prompt's own activation back must not change its logits.")
-        conditions = {
-            "baseline": summarise(learner, captured["final"].logits, native, recipient_ids, subject_ids, seen),
-            "native_donor": summarise(learner, native, native, recipient_ids, subject_ids, seen),
-        }
-        stats = {}
-        for candidate in candidates:
-            logits = transported_logits(model, batches["final"], target_layer, candidate["map"], delta, learner)
-            conditions[candidate["name"]] = summarise(learner, logits, native, recipient_ids, subject_ids, seen)
-            if "fit" in candidate:
-                k = candidate["effective_rank"]
-                stats[candidate["name"]] = (candidate["fit"]["correlations"][:k], learner.heldout_correlations(final[:, source_layer].double(), final[:, target_layer].double(), candidate["fit"])[:k])
-        eye = t.eye(target.shape[1], dtype=t.float64)
-        chosen = next(c for c in candidates if c["name"] == selected["cca"])
-        norm = (delta @ chosen["map"]).norm(dim=-1, keepdim=True)
-        random_edits = []
-        for draw in range(NULL_DRAWS):
-            direction = t.randn(target.shape, generator=t.Generator().manual_seed(NULL_SEED + pair_index * 100 + draw), dtype=t.float64)
-            noise = direction / direction.norm(dim=-1, keepdim=True) * norm
-            logits = transported_logits(model, batches["final"], target_layer, eye, noise, learner)
-            random_edits.append(summarise(learner, logits, native, recipient_ids, subject_ids, seen))
-        study.pairs[key] = SimpleNamespace(
-            source_layer=source_layer, target_layer=target_layer, candidates=candidates, dev_kl=dev_kl, selected=selected,
-            conditions=conditions, random=random_edits, correlations=stats, native_logits=native,
+    axes[1].set(ylabel="Change of the name score (logits)")
+    for ax in axes:
+        ax.set(xlabel="Source layer: where the difference is taken from", xticks=range(11))
+        last = max((r for r in sweep if r["carrier"] == "own"), key=lambda r: r["source"])
+        tip, text = (
+            (last["wins"], last["wins"] + 28) if ax is axes[0] else (float(last["change"].mean()), 0.35)
         )
-        progress(f"{source_layer} -> {target_layer}: {len(candidates)} candidates and {NULL_DRAWS} random edits tested on {len(rows['final'])} prompts")
-    return study
-
-
-def mean_kl(study, key: str, condition: str, mask: t.Tensor | None = None) -> float:
-    kl = study.pairs[key].conditions[condition].kl
-    return float((kl if mask is None else kl[mask]).mean())
-
-
-def random_values(study, key: str, field: str, mask: t.Tensor | None = None) -> list[float]:
-    """One value per random draw, over all (or the masked) final prompts."""
-    if field == "kl":
-        return [float((c.kl if mask is None else c.kl[mask]).mean()) for c in study.pairs[key].random]
-    return [getattr(c, field) for c in study.pairs[key].random]
-
-
-# --- Plots --------------------------------------------------------------------------------------------------------------
-
-
-def plot_correlations(study) -> None:
-    """Signed correlations of the fixed canonical directions on the final prompts (solid) and training prompts (dashed)."""
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4), constrained_layout=True)
-    for ax, (key, pair) in zip(axes, study.pairs.items()):
-        for method in ("cca", "svcca", "shuffled_cca"):
-            train, final = pair.correlations[pair.selected[method] if method != "svcca" else f"svcca_rank{max(RANKS)}"]
-            ax.plot(range(1, len(train) + 1), train, "--", alpha=0.5, color=COLORS[method])
-            ax.plot(range(1, len(final) + 1), final, "o-", markersize=3, color=COLORS[method], label=LABELS[method])
-        ax.axhline(0, color="#999", linewidth=0.8)
-        ax.set(title=key.replace("_to_", " → "), xlabel="Canonical pair (training order)", ylabel="Signed correlation", ylim=(-1.05, 1.05))
-        ax.legend(fontsize=8)
-    fig.suptitle("The fitted coordinates on final prompts (solid) and on training prompts (dashed)")
+        ax.annotate(
+            "donor at\nlayer 10",
+            (last["source"], tip),
+            xytext=(last["source"], text),
+            ha="center",
+            fontsize=9,
+            arrowprops={"arrowstyle": "->", "color": "#333333"},
+        )
+    axes[0].legend(fontsize=9, loc="upper left")
+    fig.suptitle("One difference, two carriers: who brings it to layer 10?")
     plt.show()
 
 
-def plot_signature(study) -> None:
-    """Top row: KL to the actual donor against transport rank. Bottom row: how often the model says the other name."""
-    fig, axes = plt.subplots(2, 3, figsize=(15, 8), constrained_layout=True)
-    conditions = ["baseline", "cca", "svcca", "procrustes", "ridge", "shuffled_cca", "native_donor"]
-    for column, (key, pair) in enumerate(study.pairs.items()):
-        ax = axes[0, column]
-        for method in ("cca", "svcca", "procrustes", "shuffled_cca"):
-            runs = [c for c in pair.candidates if c["method"] == method]
-            ax.plot([c["requested_rank"] for c in runs], [mean_kl(study, key, c["name"]) for c in runs], "o-", color=COLORS[method], label=LABELS[method])
-        ax.axhline(mean_kl(study, key, "baseline"), color="#333", linestyle="--", label="Unchanged")
-        ax.axhline(mean_kl(study, key, f"ridge_{RIDGE}"), color=COLORS["ridge"], linestyle=":", label="Ridge")
-        ax.axhline(0, color=COLORS["donor"], linewidth=0.8, label="Actual donor")
-        ax.scatter(np.linspace(15.2, 16.8, NULL_DRAWS), random_values(study, key, "kl"), s=12, color="#999", label=f"{NULL_DRAWS} same-norm random edits")
-        ax.set(title=key.replace("_to_", " → "), xlabel="Transport rank", ylabel="Mean KL to the actual donor (nats)", xticks=RANKS)
-        ax = axes[1, column]
-        chosen = {"cca": pair.selected["cca"], "svcca": pair.selected["svcca"], "procrustes": pair.selected["procrustes"], "shuffled_cca": pair.selected["shuffled_cca"], "ridge": f"ridge_{RIDGE}"}
-        names = [chosen.get(c, c) for c in conditions]
-        values = [pair.conditions[n].name_rate for n in names]
-        ax.bar(range(len(values)), values, color=[COLORS.get(c, COLORS["unchanged"]) if c != "native_donor" else COLORS["donor"] for c in conditions])
-        ax.scatter(np.linspace(-0.25, 0.25, NULL_DRAWS), random_values(study, key, "name_rate"), s=9, color="#222", label=f"{NULL_DRAWS} same-norm random edits")
-        ax.set(title=key.replace("_to_", " → ") + f"\nThe original answer is right on {pair.conditions['baseline'].original_rate:.0%}", ylabel="Share of prompts where the other name wins", ylim=(0, 1))
-        ax.set_xticks(range(len(values)), [LABELS[c] for c in conditions], rotation=40, ha="right")
-    axes[0, 0].legend(fontsize=7)
-    axes[1, 0].legend(fontsize=7)
-    fig.suptitle("Top: how close each map gets to the actual donor. Bottom: whether the model then says the other name")
+def print_groups(runs: dict, prompts, learner) -> None:
+    """For each group of sentences: which name wins how often, the two names' mean probabilities, the name score and the KL."""
+    print(
+        f"{'':28}{'wins:':>7}{'other':>7}{'original':>10}{'probability:':>16}{'other':>7}{'original':>10}{'name score':>13}{'KL from donor at 10':>21}"
+    )
+    for group in dict.fromkeys(prompts.group):
+        mask = t.tensor(prompts.group == group)
+        print(f"{group} ({int(mask.sum())} sentences)")
+        for name, logits in runs.items():
+            wins = int(mask.sum()) * learner.name_change_rate(logits[mask], prompts.other_ids[mask])
+            original = int(mask.sum()) * learner.name_change_rate(logits[mask], prompts.original_ids[mask])
+            score = float(
+                learner.name_score(logits[mask], prompts.other_ids[mask], prompts.original_ids[mask]).mean()
+            )
+            kl = float(learner.distribution_kl(runs["donor at layer 10"][mask], logits[mask]).mean())
+            index, probs = t.arange(int(mask.sum())), logits[mask].softmax(-1)
+            p_other, p_original = (
+                float(probs[index, ids[mask]].mean()) for ids in (prompts.other_ids, prompts.original_ids)
+            )
+            print(
+                f"   {name:25}{'':>7}{wins:>7.0f}{original:>10.0f}{'':>16}{p_other:>7.2f}{p_original:>10.2f}{score:>+13.2f}{kl:>21.2f}"
+            )
+
+
+def plot_rivals(runs: dict, prompts, new_runs: dict, new_prompts, learner) -> None:
+    """Left: every rival experiment on the 144 familiar-name sentences. Right: the map in each group of sentences."""
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.6), constrained_layout=True)
+    names = list(runs)
+    wins = [len(prompts.rows) * learner.name_change_rate(runs[n], prompts.other_ids) for n in names]
+    bars = axes[0].barh(range(len(names)), wins, color=[_color(n) for n in names])
+    axes[0].bar_label(bars, [f"{w:.0f}" for w in wins], padding=3, fontsize=9)
+    axes[0].axvline(wins[0], color=COLORS["unchanged"], linestyle="--", linewidth=1)
+    axes[0].set_yticks(range(len(names)), [n[0].upper() + n[1:] for n in names])
+    axes[0].invert_yaxis()
+    axes[0].set(
+        xlabel=f"Sentences where the other name wins (of {len(prompts.rows)})",
+        title="Source layer 6, familiar names",
+    )
+    axes[0].grid(axis="y", visible=False)
+    groups = [
+        ("familiar pairs", runs, prompts),
+        ("new pairs", runs, prompts),
+        ("new names", new_runs, new_prompts),
+    ]
+    shown = ["unchanged", "own layers", "map", "donor at layer 10"]
+    for i, name in enumerate(shown):
+        shares = []
+        for group, group_runs, group_prompts in groups:
+            mask = t.tensor(group_prompts.group == group)
+            shares.append(
+                100 * learner.name_change_rate(group_runs[name][mask], group_prompts.other_ids[mask])
+            )
+        axes[1].bar(
+            np.arange(3) + (i - 1.5) * 0.2,
+            shares,
+            width=0.19,
+            color=_color(name),
+            label=name[0].upper() + name[1:],
+        )
+    axes[1].set_xticks(range(3), [f"{g}\n({int((p.group == g).sum())} sentences)" for g, _, p in groups])
+    axes[1].set(
+        ylabel="Sentences where the other name wins (%)",
+        ylim=(0, 100),
+        title="The same ridge map, one group at a time",
+    )
+    axes[1].legend(fontsize=9)
     plt.show()
 
 
-def plot_gallery(study, tokenizer, key: str = "6_to_10", indices=(0, 1, 2, 3, 22, 23, 24, 25)) -> None:
-    """The winning next token under each condition for a fixed set of prompts; green where it agrees with the actual donor."""
-    pair = study.pairs[key]
-    rows = study.rows["final"]
-    conditions = ["baseline", pair.selected["cca"], pair.selected["svcca"], pair.selected["procrustes"], f"ridge_{RIDGE}", pair.selected["shuffled_cca"], "native_donor"]
-    labels = [LABELS[c] for c in ("baseline", "cca", "svcca", "procrustes", "ridge", "shuffled_cca", "native_donor")]
-    tokens = t.stack([pair.conditions[c].top[list(indices)] for c in conditions], 1)
-    agreement = tokens.eq(pair.conditions["native_donor"].top[list(indices)][:, None])
-    fig, ax = plt.subplots(figsize=(11, 5), constrained_layout=True)
-    ax.grid(False)
-    ax.imshow(agreement.numpy(), vmin=0, vmax=1, cmap=plt.matplotlib.colors.ListedColormap(["#f4dfce", "#d4e5dc"]), aspect="auto")
-    for row in range(len(indices)):
-        for column in range(len(conditions)):
-            ax.text(column, row, repr(tokenizer.decode(int(tokens[row, column]))), ha="center", va="center", fontsize=9)
-    ax.set_xticks(range(len(labels)), labels, rotation=25, ha="right")
-    ax.set_yticks(range(len(indices)), [f"{i:02d}: {rows[i]['recipient']} → {rows[i]['subject']}" for i in indices])
-    ax.set(title="Actual next tokens at 6 → 10 (green: agrees with the actual donor, orange: differs)", ylabel="Requested name change")
-    plt.show()
-
-
-def plot_by_name_exposure(study, key: str = "6_to_10") -> None:
-    """KL to the actual donor on prompts with training names (left) and with names the fit never saw (right)."""
-    pair = study.pairs[key]
-    conditions = ["baseline", pair.selected["cca"], pair.selected["svcca"], pair.selected["procrustes"], f"ridge_{RIDGE}", pair.selected["shuffled_cca"], "native_donor"]
-    labels = [LABELS[c] for c in ("baseline", "cca", "svcca", "procrustes", "ridge", "shuffled_cca", "native_donor")]
-    colors = [COLORS["unchanged"], COLORS["cca"], COLORS["svcca"], COLORS["procrustes"], COLORS["ridge"], COLORS["shuffled_cca"], COLORS["donor"]]
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), constrained_layout=True, sharey=True)
-    for ax, group, title in zip(axes, (study.seen, ~study.seen), ("Training names", "Includes new names")):
-        values = [mean_kl(study, key, c, group) for c in conditions]
-        ax.bar(range(len(values)), values, color=colors)
-        ax.scatter(np.linspace(-0.25, 0.25, NULL_DRAWS), random_values(study, key, "kl", group), s=12, color="#222", label=f"{NULL_DRAWS} same-norm random edits")
-        ax.set(title=f"{title} ({int(group.sum())} prompts)", ylabel="Mean KL to the actual donor (nats)")
-        ax.set_xticks(range(len(values)), labels, rotation=30, ha="right")
-    axes[0].legend(fontsize=8)
-    fig.suptitle("6 → 10 transport on new templates, separated by name exposure")
-    plt.show()
-
-
-def play_row(model, tokenizer, study, learner, row_index: int, key: str, rank: int) -> dict:
-    """Two fresh forward passes for the Try it cell: one prompt and its donor, then four interventions on the prompt."""
-    pair = study.pairs[key]
-    rows = study.rows["final"]
-    donor_index = study.donors["final"][row_index].item()
-    two = [rows[row_index], rows[donor_index]]
-    batches = encode_rows(tokenizer, two, batch_size=2)
-    captured = capture_rows(model, batches)
-    x = captured.activations[:, pair.source_layer].double()
-    y = captured.activations[:, pair.target_layer]
-    fit = next(c["fit"] for c in pair.candidates if c["name"] == pair.selected["cca"])
-    difference = learner.cca_difference_transport(x[1:2] - x[0:1], fit, rank)
-    direction = t.randn(difference.shape, generator=t.Generator().manual_seed(987), dtype=difference.dtype)
-    random_difference = direction / direction.norm() * difference.norm()
-    one = encode_rows(tokenizer, [two[0]], batch_size=1)
-    logits = {"Unchanged": captured.logits[0:1]}
-    for label, make_hook in [
-        ("Transported", lambda a, b: learner.transport_hook(t.eye(x.shape[1], dtype=x.dtype), difference)),
-        ("Same-norm random", lambda a, b: learner.transport_hook(t.eye(x.shape[1], dtype=x.dtype), random_difference)),
-        ("Actual donor", lambda a, b: replace_hook(y[1:2])),
-    ]:
-        logits[label] = run_with_hook(model, one, pair.target_layer, make_hook)
-    return {"rows": two, "logits": logits}
-
-
-def plot_play(tokenizer, played: dict, title: str) -> None:
-    """Full-vocabulary probabilities of the two names and each condition's top tokens, for one prompt."""
-    recipient, subject = played["rows"][0]["recipient"], played["rows"][0]["subject"]
-    names = [tokenizer.encode(" " + n, add_special_tokens=False)[0] for n in (recipient, subject)]
-    chosen = sorted(set(names + [int(i) for logits in played["logits"].values() for i in logits[0].topk(4).indices]))
-    fig, ax = plt.subplots(figsize=(12, 4.5), constrained_layout=True)
-    for i, (label, logits) in enumerate(played["logits"].items()):
-        ax.bar(np.arange(len(chosen)) + (i - 1.5) * 0.2, logits[0].softmax(-1)[chosen].tolist(), width=0.2, label=label)
+def plot_play(tokenizer, runs: dict, prompts, title: str) -> None:
+    """Probabilities of the two names and of each condition's top tokens, for one sentence."""
+    names = [int(prompts.original_ids[0]), int(prompts.other_ids[0])]
+    top = [int(i) for logits in runs.values() for i in logits[0].topk(3).indices]
+    chosen = list(dict.fromkeys(names + top))
+    fig, ax = plt.subplots(figsize=(11, 4.2), constrained_layout=True)
+    for i, (label, logits) in enumerate(runs.items()):
+        ax.bar(
+            np.arange(len(chosen)) + (i - 1.5) * 0.2,
+            logits[0].softmax(-1)[chosen].tolist(),
+            width=0.19,
+            label=label[0].upper() + label[1:],
+            color=_color(label),
+        )
     ax.set_xticks(range(len(chosen)), [repr(tokenizer.decode(i)) for i in chosen], rotation=25, ha="right")
-    ax.set(ylabel="Full-vocabulary probability", title=title)
-    ax.legend(fontsize=8)
+    ax.set(
+        ylabel="Probability", xlabel="Next token (the original name first, then the other name)", title=title
+    )
+    ax.legend(fontsize=9)
     plt.show()
 
 
 # --- Bonus: two models, no pairing -----------------------------------------------------------------------------------------
 
-@t.inference_mode()
-def sentence_states(model_id: str, revision: str, sentences: list[str], layer: int, batch_size: int = 100) -> t.Tensor:
-    """Each sentence's residual state at the output of block `layer`, averaged over its tokens (the first token excluded)."""
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    model = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, dtype=t.float32).cpu().eval()
+@t.inference_mode()
+def sentence_states(
+    model_id: str, revision: str, sentences: list[str], layer: int, batch_size: int = 100
+) -> t.Tensor:
+    """Each sentence's residual state at the output of block `layer`, averaged over its tokens (the first token excluded)."""
+    from transformers import AutoModel, AutoTokenizer
+
+    model = AutoModel.from_pretrained(model_id, revision=revision, dtype=t.float32).cpu().eval()
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
@@ -490,20 +560,31 @@ def sentence_states(model_id: str, revision: str, sentences: list[str], layer: i
     return t.cat(pooled).double()
 
 
-def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: int, q5: float) -> None:
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict) -> None:
     """One panel per quiz question: the runs that make the key."""
-    fig, axes = plt.subplots(1, 5, figsize=(20, 4), constrained_layout=True)
-    axes[0].bar(range(len(q1)), list(q1.values()), color="#37688c")
-    axes[0].set_xticks(range(len(q1)), list(q1.keys()))
-    axes[0].set(title="Q1: correlations above 0.99 (median of 5 seeds)", ylabel="Count (of 16)", ylim=(0, 16))
-    axes[1].bar(range(len(q2)), list(q2.values()), color="#b64e32")
-    axes[1].set_xticks(range(len(q2)), list(q2.keys()))
-    axes[1].set(title="Q2: rank-16 CCA, other name wins", ylabel="Prompts (of 96)", ylim=(0, 96))
-    axes[2].bar(range(len(q3)), list(q3.values()), color="#925c9e")
-    axes[2].set_xticks(range(len(q3)), ["A: rank 4", "B: rank 16", "C: rank 64"])
-    axes[2].set(title="Q3: KL to the actual donor, 6 → 10", ylabel="Mean KL (nats)")
-    axes[3].bar([0], [q4], color="#cd8738")
-    axes[3].set(title="Q4: canonical pairs at 90% variance", ylabel="Pairs kept", xticks=[], ylim=(0, 10))
-    axes[4].bar([0], [q5], color="#438579")
-    axes[4].set(title="Q5: ridge on the 30 new-name prompts", ylabel="Share turned to the other name", xticks=[], ylim=(0, 1))
+    fig, axes = plt.subplots(1, 5, figsize=(21, 4.2), constrained_layout=True)
+    panels = [
+        (q1, "Q1: correlations above 0.99 (median of 5 seeds)", "Count (of 16)", COLORS["cca"], "{:.0f}"),
+        (
+            q2,
+            "Q2: ridge map from layer 6 to layer ...",
+            "Change of the name score",
+            COLORS["ridge"],
+            "{:+.2f}",
+        ),
+        (q3, "Q3: three ridge penalties", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
+        (q4, "Q4: new names", "Change of the name score", COLORS["table"], "{:+.2f}"),
+        (q5, "Q5: the answer in second place", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
+    ]
+    for ax, (values, title, label, color, form) in zip(axes, panels):
+        bars = ax.bar(range(len(values)), list(values.values()), color=color)
+        ax.bar_label(bars, [form.format(v) for v in values.values()], padding=2, fontsize=9)
+        ax.set_xticks(
+            range(len(values)),
+            [k.replace(" map", "\nmap").replace(" at ", "\nat ") for k in values],
+            fontsize=10,
+        )
+        ax.set(title=title, ylabel=label)
+        ax.margins(y=0.15)
+        ax.grid(axis="x", visible=False)
     plt.show()

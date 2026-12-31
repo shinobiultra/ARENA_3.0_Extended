@@ -16,7 +16,7 @@ import torch as t
 MODEL_ID = "mistralai/Mistral-7B-v0.1"
 REVISION = "27d67f1b5f57dc0953326b2601d68371d40ea8da"
 BATCH_SIZE = 32
-# The layer inputs chosen on the development prompts (Part 4 shows the sweep they come from).
+# The layer inputs, chosen on the development prompts in an earlier run. In the run on the page, weekdays peak at 11 by one prompt.
 LAYERS = {"weekday": 16, "month": 10}
 SHIFT = 2  # the main comparison moves the start two days (or months) along the calendar
 NULL_DRAWS = 32  # random-control draws per null condition

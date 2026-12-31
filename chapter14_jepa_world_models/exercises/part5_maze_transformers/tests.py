@@ -226,9 +226,9 @@ class OracleModel:
         S = _s()
         self.calls += 1
         batch, seq = tokens.shape
-        if patch is not None:
-            assert patch[0] == 0, "Pass the requested patch layer through unchanged."
-            patch[1](t.zeros(batch, seq, 2, device=tokens.device))
+        if patch:
+            assert list(patch) == [0], "Pass the requested patch through unchanged."
+            patch[0](t.zeros(batch, seq, 2, device=tokens.device))
         logits = t.zeros(batch, seq, S.VOCAB, device=tokens.device)
         for b in range(batch):
             row = tokens[b].tolist()
@@ -295,10 +295,23 @@ def test_rollout_model(fn) -> None:
         return x
 
     model = OracleModel()
-    fn(model, puzzles[:2], patch=(0, patch))
+    fn(model, puzzles[:2], patch={0: patch})
     assert len(seen) == model.calls > 0, (
-        "Pass patch=patch on every forward pass. Without it the wall edits in Part 4 silently do nothing."
+        "Pass patch=patch on every forward pass. Without it the edits in Part 4 silently do nothing."
     )
+    # Ready-made lists: the model must see these rows, not a fresh tokenisation of the puzzles.
+    own, own_len = S.batch_tokens(puzzles[2:4], seed=77, with_path=False)
+    before = own.clone()
+
+    class SeesOwnRows(OracleModel):
+        def __call__(self, tokens, cache=False, patch=None):
+            for row, length in enumerate(own_len.tolist()):
+                assert t.equal(tokens[row, :length].cpu(), own[row, :length]), "When `batch` is given, decode from its tokens."
+            return super().__call__(tokens, cache, patch)
+
+    paths = fn(SeesOwnRows(), puzzles[2:4], batch=(own, own_len))
+    assert [tuple(q) for q in paths] == [S.bfs_shortest_path(z.maze, z.origin, z.target) for z in puzzles[2:4]]
+    assert t.equal(own, before), "Don't write into the tokens you were given."
     _passed("test_rollout_model")
 
 
@@ -396,18 +409,6 @@ def test_compare_maze_lists(fn) -> None:
     _passed("test_compare_maze_lists")
 
 
-def test_edge_labels(fn) -> None:
-    S = _s()
-    maze = S.Maze(6, frozenset({(0, 1), (0, 7), (35, 36)}))
-    labels = fn(maze)
-    assert labels.shape == (60,), f"Expected shape [60], got {tuple(labels.shape)}"
-    assert labels.is_floating_point(), "Return floating-point labels so we can take their mean and fit a ridge probe."
-    assert labels.sum().item() == 3, "Three passages are open"
-    for edge in maze.edges:
-        assert labels[S.EDGE_INDEX[edge]] == 1, f"Passage {edge} should be labelled 1"
-    assert labels[S.EDGE_INDEX[(1, 2)]] == 0
-    _passed("test_edge_labels")
-
 
 def test_ridge_probe_predict(fn) -> None:
     t.manual_seed(0)
@@ -434,93 +435,167 @@ def test_ridge_probe_predict(fn) -> None:
     _passed("test_ridge_probe_predict")
 
 
-def test_adjacency_head_score(fn) -> None:
+def test_count_cells(fn) -> None:
     S = _s()
-    maze = _hand_maze()
-    edges = [(0, 1), (7, 0), (1, 8), (14, 15), (9, 8)]  # 5 passages = 10 adjacency tokens
-    adjacency = [c for e in edges for c in e]
-    path = [0, 1, 8]
-    tokens = t.tensor(adjacency + [S.ADJ_END, S.ORIGIN, 0, S.TARGET, 8, S.PATH_START, 0, 1, 8, S.PATH_END])
-    prefix_len = len(adjacency) + 6
-    seq = len(tokens)
-    pattern = t.zeros(2, seq, seq)
-    # path cell 0 (position prefix_len) has neighbours 1 and 7: adjacency positions of cells 1 or 7 are 1 (the '1' of (0,1)) ... compute them
-    for j in range(2):
-        neigh = maze.neighbours(path[j])
-        hits = [p for p in range(len(adjacency)) if adjacency[p] in neigh]
-        others = [p for p in range(len(adjacency)) if adjacency[p] not in neigh]
-        pattern[0, prefix_len + j, hits] = 1.0 / len(hits)
-        pattern[1, prefix_len + j, others] = 1.0 / len(others)
-    got = fn(pattern, tokens, maze, prefix_len, path)
-    assert got.shape == (2,), f"Expected one score per head, got shape {tuple(got.shape)}"
-    assert abs(got[0].item() - 1.0) < 1e-6 and abs(got[1].item()) < 1e-6, f"Head 0 looks only at neighbours, head 1 only at others; expected [1, 0], got {got.tolist()}"
-    quarter = pattern * 0.25
-    quarter[:, prefix_len : prefix_len + 2, prefix_len] = 0.75
-    mass = fn(quarter, tokens, maze, prefix_len, path)
-    assert t.allclose(mass, mass.new_tensor([0.25, 0.0]), atol=1e-6), (
-        "Three quarters of the attention goes to the path. Sum the original weights on matching list tokens without renormalising."
+    tokens = t.tensor(
+        [
+            [0, 1, 1, 8, 7, 0, S.ADJ_END, S.ORIGIN, 8, S.TARGET, 7, S.PATH_START, 8, 1],
+            [48, 41, S.ADJ_END, S.ORIGIN, 41, S.TARGET, 48, S.PATH_START, 41, 48, S.PATH_END, S.PAD, S.PAD, S.PAD],
+        ],
+        device=S.device,
     )
-    half = pattern.clone()
-    half[0, prefix_len, :] = 0
-    half[0, prefix_len, 2] = 1.0  # position 2 holds cell 7, a neighbour of cell 0: mass 1; step 1 attends elsewhere
-    half[0, prefix_len + 1, :] = 0
-    half[0, prefix_len + 1, 6] = 1.0  # position 6 holds cell 14, not a neighbour of cell 1: mass 0
-    assert abs(fn(half, tokens, maze, prefix_len, path)[0].item() - 0.5) < 1e-6, "The score is the mean over the path steps"
-    sparse = S.Maze(3, frozenset({(0, 7)}))
-    got = fn(half, tokens, sparse, prefix_len, path)
-    assert abs(got[0].item() - 1.0) < 1e-6, "Skip steps with no matching positions in the control maze."
-    none = fn(pattern, tokens, S.Maze(3, frozenset()), prefix_len, path)
-    assert t.equal(none, t.zeros_like(none)), "Return zero for every head if no steps can be scored."
-    _passed("test_adjacency_head_score")
+    before = tokens.clone()
+    got = fn(tokens)
+    assert got.shape == (2, S.N_CELLS), f"Expected shape [2, {S.N_CELLS}], got {tuple(got.shape)}"
+    assert got.is_floating_point(), "Return floats, so that a ridge probe can use the counts."
+    expected = t.zeros(2, S.N_CELLS, device=got.device)
+    expected[0, 0] = expected[0, 1] = 2
+    expected[0, 7] = expected[0, 8] = 1
+    expected[1, 48] = expected[1, 41] = 1
+    assert t.equal(got.float(), expected), "Count both cells of every passage, and nothing from ADJ_END on: the question and the route repeat some cells."
+    assert t.equal(tokens, before), "Don't change the tokens."
+    puzzles = S.generate_puzzles(4, seed=8)
+    counts = fn(S.batch_tokens(puzzles, seed=1)[0])
+    for row, puzzle in zip(counts, puzzles):
+        assert row.sum() == 2 * len(puzzle.maze.edges), "Every passage adds two to the total."
+        assert all(row[c] == len(puzzle.maze.neighbours(c)) for c in range(S.N_CELLS) if c % S.GRID < 6 and c < 42), "A cell comes up once per passage."
+    _passed("test_count_cells")
 
 
-def test_wall_edit(fn) -> None:
-    t.manual_seed(0)
-    x, w, b = t.randn(5, 8), t.randn(5, 8), t.randn(5)
-    x_before = x.clone()
-    out = fn(x, w, b, -1.0)
-    assert t.equal(x, x_before), "wall_edit must not change x in place"
-    assert t.allclose((out * w).sum(-1) + b, t.full((5,), -1.0), atol=1e-5), "After the edit, the probe must read exactly the target"
-    ortho = lambda v: v - (v * w).sum(-1, keepdim=True) / (w * w).sum(-1, keepdim=True) * w
-    assert t.allclose(ortho(out), ortho(x), atol=1e-5), "The edit must move x along w only"
-    assert t.allclose(fn(out, w, b, -1.0), out, atol=1e-5), "Editing an activation that already reads the target changes nothing"
-    for target in (0.0, 0.25, 1.0):
-        edited = fn(x, w, b, target)
-        assert t.allclose((edited * w).sum(-1) + b, t.full_like(b, target), atol=1e-5), (
-            f"Set the score to the requested target {target}. The passage edit uses zero."
-        )
-    _passed("test_wall_edit")
+def test_twin_accuracy(fn) -> None:
+    lost, gained = t.tensor([[0, 3], [1, 2], [4, 5], [0, 1], [2, 3]]), t.tensor([[1, 2], [0, 3], [6, 7], [2, 3], [0, 1]])
+    scores_a = t.tensor(
+        [
+            [2.0, 0, 0, 2, 9, 9, 9, 9],  # evidence 4 against 1: right, although B's own evidence also favours A
+            [0.0, -1, -1, 0, 9, 9, 9, 9],  # -2 against -5: right, although both rows look like B
+            [9.0, 9, 9, 9, 1, 0, 1, 1],  # -1 against 0: wrong
+            [1.0, 2, 3, 4, 9, 9, 9, 9],  # the same row twice: a tie
+            [0.0, 0, 1, 1, 9, 9, 9, 9],  # 2 against -2: right, but only because of the gained passages
+        ]
+    )
+    scores_b = t.tensor(
+        [
+            [1.0, 0, 0, 0, 0, 0, 0, 0],
+            [1.0, -2, -2, 0, 0, 0, 0, 0],
+            [0.0, 0, 0, 0, 1, 1, 1, 1],
+            [1.0, 2, 3, 4, 9, 9, 9, 9],
+            [3.0, 3, 2, 2, 0, 0, 0, 0],
+        ]
+    )
+    got = fn(scores_a, scores_b, lost, gained)
+    assert abs(float(got) - 3.5 / 5) < 1e-6, (
+        f"Three pairs are right, one is wrong and one is a tie, so expected 0.7, got {float(got):.3f}. Compare A's evidence with B's (not with zero), and give a tie one half."
+    )
+    assert abs(float(fn(scores_b, scores_a, lost, gained)) - 1.5 / 5) < 1e-6, "Swapping the two mazes turns right into wrong."
+    assert abs(float(fn(scores_a, scores_a, lost, gained)) - 0.5) < 1e-6, "Identical rows can't be told apart: every pair is a tie."
+    nudged = scores_a + 1e-6 * t.arange(8)
+    assert abs(float(fn(nudged, scores_a, lost, gained)) - 0.5) < 1e-6, "Differences below 1e-4 come from rounding. Count them as ties."
+    _passed("test_twin_accuracy")
 
 
-def test_score_reroutes(fn) -> None:
+def test_probe_edit(fn) -> None:
+    out = fn(t.tensor([[1.0, 3.0]]), t.tensor([[[2.0, 0.0]]]), t.tensor([[1.0]]), t.tensor([[-1.0]]))
+    assert t.allclose(out, t.tensor([[-1.0, 3.0]])), f"The worked example should land on (-1, 3), got {out.tolist()}"
+    g = t.Generator().manual_seed(0)
+    x, W, b, target = t.randn(5, 9, generator=g), t.randn(5, 4, 9, generator=g), t.randn(5, 4, generator=g), t.randn(5, 4, generator=g)
+    W[:, 1] = W[:, 0] + 0.3 * W[:, 1]  # two directions that are far from perpendicular
+    before = x.clone()
+    out = fn(x, W, b, target)
+    assert out.shape == x.shape, f"Expected shape {tuple(x.shape)}, got {tuple(out.shape)}"
+    assert t.equal(x, before), "probe_edit must not change x in place"
+    read = t.einsum("nkd,nd->nk", W, out) + b
+    assert t.allclose(read, target, atol=1e-3), "After the edit, all four probes must read their targets. Did a later step spoil an earlier one?"
+    # Smallest step: numpy's least-squares solver returns the minimum-norm solution of an underdetermined system.
+    for i in range(len(x)):
+        missing = (target[i] - W[i] @ x[i] - b[i]).double().numpy()
+        smallest = np.linalg.lstsq(W[i].double().numpy(), missing, rcond=None)[0]
+        assert np.allclose((out - x)[i].double().numpy(), smallest, atol=1e-3), "The scores are right, but the step isn't the smallest one."
+    assert t.allclose(fn(out, W, b, target), out, atol=1e-3), "If the probes already read their targets, nothing should move."
+    _passed("test_probe_edit")
+
+
+def _toy_batch(n_twins=6):
+    """A few real twins and a small untrained solver, on the solutions' device."""
     S = _s()
-    maze = _hand_maze()
-    puzzle = S.Puzzle(maze, 0, 16)
-    closed = frozenset({(8, 9)})  # the passage the shortest route uses; closing it sends the path round the other way
-    edited = S.Maze(3, maze.edges - closed)
-    new = S.bfs_shortest_path(edited, 0, 16)
-    case = (puzzle, closed, edited, len(new) - 1)
-    best = list(S.bfs_shortest_path(maze, 0, 16))
-    assert (8, 9) in {(min(a, b), max(a, b)) for a, b in zip(best, best[1:])}, "the hand maze's shortest route should use the closed passage"
-    out = fn([list(new), best, [0, 1, 0, 7, 14, 15, 16], [0, 8]], [case] * 4)
-    assert abs(out["correct"] - 0.25) < 1e-9, f"Only the rerouted shortest path is correct: expected 0.25, got {out['correct']}"
-    assert abs(out["still_uses"] - 0.25) < 1e-9, f"The unchanged path still crosses the closed passage: expected 0.25, got {out['still_uses']}"
-    assert abs(out["other"] - 0.5) < 1e-9, f"The wandering path and the illegal one are 'other': expected 0.5, got {out['other']}"
-    assert fn([[]], [case])["other"] == 1, "An empty predicted path counts as 'other'"
-    other_closed = frozenset({(7, 14)})
-    other_case = (puzzle, other_closed, S.Maze(3, maze.edges - other_closed), 4)
-    mixed = fn([best, best], [case, other_case])
-    assert mixed["correct"] == mixed["still_uses"] == 0.5 and mixed["other"] == 0, (
-        "Each row has its own closure. This path crosses the first blocked passage but avoids the second."
+    twins = S.find_twins(S.generate_puzzles(250, seed=31))[:n_twins]
+    t.manual_seed(3)
+    return S.MazeTransformer(n_layers=2, d_model=32, n_heads=2).to(S.device).eval(), S.twin_batch(twins), twins
+
+
+@t.no_grad()
+def test_swap_patch(fn) -> None:
+    S = _s()
+    model, batch, _ = _toy_batch()
+    a, donor_tokens = batch["a"], batch["b"]
+    _, clean, _ = model(a, cache=True)
+    _, donor, _ = model(donor_tokens, cache=True)
+    positions = t.stack([batch["traded"][:, 0], batch["fork"]], dim=1)  # two positions per row, different in every row
+    patch = fn(model, donor_tokens, positions, [0, 2])
+    assert isinstance(patch, dict) and sorted(patch) == [0, 2], f"Return a dictionary with one function per layer, here for 0 and 2; got {patch if not isinstance(patch, dict) else sorted(patch)}"
+    for layer in (0, 2):
+        x = clean[layer].clone()
+        longer = t.cat([x, t.ones(len(x), 3, x.shape[2], device=x.device)], dim=1)
+        for name, given in (("", x), (" when the solver has already written three more tokens", longer)):
+            kept = given.clone()
+            out = patch[layer](given)
+            assert t.equal(given, kept), "Return a copy. Don't change the residual stream in place."
+            expected = given.clone()
+            for i in range(len(x)):
+                for p in positions[i].tolist():
+                    expected[i, p] = donor[layer][i, p]
+            assert out.shape == given.shape, f"The patched stream changed shape{name}: {tuple(out.shape)}"
+            assert t.allclose(out, expected, atol=1e-6), (
+                f"After {layer} blocks, row i should have the donor's state after {layer} blocks at positions[i] and its own state elsewhere{name}."
+            )
+    everywhere = t.arange(a.shape[1], device=a.device).expand(len(a), -1)
+    assert t.allclose(model(a, patch=fn(model, donor_tokens, everywhere, [1])), model(donor_tokens), atol=1e-2), (
+        "Swapping every position after one block should reproduce the donor's run."
     )
-    # Traversing a blocked edge backwards still counts. A path cut short after crossing it does not.
-    reverse = S.Puzzle(maze, 16, 0)
-    two_closed = frozenset({(1, 8), (8, 9)})
-    reverse_case = (reverse, two_closed, S.Maze(3, maze.edges - two_closed), 4)
-    reversed_best = list(reversed(best))
-    reverse_out = fn([reversed_best, reversed_best[:-1]], [reverse_case] * 2)
-    assert reverse_out["still_uses"] == 0.5 and reverse_out["other"] == 0.5, (
-        "Check closed passages in both orientations. A path must also legally reach the original goal to count as still_uses."
-    )
-    _check_path_batch(fn, best, case)
-    _passed("test_score_reroutes")
+    _passed("test_swap_patch")
+
+
+@t.no_grad()
+def test_compare_edits(fn) -> None:
+    S = _s()
+    model, batch, twins = _toy_batch()
+    n, L, d = len(twins), model.n_layers, 32
+    g = t.Generator().manual_seed(5)
+    weights = [(t.randn(60, d, generator=g).to(S.device), t.randn(60, generator=g).to(S.device)) for _ in range(L + 1)]
+    out = fn(model, batch, weights)
+    names = ["maze A", "ADJ_END: probe says B", "ADJ_END: whole state of B", "traded tokens: state of B", "other square: state of C", "maze B"]
+    assert sorted(out) == sorted(names), f"Expected the six names from the table, got {list(out)}"
+    for name in names:
+        tokens, patch = out[name]
+        want = batch["b"] if name == "maze B" else batch["a"]
+        assert t.equal(tokens, want), f"{name}: the solver should read maze {'B' if name == 'maze B' else 'A'}. Only the activations change."
+        layers = [] if name in ("maze A", "maze B") else list(range(1, L + 1))
+        assert sorted(patch or {}) == layers, f"{name}: expected edits after blocks {layers}, got {sorted(patch or {})}"
+    rows = t.arange(n)
+    x = t.randn(n, batch["a"].shape[1], d, generator=g).to(S.device)  # not a state of any run: the edit must act on what arrives
+    end = batch["end"][:, 0]
+    for layer in range(1, L + 1):
+        W, bias = weights[layer]
+        edited = out["ADJ_END: probe says B"][1][layer](x)
+        scores = edited[rows, end] @ W.T + bias
+        for i in range(n):
+            assert t.allclose(scores[i, batch["lost"][i]], t.full((2,), -1.0, device=scores.device), atol=0.03), "The two lost passages should read -1 (wall) with this layer's probe."
+            assert t.allclose(scores[i, batch["gained"][i]], t.full((2,), 1.0, device=scores.device), atol=0.03), "The two gained passages should read +1 (open) with this layer's probe."
+        walls = t.cat([batch["lost"], batch["gained"]], dim=1)
+        target = t.tensor([-1.0, -1.0, 1.0, 1.0], device=x.device).expand(n, 4)
+        smallest = S.probe_edit(x[rows, end], W[walls], bias[walls], target)
+        assert t.allclose(edited[rows, end], smallest, atol=0.03), "Apply probe_edit to the state that arrives (x), not to a state from an earlier run."
+        rest = t.ones(x.shape[:2], dtype=t.bool, device=x.device)
+        rest[rows, end] = False
+        assert t.equal(edited[rest], x[rest]), "The probe edit must leave all other positions alone."
+        for name, donor_name, where in (
+            ("ADJ_END: whole state of B", "b", "end"),
+            ("traded tokens: state of B", "b", "traded"),
+            ("other square: state of C", "c", "elsewhere"),
+        ):
+            donor = model(batch[donor_name], cache=True)[1][layer]
+            expected = x.clone()
+            for i in range(n):
+                for p in batch[where][i].tolist():
+                    expected[i, p] = donor[i, p]
+            assert t.allclose(out[name][1][layer](x), expected, atol=1e-3), f"{name}: after {layer} block(s), copy the run on maze {donor_name.upper()} at batch['{where}']."
+    _passed("test_compare_edits")

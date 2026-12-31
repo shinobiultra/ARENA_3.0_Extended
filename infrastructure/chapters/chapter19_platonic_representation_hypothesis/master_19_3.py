@@ -5,11 +5,11 @@
 r'''
 ```python
 [
-    {"title": "One world, two observers", "icon": "1-circle-fill", "subtitle": "(30%)"},
-    {"title": "When the positives change", "icon": "2-circle-fill", "subtitle": "(30%)"},
+    {"title": "One table, many observers", "icon": "1-circle-fill", "subtitle": "(30%)"},
+    {"title": "Two observers, two samples", "icon": "2-circle-fill", "subtitle": "(35%)"},
     {"title": "Good views, bad views, and transfer", "icon": "3-circle-fill", "subtitle": "(20%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
-    {"title": "Bonus", "icon": "star", "subtitle": "(10%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
 '''
@@ -47,20 +47,33 @@ r'''
 # ! TAGS: []
 
 r'''
-Imagine two observers of a toy world. One sees a photograph of each scene, the other reads a description. Both learn by pulling the representations of related scenes together. A student gives you the two embedding tables with their axes unlabelled.
-Can you line them up with a single rotation, or could the observers have learned different distinctions, even at the same optimal loss?
+Two observers study the same small town of 24 houses. One sees photographs, the other reads descriptions. Neither is told which houses belong together. Each only gets a pile of pairs that go together:
 
-We'll use a ring of 24 states. We can enumerate every pair, solve for the best embedding for a joint-embedding predictive architecture (JEPA), and train small tables from scratch to try to contradict the solution. Then we'll let the observers disagree about which pairs belong together. Will a tiny change to the pairs produce a tiny change to the embedding?
+> house 3 with house 5, house 14 with house 12, house 2 with house 9, house 20 with house 23, ...
 
-That's a finite version of a question in [Balestriero and LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs*](https://arxiv.org/abs/2610.39302). Being able to line up the tables matters if you want to take an edit learned from one observer and use it in the other.
+Each observer must give every house a number, so that houses that are often paired get similar numbers. The two observers get *different* piles, 10,000 pairs each, but both piles come from the same town.
+
+**Will they end up with the same numbers?** And if they don't, will a bigger pile fix it? Three answers are possible:
+
+- Yes. More pairs bring any two observers together, at about the same speed in every town.
+- Yes, but some towns need far more pairs than others.
+- Not always. There are towns where two observers disagree however many pairs they see.
+
+This is a small version of a big question.
+The *Platonic Representation Hypothesis* says that models trained on different kinds of data end up with the same picture of the world. [Balestriero and LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs*](https://arxiv.org/abs/2610.39302) prove a version of it for joint-embedding predictive architectures (JEPAs), models that learn by pulling the embeddings of related observations together.
+Their proof has conditions, and here you can see each condition work or fail.
+
+The town is a toy, and that is its strength: it's so small that we can write down every pair, compute the best possible embedding exactly, and check each step of the argument against observers that were trained from scratch.
 
 In this section you will:
 
-- derive a spectral embedding from a JEPA's loss, then fit a rotation between two embeddings
-- compare independently optimised observers against each other and the closed form
-- change the positive pairs or merge states and check the paper's Eq. 3 against the measured error
+- train several observers on one table of pairs and compare what they learned
+- derive the best embedding from the JEPA loss, one small step at a time
+- draw 50 observers with 50 different samples as needles on a compass, and find out what sets their direction
+- copy a few numbers from one observer to another to test your explanation
+- compare the measured disagreement with the paper's bound (Eq. 3), then try to make the bound tight
 - find out what happens when two views share a nuisance such as the background
-- transport an edit between observers and test whether the anchor pairings matter.
+- let an observer of photographs meet an observer of descriptions, and find out what more data can and can't repair.
 '''
 
 
@@ -75,7 +88,7 @@ Start with [the agreement measures](../../../chapter19_platonic_representation_h
 Recall what the predictor in [I-JEPA](../../../chapter14_jepa_world_models/exercises/part1_ijepa_from_scratch/14.1_I-JEPA_from_Scratch_exercises.ipynb) receives, then compare [the objectives in the JEPA family](../../../chapter14_jepa_world_models/exercises/part4_jepa_family/14.4_The_JEPA_Family_exercises.ipynb).
 For the alignment fit, review [least squares](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
-In 19.1 you measured *whether* two representations agree. Here you'll ask *when they must*. The paper's argument is about an idealised population optimum. Our world is small enough to compute that optimum exactly and to tell whether a trained observer has approached it.
+In 19.1 you measured *whether* two representations agree. Here you'll ask *when they must*. You need eigenvectors, and $\cos$ and $\sin$ of a double angle. We recall both when they come up.
 '''
 
 
@@ -86,49 +99,51 @@ In 19.1 you measured *whether* two representations agree. Here you'll ask *when 
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ One world, two observers
+### 1️⃣ One table, many observers
 
-What does a JEPA with an identity predictor and a whitening constraint learn from a table of positive pairs? You'll build that embedding, the rotation between two of them, and the loss it minimises.
-
-> ##### Learning Objectives
->
-> - Understand a positive-pair kernel as a weighted graph over the states of a world
-> - Implement the normalised pair operator, the spectral embedding (constant mode dropped) and weighted Procrustes
-> - Derive the spectral embedding and the spectral case of Theorem 1, then check them on observers trained without the eigenvectors, with a tied world as the control
-> - Distinguish a unique subspace from a unique basis
-
-### 2️⃣ When the positives change
-
-How much can an embedding move when the positives change? You'll implement the paper's Eq. 3, check it on the ring and 300 random worlds, and compare the effects of merging two states or dropping whitening.
+Several observers read exactly the same table of pairs and differ only in their random start. You'll look at what they learned, then derive which embedding the loss prefers and when it has a choice.
 
 > ##### Learning Objectives
 >
-> - Compare small changes to the pairs with the effect of merging two states
-> - Implement misalignment and Eq. 3's bound, with the p-weighting and the right eigengap
-> - Read a bound that holds but says nothing, and know when a bound is informative
+> - Read a table of positive pairs as a weighted graph, and a JEPA loss as a price for cutting it
+> - Implement the prediction loss, the normalised pair operator and the spectral embedding
+> - Derive which embeddings reach the lowest loss, and check the derivation on trained observers
+> - Implement a weighted Procrustes fit and the error that is left after it
 
-### 3️⃣ Good views, bad views, and transfer
+### 2️⃣ Two observers, two samples
 
-Two views can share useful information or a nuisance like the background. You'll measure how much of an embedding is nuisance, then use the rotation between two observers to carry an edit from one to the other, with controls.
+Now each observer gets its own sample of pairs. You'll measure how far their embeddings turn apart, explain the turn with a small geometric picture, and test the explanation by intervening on the tables.
 
 > ##### Learning Objectives
 >
-> - Implement the share of an embedding explained by a label (nuisance or state)
-> - Compare independent and shared nuisance at a fixed embedding dimension
-> - Transport an edit between two embeddings through an anchor-fitted rotation, and score it against shuffled anchors, random edits and unrotated edits
+> - Measure the direction of an observer in the plane of two competing splits
+> - Derive that direction from a few pair counts, without computing an eigenvector
+> - Test the explanation by patching part of one observer's table into another's, with controls
+> - Implement the paper's Eq. 3 and compare it with random and with designed changes
+
+### 3️⃣ Good views and bad views
+
+Two views can share useful information, or a nuisance like the background. You'll measure how much of an embedding is nuisance, find out what this costs when a second modality comes in, and fit the rotation between two observers from a few shared examples.
+
+> ##### Learning Objectives
+>
+> - Implement the share of an embedding explained by a label (nuisance or house)
+> - Derive and compute the error between two modalities whose nuisances are independent
+> - Compare good and bad views at different amounts of data
+> - Fit a rotation on a few anchors, test it on all other states against shuffled pairs, and find out what limits it
 
 ### 🎯 Held-out Quiz
 
-Four experiments we ran and didn't show you. You'll predict each result, write down why, then see what happened.
+Five experiments we ran and didn't show you. You'll predict each result, write down why, then see what happened.
 
 > ##### Learning Objectives
 >
-> - Predict how far embeddings move when the pairing rule or the number of kept directions changes
+> - Predict how far two observers end up apart when the town, the samples or the number of directions change
 > - Name the result your prediction rests on, and notice where your picture breaks down
 
 ### ☆ Bonus
 
-Read the paper's Flickr experiment against your toy results. Which assumptions survive in a trained image or text encoder?
+Read the paper's experiments on real images and captions against your toy results. Which assumptions survive in a trained encoder?
 '''
 
 
@@ -139,7 +154,7 @@ Read the paper's Flickr experiment against your toy results. Which assumptions s
 r'''
 ## Setup code
 
-Everything runs on a CPU in a few seconds. There are no downloads and no GPU is used. Treat the difficulty ratings and time estimates as relative.
+Everything runs on a CPU, in about a minute for the whole notebook. There are no downloads and no GPU is used. Treat the difficulty ratings and time estimates as relative.
 '''
 
 
@@ -179,7 +194,7 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas import tests, utils
 from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas.utils import (
-    EPSILONS, N_GROUPS, N_STATES, NARROW_TILT, TIED_TILT, WIDE_TILT, make_generator,
+    N_STATES, NARROW_TILT, TIED_TILT, WIDE_TILT, make_generator,
 )
 
 if MAIN:
@@ -192,7 +207,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-# 1️⃣ One world, two observers
+# 1️⃣ One table, many observers
 '''
 
 
@@ -201,58 +216,45 @@ r'''
 # ! TAGS: []
 
 r'''
-## A world, its positives, and a JEPA's best embedding
+## The town
 
-Imagine the groups A, B, C and D as four neighbourhoods around a ring, with six houses in each. Our $S=24$ **states** are the houses. A photograph and a description can be very different, but we assume that each gives away which house it came from.
-This is an *injective rendering*. An unrestricted encoder for either modality can therefore implement any table of embeddings indexed by house.
+Our town has $S=24$ **houses** (the paper says *states* of the world). They form four neighbourhoods A, B, C and D around a ring, six houses in each: houses 0 to 5 are A, 6 to 11 are B, and so on.
+A photograph and a description of a house look very different, but we assume that each gives away which house it shows. The paper calls this an *injective rendering*. An observer without other limits can then learn any table "house → embedding", whatever kind of data it sees.
 
-What should it mean to be close? Start at house 0 in A. Pairing it with house 1 in A has weight 1. In our first world the weights for houses 6 in B, 12 in C and 18 in D are 0.075, 0 and 0.025. Each house has five neighbours of weight 1 and six of each weaker weight. The total is $5+6(0.075+0.025)=5.6$. We never pair a house with itself.
+What does it mean that two houses go together? We write it down as a table of weights. In our first town:
 
-Divide the whole table by $24\cdot 5.6$ to make a probability distribution over ordered **positive pairs**. For example, $(0,6)$ now has probability $0.075/134.4$. The observers share the distribution. A pair can contain two *different* houses.
-Call this $S \times S$ table $\Pi$. Its entry $\Pi[z, z']$ is the probability that a positive pair is $(z, z')$. It is symmetric, non-negative and sums to 1, and its row sums are the **marginal** $p(z) = \sum_{z'} \Pi[z, z']$, how often each state shows up.
+- two different houses of the same neighbourhood: weight 1
+- A with B, and C with D: weight 0.125
+- B with C, and D with A: weight 0.075
+- opposite neighbourhoods, A with C and B with D: weight 0.05
+- a house with itself: never.
 
-Read $\Pi$ as a weighted graph. In our world, two states in the same group are joined strongly, neighbouring groups weakly, and the groups form a loop A - B - C - D - A. A **JEPA** trains an encoder $\Phi$ so that the two members of a positive pair get nearby embeddings,
+House 0 has five neighbours of weight 1 and six houses in each other group. Its weights add up to $5 + 6\,(0.125+0.075+0.05) = 6.5$. Every other house has the same total.
 
-$$\mathcal{L}(\Phi_1, \Phi_2) = \sum_{z, z'} \Pi[z, z']\,\|\Phi_1(z) - \Phi_2(z')\|^2,$$
+Divide the whole table by $24 \cdot 6.5 = 156$ and you get probabilities that sum to 1. We call this table $\Pi$. $\Pi[z, z']$ is the probability that a **positive pair** (a pair that goes together) is $(z, z')$.
+For instance, $(0, 6)$ has probability $0.125/156$. The table is symmetric, and its row sums $p(z) = \sum_{z'}\Pi[z,z']$ say how often each house appears. They are called the **marginal**. Here $p(z)=1/24$ for every house.
 
-with an identity predictor and a shared encoder for both members of a pair, so $\Phi_1 = \Phi_2 = \Phi$. Alone, that loss is minimised by embedding everything at one point. To stop that we ask for a **whitened** embedding:
-$\mathbb{E}_p[\Phi] = 0$ (centred) and $\mathbb{E}_p[\Phi\Phi^\top] = I_k$ (every direction has unit spread, and no two directions are copies of each other).
+Run the cell to look at the town. The rest of the lesson is about this picture.
+'''
 
-We now derive the best whitened embedding in four steps. The spectral case of Theorem 1 falls out of the last one, and so does the way it can fail. The code in this lesson then checks the derivation against things that never saw it.
 
-> **First, the one fact from linear algebra we need.** A symmetric matrix $K$ has orthonormal eigenvectors $v_i$ with eigenvalues $\mu_i$.
-> The *score* $u^\top K u$ of a unit vector $u$ is a weighted average of the $\mu_i$ (the weights are $u$'s squared coordinates along the $v_i$), so the best single unit vector is the top eigenvector.
-> Toy: $K = \text{diag}(0.9, 0.5, 0.1)$. The unit vector $(1, 0, 0)$ scores 0.9. The vector $(0.8, 0.6, 0)$ scores $0.64 \cdot 0.9 + 0.36 \cdot 0.5 = 0.756$. For *two* orthogonal unit vectors the best total is $0.9 + 0.5 = 1.4$, from the first two coordinate axes.
-> The pair $(0.8, 0.6, 0)$ and $(-0.6, 0.8, 0)$ also totals $0.756 + 0.644 = 1.4$: it spans the same plane, just rotated inside it. A pair that leaves the plane, such as the first and third axes, totals only 1.0.
-> The total for $k$ vectors is largest on a subspace spanned by $k$ top eigenvectors. Any orthonormal basis of that subspace works. A tie across the cut can give you a choice of subspaces. (That is the Ky Fan principle.) Go deeper:
-> [0.7 Foundations Toolkit, Part 2](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds eigenvectors and whitening from the covariance matrix.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-**Step 1: the loss is a score.** With $\Phi_1 = \Phi_2 = \Phi$, expand the squared distance. The row sums of $\Pi$ are $p$, and so are its column sums (it is symmetric), so
+town_1 = utils.ring_world(tilt=0.25)  # A-B and C-D links have weight 0.1 * (1 + tilt), B-C and D-A links 0.1 * (1 - tilt)
+town_2 = utils.ring_world(tilt=0.0)
+print("town 1, weights of house 0 with houses 1, 6, 12, 18:", [round(156 * float(town_1[0, z]), 3) for z in (1, 6, 12, 18)])
+print("town 2, weights of house 0 with houses 1, 6, 12, 18:", [round(156 * float(town_2[0, z]), 3) for z in (1, 6, 12, 18)])
+utils.plot_world(town_1)
 
-$$\sum_{z,z'}\Pi[z,z']\,\|\Phi(z) - \Phi(z')\|^2 = 2\,\mathbb{E}_p\|\Phi\|^2 - 2\sum_{z,z'}\Pi[z,z']\,\Phi(z)\cdot\Phi(z') = 2k - 2\,\text{tr}\big(\Phi^\top \Pi\,\Phi\big).$$
 
-The first term is fixed because whitening makes $\mathbb{E}_p\|\Phi\|^2 = \text{tr}\,\mathbb{E}_p[\Phi\Phi^\top] = k$. So minimising the loss is the same as *maximising* the score $\text{tr}(\Phi^\top \Pi\,\Phi)$, how much positive pairs' embeddings point the same way.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
 
-**Step 2: a change of variables.** Let $D = \text{diag}(p)$, $K = D^{-1/2}\,\Pi\,D^{-1/2}$, and $U = D^{1/2}\Phi$ (each column $u_i = \sqrt{p}\odot\Phi_i$).
-Then $\Phi^\top\Pi\,\Phi = U^\top K\,U$, whitening says $U^\top U = I_k$ (the $u_i$ are orthonormal), and centring says each $u_i$ is orthogonal to the vector $\sqrt{p}$. The problem is now:
-**maximise $\text{tr}(U^\top K U)$ over orthonormal $U$ whose columns are orthogonal to $\sqrt{p}$.**
-
-**Step 3: the answer is the top eigenvectors.** $\sqrt{p}$ is itself an eigenvector, with eigenvalue 1: $K\sqrt{p} = D^{-1/2}\Pi\mathbf{1} = D^{-1/2}p = \sqrt{p}$. Why can't any eigenvalue exceed 1?
-$K$ is similar to the row-stochastic matrix $D^{-1}\Pi$, whose action on a vector averages its entries and cannot increase the largest absolute entry. Sort the eigenvalues $1 = \mu_0 \ge \mu_1 \ge \dots$.
-We may not use $v_0 = \sqrt{p}$, so by the fact above the best $U$ spans $v_1, \dots, v_k$, its score is $\sum_{i=1}^k\mu_i$, and the minimal loss is $2k - 2\sum_{i=1}^k \mu_i = 2\sum_{i=1}^k (1 - \mu_i)$. Undoing the change of variables,
-
-$$\Phi(z) = \big(v_1(z), \dots, v_k(z)\big)\,/\,\sqrt{p(z)}.$$
-
-This is the top $k$ **non-constant** eigenvectors of $K$ with the $\sqrt{p}$ taken out. Dropping the constant mode is what the centring costs.
-
-**Step 4: where "up to a rotation" comes from.** Replacing $U$ by $UQ$ for an orthogonal $Q$ leaves the score alone ($\text{tr}(Q^\top U^\top K U Q) = \text{tr}(U^\top K U)$), so a rotation of a minimiser is a minimiser.
-For $k<S-1$, the converse needs the **eigengap** $\mu_k > \mu_{k+1}$: then exactly one $k$-dimensional plane reaches the top score, the plane of $v_1, \dots, v_k$, so any two minimisers $U_1, U_2$ are two orthonormal bases of the *same* plane and $U_2 = U_1 Q$ for some orthogonal $Q$.
-Dividing by $\sqrt{p}$, $\Phi_2 = \Phi_1 Q$. Throughout we'll say “rotation” for any orthogonal map, including a reflection. This gap argument is [Proposition 1](https://arxiv.org/pdf/2610.39302#page=3).
-**Theorem 1** starts from uniqueness up to rotation. Since both injective renderings allow the same tables, both observers solve the same optimisation problem, so one such map relates their optima.
-If instead $\mu_k = \mu_{k+1}$ (a **tie** at the cut), the tied directions can be mixed freely: with $k = 1$ and $\mu_1 = \mu_2$, every $u = \cos\theta\, v_1 + \sin\theta\, v_2$ scores the same.
-The column space is unchanged by a rotation of the embedding, but two observers can pick different column spaces even with the same $\Pi$. At $k=S-1$, all non-constant directions fit and the subspace is automatically unique.
-
-Everything below tests the claims of this derivation: the loss at the spectral embedding is $2\sum(1-\mu_i)$, a minimiser found *without* the eigenvectors matches it up to a rotation when there is a gap, and needn't when there is a tie.
+r'''
+<img src="media/world.png" width="850">
 '''
 
 
@@ -261,27 +263,67 @@ Everything below tests the claims of this derivation: the loss at the spectral e
 # ! TAGS: []
 
 r'''
-### Exercise - validate a positive-pair kernel
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town 1, weights of house 0 with houses 1, 6, 12, 18: [1.0, 0.125, 0.05, 0.075]
+town 2, weights of house 0 with houses 1, 6, 12, 18: [1.0, 0.1, 0.05, 0.1]</pre>
+
+</details>
+
+Town 2 differs in one detail: all four links around the ring have the same weight, 0.1.
+
+## What a JEPA wants from this table
+
+A **JEPA** gives every house $z$ an embedding $\Phi(z)$ and wants the two members of a positive pair to be close:
+
+$$\mathcal{L}(\Phi) = \sum_{z, z'} \Pi[z, z']\,\|\Phi(z) - \Phi(z')\|^2.$$
+
+This is the simplest JEPA. Its predictor is the identity (it changes nothing), and both members of a pair use the same encoder. There is a cheap way to win: give every house the same embedding. Then the loss is 0 and nothing has been learned. This is called **collapse**.
+To rule it out, we ask for a **whitened** embedding. For an embedding with a single number per house, that means: the numbers have mean 0 and mean square 1.
+
+**A small example, by hand.** Give every house in A and B the number $+1$ and every house in C and D the number $-1$. The mean is 0 and the mean square is 1, so this is allowed. Two houses on the same side have squared distance 0. Two houses on different sides have squared distance $2^2=4$. So
+
+$$\mathcal{L} = 4 \times \text{(share of the pairs that cross from one side to the other)}.$$
+
+For such a labelling the JEPA loss is a price for cutting pairs apart. The learner looks for a balanced way to cut the town that separates as few pairs as possible.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the price of an embedding
 
 > ```yaml
 > Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `validate_positive_kernel(Pi)`, which checks that `Pi` is a joint distribution over positive pairs and returns its marginal `p = Pi.sum(1)`.
-Raise a `ValueError` if `Pi` is not square, has non-finite or negative entries, is not symmetric, doesn't sum to 1 (to within `atol`), or if some state has zero marginal, since then $D^{-1/2}$ doesn't exist.
+First by hand: in town 1, what is the loss of the split AB | CD (the $\pm1$ example above)? And of the split BC | DA? Use the weights of house 0. Every house has the same total weight, so one house is enough.
+
+Then implement `population_prediction_loss(Phi1, Phi2, Pi)`, which returns $\sum_{z,z'}\Pi[z,z']\,\|\Phi_1(z) - \Phi_2(z')\|^2$ for two embeddings of shape `[S, k]`. In this lesson we pass the same table twice. "Population" means that it uses the exact probabilities, not a sample.
+Return a scalar tensor with its gradient intact: we'll train observers with your function.
 
 <details><summary>Hint</summary>
 
-Check the shape before taking a transpose. Would a test that only rejects negative numbers reject a NaN? Use absolute tolerance for symmetry and mass, and work in float64.
+Which axes are the two houses, and which axis should disappear when you square and sum the differences? `t.cdist` gives all distances between the rows of two tables. Converting the loss to a Python float breaks autograd.
+
+</details>
+
+<details><summary>Answer - the two splits by hand</summary>
+
+AB | CD separates house 0 from the houses in C and D. Their weights are $6\,(0.05+0.075)=0.75$ out of $6.5$, so 11.5% of the pairs cross, and the loss is $4\cdot0.115=0.46$.
+BC | DA separates house 0 from B and C: $6\,(0.125+0.05)=1.05$ out of $6.5$, or 16.2%, and the loss is $0.65$. Town 1 prefers AB | CD.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-All tests in `test_validate_positive_kernel` passed!
+All tests in `test_population_prediction_loss` passed!
 
 </details>
 '''
@@ -291,38 +333,121 @@ All tests in `test_validate_positive_kernel` passed!
 # ! FILTERS: []
 # ! TAGS: []
 
-def validate_positive_kernel(Pi: Tensor, atol: float = 1e-8) -> Tensor:
-    """Check that `Pi` is a joint distribution over positive pairs and return its marginal `p = Pi.sum(1)`.
-
-    Symmetric (so row sums equal column sums), non-negative, total mass 1, and every state has positive marginal.
-    Raises ValueError otherwise.
-    """
+def population_prediction_loss(Phi1: Tensor, Phi2: Tensor, Pi: Tensor) -> Tensor:
+    """The JEPA population loss with an identity predictor: `sum_{z,z'} Pi[z,z'] |Phi1(z) - Phi2(z')|^2`."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    if Pi.ndim != 2 or Pi.shape[0] != Pi.shape[1]:
-        raise ValueError(f"Pi must be a square matrix, got shape {tuple(Pi.shape)}")
-    Pi = Pi.double()
-    if not t.isfinite(Pi).all():
-        raise ValueError("Pi has non-finite entries")
-    if (Pi < 0).any():
-        raise ValueError("Pi has negative entries")
-    if not t.allclose(Pi, Pi.T, atol=atol, rtol=0):
-        raise ValueError("Pi is not symmetric: a positive pair (z, z') must be as likely as (z', z)")
-    if abs(float(Pi.sum()) - 1.0) > atol:
-        raise ValueError(f"Pi's entries must sum to 1, got {float(Pi.sum()):.6f}")
-    p = Pi.sum(1)
-    if (p <= 0).any():
-        raise ValueError("some state has zero marginal probability")
-    return p
+    d2 = t.cdist(Phi1.double(), Phi2.double()).square()
+    return (Pi.double() * d2).sum()
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_validate_positive_kernel(validate_positive_kernel)
+    tests.test_population_prediction_loss(population_prediction_loss)
 # END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Four observers of the same table
+
+Now train some observers. Each one is a list of 24 numbers, one per house. It starts at random and follows the gradient of **your** loss until the loss stops falling (`utils.train_jepa` whitens the numbers, evaluates your loss and takes an L-BFGS step).
+The four observers of a town read the same table $\Pi$. Only their random start differs.
+
+The plot shows the town once per observer. The colour of a house is the number that the observer gave it. Flipping all signs changes nothing about the loss, so we flip each observer until house 0 is positive.
+
+**Make a prediction first:** will the four observers of town 1 learn the same colouring? And the four observers of town 2?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rings = {}
+for name, Pi in [("town 1", town_1), ("town 2", town_2)]:
+    observers = [utils.train_jepa(Pi, 1, seed, population_prediction_loss) for seed in range(4)]
+    rings[name] = [(Phi, float(population_prediction_loss(Phi, Phi, Pi))) for Phi in observers]
+    for seed, (Phi, loss) in enumerate(rings[name]):
+        numbers = Phi[:, 0] * Phi[0, 0].sign()
+        print(f"{name}, start {seed}: loss {loss:.6f}, numbers of houses 0, 6, 12, 18 (one per group): {[round(float(numbers[z]), 2) for z in (0, 6, 12, 18)]}")
+utils.plot_rings(rings)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rings.png" width="900">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town 1, start 0: loss 0.461538, numbers of houses 0, 6, 12, 18 (one per group): [1.0, 1.0, -1.0, -1.0]
+town 1, start 1: loss 0.461538, numbers of houses 0, 6, 12, 18 (one per group): [1.0, 1.0, -1.0, -1.0]
+town 1, start 2: loss 0.461538, numbers of houses 0, 6, 12, 18 (one per group): [1.0, 1.0, -1.0, -1.0]
+town 1, start 3: loss 0.461538, numbers of houses 0, 6, 12, 18 (one per group): [1.0, 1.0, -1.0, -1.0]
+town 2, start 0: loss 0.553846, numbers of houses 0, 6, 12, 18 (one per group): [1.33, -0.47, -1.33, 0.47]
+town 2, start 1: loss 0.553846, numbers of houses 0, 6, 12, 18 (one per group): [1.13, -0.85, -1.13, 0.85]
+town 2, start 2: loss 0.553846, numbers of houses 0, 6, 12, 18 (one per group): [1.35, 0.44, -1.35, -0.44]
+town 2, start 3: loss 0.553846, numbers of houses 0, 6, 12, 18 (one per group): [0.07, 1.41, -0.07, -1.41]</pre>
+
+</details>
+
+The observers of town 2 read the same table. Is one of them simply badly trained?
+
+<details><summary>Answer</summary>
+
+No. All four reach the same loss to six decimals, 0.553846. In town 2 the four links around the ring are equally strong, so AB | CD and BC | DA cut the same number of pairs. By hand: $6\,(0.05+0.1)/6.5=13.8\%$ of the pairs, a loss of $4\cdot0.138=0.554$ for both.
+
+But look closer. The observers of town 2 didn't pick one of these two splits. Most give the four groups four different numbers, a *mixture* of the two splits, and the mixtures have the same loss too. In town 1 no observer did that.
+Why is a mixture free in one town and not in the other? That's what the derivation below explains.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which embeddings win? Steps 1 and 2
+
+We now look for *all* embeddings with the lowest loss. There are four short steps. Each has a check that you run.
+
+In general an embedding has $k$ numbers per house, so $\Phi$ is a table of shape $[S, k]$. **Whitened** then means $\mathbb{E}_p[\Phi]=0$ (each column has mean 0) and $\mathbb{E}_p[\Phi\Phi^\top]=I_k$ (each column has mean square 1, and no two columns repeat each other). $\mathbb{E}_p$ is an average over houses with weights $p$.
+
+**Step 1: low loss means high agreement.** Expand the square: $\|\Phi(z)-\Phi(z')\|^2 = \|\Phi(z)\|^2 + \|\Phi(z')\|^2 - 2\,\Phi(z)\cdot\Phi(z')$. Average over the pairs.
+The first two terms each depend on one house only. Summing $\Pi[z,z']$ over $z'$ gives $p(z)$, so their average over pairs is just an average over houses: the mean squared length of an embedding. Each of the $k$ columns has mean square 1, so this is $k$ for each of the two terms, $2k$ together. So
+
+$$\mathcal{L}(\Phi) = 2k - 2\sum_{z,z'}\Pi[z,z']\,\Phi(z)\cdot\Phi(z').$$
+
+The sum is the **score**: how much the two members of a pair point the same way. The lowest loss is the highest score. For the $\pm1$ split, the score is (share of pairs on the same side) minus (share that cross).
+
+**Step 2: make all houses count the same.** The conditions "mean 0" and "mean square 1" contain the weights $p$, which is awkward when houses are not equally common. So we move the weights from the conditions into the table. Take one column of $\Phi$, set $u(z)=\sqrt{p(z)}\,\Phi(z)$ and
+
+$$K[z,z'] = \frac{\Pi[z,z']}{\sqrt{p(z)\,p(z')}}.$$
+
+Then the score is $\sum_{z,z'} K[z,z']\,u(z)\,u(z')$, or $u^\top K u$. "Mean square 1" becomes "$u$ has length 1", and "mean 0" becomes "$u$ is at a right angle to the vector $\sqrt{p}$", because $\sum_z p\,\Phi=\sum_z\sqrt p\cdot\sqrt p\,\Phi=\sqrt p\cdot u$.
+
+With $k$ numbers per house, do this for each column and add up the $k$ scores. Whitening then says: the $k$ vectors $u_1,\dots,u_k$ have length 1, and they are at right angles to each other and to $\sqrt p$.
+
+In our town $p=1/24$ everywhere, so $K$ is just $24\,\Pi$, but the worlds in Part 3 have rare and common states.
+'''
 
 
 # ! CELL TYPE: markdown
@@ -339,11 +464,13 @@ r'''
 > You should spend up to 5 minutes on this exercise.
 > ```
 
-Implement `normalized_pair_operator(Pi)`, which returns $K = D^{-1/2}\,\Pi\,D^{-1/2}$ in float64: `K[i, j] = Pi[i, j] / sqrt(p[i] * p[j])`. Call `validate_positive_kernel` first. The returned operator should be float64 even for a float32 input.
+Implement `normalized_pair_operator(Pi)`, which returns $K$ in float64: `K[i, j] = Pi[i, j] / sqrt(p[i] * p[j])`.
+
+We give you `validate_positive_kernel`. It checks that `Pi` really is a table of pair probabilities (symmetric, no negative entries, sum 1, no house that never appears), raises a `ValueError` if not, and returns the marginal `p`. Call it first.
 
 <details><summary>Hint</summary>
 
-One factor scales rows and one scales columns. Which axis needs a singleton dimension in each case? The result is symmetric, its spectrum lies in $[-1, 1]$, and $\sqrt{p}$ is an eigenvector with eigenvalue 1.
+One factor scales the rows and one scales the columns. Which axis needs a singleton dimension in each case?
 
 </details>
 
@@ -359,8 +486,27 @@ All tests in `test_normalized_pair_operator` passed!
 # ! FILTERS: []
 # ! TAGS: []
 
+def validate_positive_kernel(Pi: Tensor, atol: float = 1e-8) -> Tensor:
+    """Check that `Pi` is a joint distribution over positive pairs and return its marginal `p = Pi.sum(1)`."""
+    if Pi.ndim != 2 or Pi.shape[0] != Pi.shape[1]:
+        raise ValueError(f"Pi must be a square matrix, got shape {tuple(Pi.shape)}")
+    Pi = Pi.double()
+    if not t.isfinite(Pi).all():
+        raise ValueError("Pi has non-finite entries")
+    if (Pi < 0).any():
+        raise ValueError("Pi has negative entries")
+    if not t.allclose(Pi, Pi.T, atol=atol, rtol=0):
+        raise ValueError("Pi is not symmetric: a positive pair (z, z') must be as likely as (z', z)")
+    if abs(float(Pi.sum()) - 1.0) > atol:
+        raise ValueError(f"Pi's entries must sum to 1, got {float(Pi.sum()):.6f}")
+    p = Pi.sum(1)
+    if (p <= 0).any():
+        raise ValueError("some state has zero marginal probability")
+    return p
+
+
 def normalized_pair_operator(Pi: Tensor) -> Tensor:
-    """`K = D^{-1/2} Pi D^{-1/2}` with `D = diag(p)`: the normalised adjacency of the graph the positives draw."""
+    """`K = D^{-1/2} Pi D^{-1/2}` with `D = diag(p)`: the pair table with the frequency of the houses divided out."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -382,26 +528,57 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+## Step 3: the best directions are eigenvectors
+
+> **The one fact from linear algebra we need.** A symmetric matrix $K$ stretches space along directions at right angles to each other, its *eigenvectors* $v_i$. The stretch factors are its *eigenvalues* $\mu_i$. For a vector $u$ of length 1, the score $u^\top K u$ is a weighted average of the $\mu_i$. The weights are $u$'s squared coordinates along the $v_i$.
+>
+> Toy: $K = \text{diag}(0.9, 0.5, 0.1)$. The vector $(1, 0, 0)$ scores 0.9. The vector $(0.8, 0.6, 0)$ scores $0.64 \cdot 0.9 + 0.36 \cdot 0.5 = 0.756$. An average can't beat its largest member, so the best single vector is the top eigenvector.
+>
+> For *two* vectors at right angles, the best total is $0.9+0.5=1.4$, from the first two axes. The pair $(0.8, 0.6, 0)$ and $(-0.6, 0.8, 0)$ also totals $0.756+0.644=1.4$: it is the same plane, turned. A pair that leaves the plane, such as axes 1 and 3, gets only 1.0.
+>
+> The same holds for $k$ vectors at right angles. Their squared coordinates along any one axis add up to at most 1, so no axis can be used more than once in total. The best total therefore uses the first $k$ axes once each. (This is the *Ky Fan principle*.)
+>
+> Go deeper: [0.7 Foundations Toolkit, Part 2](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+
+Sort the eigenvalues of our $K$ from large to small, $\mu_0 \ge \mu_1 \ge \mu_2 \ge \dots$. The first one is special. The vector $\sqrt{p}$ is an eigenvector with eigenvalue $\mu_0 = 1$, the largest possible. It stands for "give every house the same number", which is collapse. Whitening forbids it: $u$ must be at a right angle to $\sqrt{p}$.
+So the best allowed $u$ is the *next* eigenvector, $v_1$. With $k$ numbers per house, the best choice is $v_1, \dots, v_k$. Undo step 2 by dividing by $\sqrt{p}$:
+
+$$\Phi(z) = \frac{\big(v_1(z), \dots, v_k(z)\big)}{\sqrt{p(z)}}, \qquad \mathcal{L}_{\min} = 2k - 2\sum_{i=1}^k\mu_i = 2\sum_{i=1}^k (1-\mu_i).$$
+
+This is called the **spectral embedding**. No training is needed: one call to an eigensolver gives the best possible observer.
+
+<details><summary>Help - why is 1 the largest eigenvalue?</summary>
+
+First, $\sqrt{p}$ is an eigenvector: row $z$ of $K\sqrt{p}$ is $\sum_{z'}\Pi[z,z']\sqrt{p(z')}/\sqrt{p(z)p(z')} = p(z)/\sqrt{p(z)} = \sqrt{p(z)}$. So its eigenvalue is 1.
+Second, by step 1 every $u$ of length 1 has a loss of $2-2\,u^\top K u$ (the expansion needs only the mean square, not the mean). A loss is a sum of squares and can't be negative, so no score exceeds 1.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - the spectral embedding
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `spectral_embedding(Pi, k)`, which returns `(Phi, mu)`, the `[S, k]` embedding $\Phi = (v_1, \dots, v_k)/\sqrt{p}$ and **all** eigenvalues of $K$ in descending order, so `mu[0]` is 1.
+Implement `spectral_embedding(Pi, k)`, which returns `(Phi, mu)`: the `[S, k]` embedding $\Phi = (v_1, \dots, v_k)/\sqrt{p}$ and **all** eigenvalues of $K$ from large to small, so `mu[0]` is 1.
 
-Drop the constant mode. Match each column `j` to `mu[j + 1]`. Different orderings can span the same subspace, but you'll need to know which direction belongs to each eigenvalue.
-Take the first entry of maximum absolute value in each column and fix its sign to be positive. Signs alone can't fix a basis inside a tie. Different eigensolvers can legitimately give different bases there.
-Raise a `ValueError` if `k` is not in `1..S-1`, or if the positive-pair graph is disconnected (eigenvalue 1 repeats). Here we'll treat a second eigenvalue within `1e-9` of 1 as numerically unresolved and reject that case too.
-
-If you keep the constant mode, the embedding is not centred and uses only $k - 1$ informative directions: the test will catch it.
+- Drop the constant direction. Column `j` of `Phi` belongs to `mu[j + 1]`.
+- An eigenvector can point either way. Fix the sign of each column so that its entry with the largest absolute value is positive (the first one if several are equally large).
+- Raise a `ValueError` if `k` is not in `1..S-1`, or if `mu[1]` is within `1e-9` of 1. In that case the graph falls into separate pieces, and the constant direction is no longer the only one with eigenvalue 1.
 
 <details><summary>Hint</summary>
 
-`t.linalg.eigh` returns eigenvalues in ascending order. Which axis of its eigenvector matrix should you reorder? The state weights act on the rows after you select your columns. Find a sign for each column using `argmax` on absolute values and look up the original entries.
+`t.linalg.eigh` returns eigenvalues from small to large, and the eigenvectors are the *columns* of its second output. Which axis do you have to reverse? The factor $1/\sqrt{p}$ acts on the rows. For the signs, use `argmax` on absolute values and look up the original entries.
 
 </details>
 
@@ -418,9 +595,9 @@ All tests in `test_spectral_embedding` passed!
 # ! TAGS: []
 
 def spectral_embedding(Pi: Tensor, k: int) -> tuple[Tensor, Tensor]:
-    """The spectral JEPA solution `Phi = (v_1, ..., v_k) / sqrt(p)` and all eigenvalues of K, descending (`mu_0 = 1` first).
+    """The best whitened embedding `Phi = (v_1, ..., v_k) / sqrt(p)` and all eigenvalues of K, descending (`mu_0 = 1` first).
 
-    The constant mode `v_0 = sqrt(p)` is dropped. Each column's sign is fixed (largest entry positive).
+    The constant direction `v_0 = sqrt(p)` is dropped. Each column's sign is fixed (largest entry positive).
     """
     # EXERCISE
     # raise NotImplementedError()
@@ -433,7 +610,7 @@ def spectral_embedding(Pi: Tensor, k: int) -> tuple[Tensor, Tensor]:
     mu, V = t.linalg.eigh(K)
     mu, V = mu.flip(0), V.flip(1)  # descending
     if float(mu[1]) >= 1 - 1e-9:
-        raise ValueError("cannot isolate the constant mode: check for disconnected components")
+        raise ValueError("cannot isolate the constant direction: check for disconnected components")
     p = Pi.double().sum(1)
     Phi = V[:, 1 : k + 1] / p.sqrt()[:, None]
     signs = t.sign(Phi.gather(0, Phi.abs().argmax(0, keepdim=True)))
@@ -452,32 +629,97 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise - the rotation between two embeddings
+Does the formula agree with the training runs? The next cell compares the lowest loss from the formula, $2(1-\mu_1)$, with the loss that the trained observers reached. They never saw an eigenvector. It also prints the first four eigenvalues of both towns.
+
+**Make a prediction first:** you know the loss of each split in both towns. What should be special about the eigenvalues of town 2?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, Pi in [("town 1", town_1), ("town 2", town_2)]:
+    _, mu = spectral_embedding(Pi, 1)
+    trained = [loss for _, loss in rings[name]]
+    print(f"{name}: mu_0 to mu_3 = {[round(float(m), 4) for m in mu[:4]]}   2 (1 - mu_1) = {float(2 * (1 - mu[1])):.6f}   trained losses {min(trained):.6f} to {max(trained):.6f}")
+print(f"collapsed embedding, every house at 0: loss {float(population_prediction_loss(t.zeros(N_STATES, 1), t.zeros(N_STATES, 1), town_1)):.6f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town 1: mu_0 to mu_3 = [1.0, 0.7692, 0.6769, 0.6308]   2 (1 - mu_1) = 0.461538   trained losses 0.461538 to 0.461538
+town 2: mu_0 to mu_3 = [1.0, 0.7231, 0.7231, 0.6308]   2 (1 - mu_1) = 0.553846   trained losses 0.553846 to 0.553846
+collapsed embedding, every house at 0: loss 0.000000</pre>
+
+</details>
+
+The collapsed embedding has a lower loss than the "lowest loss" of our formula. How can the formula be right?
+
+<details><summary>Answer</summary>
+
+The formula gives the lowest loss among **whitened** embeddings. The collapsed one breaks the rule "mean square 1". Without that rule it would win, in any town. That's why JEPAs need whitening or another way to prevent collapse.
+
+And town 2: both splits are eigenvectors of $K$. Every house has the same links to its own side of a split and the same links across, so multiplying a split by $K$ gives the same split back, only shorter.
+By step 1 its eigenvalue is 1 minus half its loss. The two losses are equal, so $\mu_1=\mu_2$. This is called a **tie**. In town 1, $\mu_1$ is larger by 0.092. This difference is the **eigengap**.
+
+</details>
+
+## Step 4: when is the winner unique?
+
+Take one number per house ($k=1$) and mix the first two eigenvectors: $u = \cos\theta\,v_1 + \sin\theta\,v_2$. For every angle $\theta$ this has length 1, so it is allowed. By the fact above, its score is the weighted average
+
+$$\cos^2\!\theta\;\mu_1 + \sin^2\!\theta\;\mu_2.$$
+
+- If $\mu_1 > \mu_2$, the average is highest at $\theta=0$. The winner is $v_1$ (or $-v_1$), and nothing else. Mixing in $v_3, v_4, \dots$ only lowers the average further.
+- If $\mu_1 = \mu_2$, the average is the same for **every** $\theta$. Every mixture of the two splits is a winner. These are the different colourings of town 2.
+
+With $k$ numbers per house the argument is the same. If there is an eigengap right below the directions that we keep, $\mu_k>\mu_{k+1}$, the winner is one definite $k$-dimensional subspace. *Inside* it we may still turn the axes, because that changes no distance and so no loss.
+So any two winners satisfy $\Phi_1(z) = Q\,\Phi_2(z)$ for one orthogonal matrix $Q$. We'll call $Q$ a "rotation", even if it includes a reflection. For $k=1$ it is just a sign. This is [Proposition 1](https://arxiv.org/pdf/2610.39302#page=3) of the paper.
+
+**Theorem 1**, the paper's platonic result, follows at once. An observer of photographs and an observer of descriptions with the *same* table $\Pi$ solve the same problem. If the winner is unique up to a rotation, they must agree up to a rotation.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the rotation between two observers
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Two observers' embeddings might differ by a rotation. To find out, fit the best one. Implement `weighted_procrustes(Phi1, Phi2, p)`, which returns the orthogonal `[k, k]` matrix `Q` minimising $\sum_z p(z)\,\|\Phi_1(z) - Q\,\Phi_2(z)\|^2$. With rows as states, that is `Phi1 ~ Phi2 @ Q.T`.
-You met orthogonal Procrustes in [19.1] and [11.2]. The only change is the weights: states that occur more often count more.
+To compare two observers, first turn one of them as well as possible, then measure what is left. Implement two functions.
 
-Implement `population_prediction_loss(Phi1, Phi2, Pi)` too: $\sum_{z,z'}\Pi[z,z']\,\|\Phi_1(z) - \Phi_2(z')\|^2$, the loss of the section above. Return a scalar tensor with its gradient intact. The training loop will differentiate through both inputs.
+`weighted_procrustes(Phi1, Phi2, p)` returns the orthogonal `[k, k]` matrix `Q` that minimises $\sum_z p(z)\,\|\Phi_1(z) - Q\,\Phi_2(z)\|^2$. With houses as rows, that is `Phi1 ~ Phi2 @ Q.T`. You met orthogonal Procrustes in [19.1] and [11.2]. The only change is the weights: a house that appears more often counts more.
+
+`misalignment(Phi1, Phi2, p)` returns the error that is left, as a float: $\big(\sum_z p(z)\,\|\Phi_1(z) - Q\,\Phi_2(z)\|^2\big)^{1/2}$ with the best $Q$. It is a root-mean-square (RMS) error over houses.
 
 <details><summary>Hint</summary>
 
-Scale row $z$ of both matrices by $\sqrt{p(z)}$, then it is the plain Procrustes problem: if $U\Sigma V^\top$ is the SVD of $(\sqrt{p}\,\Phi_2)^\top(\sqrt{p}\,\Phi_1)$, then $Q^\top = UV^\top$.
+What can you multiply each row by, so that the weighted problem becomes the plain one from 11.2? Which matrix did you take the SVD of there?
 
-For the loss, which axes are the two state indices, and which one should disappear when you square and sum the differences? Converting a loss to a Python float breaks autograd.
+If you aren't sure whether you have $Q$ or $Q^\top$, build a case where you know the answer: `Phi1 = Phi2 @ Q0.T` for some rotation `Q0`.
+
+For the error, sum over the $k$ coordinates before you weight the houses.
 
 </details>
 
 <details><summary>Expected output</summary>
 
 All tests in `test_weighted_procrustes` passed!
-All tests in `test_population_prediction_loss` passed!
+All tests in `test_misalignment` passed!
 
 </details>
 '''
@@ -499,21 +741,21 @@ def weighted_procrustes(Phi1: Tensor, Phi2: Tensor, p: Tensor) -> Tensor:
     # END SOLUTION
 
 
-def population_prediction_loss(Phi1: Tensor, Phi2: Tensor, Pi: Tensor) -> Tensor:
-    """The JEPA population loss with an identity predictor: `sum_{z,z'} Pi[z,z'] |Phi1(z) - Phi2(z')|^2`."""
+def misalignment(Phi1: Tensor, Phi2: Tensor, p: Tensor) -> float:
+    """The p-weighted RMS distance between two embeddings after the best rotation of the second one."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    d2 = t.cdist(Phi1.double(), Phi2.double()).square()
-    return (Pi.double() * d2).sum()
+    Q = weighted_procrustes(Phi1, Phi2, p)
+    return float((p.double() * (Phi1.double() - Phi2.double() @ Q.T).square().sum(1)).sum().sqrt())
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
     tests.test_weighted_procrustes(weighted_procrustes)
-    tests.test_population_prediction_loss(population_prediction_loss)
+    tests.test_misalignment(misalignment)
 # END HIDE
 
 
@@ -522,52 +764,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Step 3, checked: the loss at the closed form
-
-Our first world has a clear gap: groups A and B are joined more strongly than B and C, and C and D more than D and A, which makes the split AB | CD the world's leading non-constant mode.
-The derivation predicts a number we can check directly. In particular, at the spectral embedding the loss is $2\sum_{i=1}^k(1 - \mu_i)$. This cell computes both sides with your functions, and the loss of the collapsed embedding that puts every state at one point.
-
-**Make a prediction first:** which embedding has lower loss if you ignore the whitening constraint?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-Pi = utils.ring_world(WIDE_TILT)
-p = validate_positive_kernel(Pi)
-Phi1, mu = spectral_embedding(Pi, 2)
-info = utils.describe_world(Pi, 1)
-print(f"world: {N_STATES} states in {N_GROUPS} groups, marginal p = {float(p[0]):.4f} for every state")
-print(f"top eigenvalues of K: {info['top eigenvalues']}; eigengap mu_1 - mu_2 = {info['eigengap']:.3f}")
-print(f"loss at the spectral embedding: {float(population_prediction_loss(Phi1, Phi1, Pi)):.4f}; 2 * sum(1 - mu_i), i = 1..2: {float(2 * (1 - mu[1:3]).sum()):.4f}")
-print(f"loss of the collapsed embedding (every state at one point): {float(population_prediction_loss(t.zeros(N_STATES, 2), t.zeros(N_STATES, 2), Pi)):.4f}")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">world: 24 states in 4 groups, marginal p = 0.0417 for every state
-top eigenvalues of K: [1.0, 0.9464, 0.8393, 0.7857]; eigengap mu_1 - mu_2 = 0.107
-loss at the spectral embedding: 0.4286; 2 * sum(1 - mu_i), i = 1..2: 0.4286
-loss of the collapsed embedding (every state at one point): 0.0000</pre>
-
-</details>
-
-How can the formula for the minimum be right if another embedding scores lower?
-
-<details><summary>Answer</summary>
-
-The loss at the spectral embedding matches $2\sum(1-\mu_i)$, which is step 3 of the derivation. The collapsed embedding scores 0, *lower*.
-The constant embedding violates the covariance constraint. Without that constraint a constant table wins on this connected graph. We come back to that in Part 2.
-This only checks the value of the minimum. It doesn't yet check step 4, that every minimiser is a rotation of this one. For that we need observers that don't use the eigenvectors.
-
-</details>
+You can now put a number on the difference between two observers. But is an error of 0.5 small or large? Before we quote this number, let's find its scale.
 '''
 
 
@@ -576,7 +773,7 @@ This only checks the value of the minimum. It doesn't yet check step 4, that eve
 # ! TAGS: []
 
 r'''
-### Exercise - a rotation fitted on some states, scored on the rest
+### Exercise - how bad can it get? (no code)
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -585,49 +782,26 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-To test step 4 we need to say how far apart two observers are *after* the best rotation. If we fit the rotation on all the states and score the same states, a flexible fit can hide a disagreement. So we fit it on some states and score it on the others.
-Implement `heldout_misalignment(Phi1, Phi2, p, fit)`. `fit` is a boolean mask over states.
-Fit the rotation with `weighted_procrustes` on the `fit` states only (with their weights), and return the $p$-weighted RMS of `Phi1 - Phi2 @ Q.T` over the *other* states, dividing by the total $p$ of those states so that the number is on the same scale as before.
-Raise a `ValueError` if either the fit or the scoring set is empty.
-
-The tests compare against a NumPy oracle, and include two observers that agree on the `fit` states and nothing else: a rotation fitted on the scored states, or on every state, must fail.
+1. Two whitened embeddings with one number per house: show that the error after the best sign can never exceed $\sqrt{2}\approx1.41$. When does it reach $\sqrt2$?
+2. Let the two embeddings be mixtures of the same two splits, $\cos\alpha\,s_1+\sin\alpha\,s_2$ and $\cos\beta\,s_1+\sin\beta\,s_2$, where the splits $s_1$ and $s_2$ are whitened. Show that the error is $2\sin(d/2)$, where $d$ (between 0° and 90°) is the angle between the two lines.
+3. If both angles are completely random, $d$ is equally likely to be anything from 0° to 90°. What error is in the middle (the median)?
 
 <details><summary>Hint</summary>
 
-Count how often each state contributes. You need one sum over embedding dimensions per scored state. Whose probability mass should be in the denominator?
+Expand $\mathbb{E}_p(\Phi_1\mp\Phi_2)^2$. Two of the three terms are fixed. What does the sign do to the third one? For part 2 you need $\cos\alpha\cos\beta+\sin\alpha\sin\beta=\cos(\alpha-\beta)$ and $1-\cos d = 2\sin^2(d/2)$.
 
 </details>
 
-<details><summary>Expected output</summary>
+<details><summary>Solution</summary>
 
-All tests in `test_heldout_misalignment` passed!
+1. $\mathbb{E}_p(\Phi_1\mp\Phi_2)^2 = 1 + 1 \mp 2\,\mathbb{E}_p[\Phi_1\Phi_2]$. We pick the sign that makes the last term negative or zero, so the squared error is $2-2\,|\mathbb{E}_p[\Phi_1\Phi_2]|\le 2$. It is exactly 2 when the two embeddings are uncorrelated, for example AB | CD against BC | DA. For $k$ numbers per house the same argument gives $\sqrt{2k}$.
+2. $\mathbb{E}_p[\Phi_1\Phi_2]=\cos\alpha\cos\beta+\sin\alpha\sin\beta=\cos(\alpha-\beta)$, because $s_1$ and $s_2$ have mean square 1 and are uncorrelated. (They agree on A and C and differ on B and D, so their product is 0 on average.) The best sign turns this into $\cos d$. The error is $\sqrt{2-2\cos d}=2\sin(d/2)$.
+3. The median angle is 45°, which gives $2\sin(22.5°)=0.765$.
+
+So 0 is perfect agreement, 0.765 is what two random mixtures typically get, and 1.41 is the worst possible.
 
 </details>
 '''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def heldout_misalignment(Phi1: Tensor, Phi2: Tensor, p: Tensor, fit: Tensor) -> float:
-    """Fit the rotation on the states where `fit` is True; return the p-weighted RMS misalignment on the other states."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    held = ~fit
-    if not fit.any() or not held.any():
-        raise ValueError("need some states to fit the rotation on and some to score it on")
-    Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])
-    return float(((p[held] * (Phi1[held] - Phi2[held] @ Q.T).square().sum(1)).sum() / p[held].sum()).sqrt())
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_heldout_misalignment(heldout_misalignment)
-# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -635,16 +809,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Step 4, checked: observers that never saw the eigenvectors
+## A town in between
 
-Here is a check that can fail.
-Each observer is a $24 \times 1$ table of numbers, started at random and trained by L-BFGS to minimise **your** `population_prediction_loss` under the whitening constraint (`utils.train_jepa`: whiten the table, evaluate the loss, follow its gradient).
-Nothing in that loop knows about eigenvectors, and the observers differ only in their random start.
-For each of three worlds we train six observers (seeds 0 to 5). We fit a sign on the even states and score the odd ones. Both halves cover every group equally. These are held out from the *sign fit* only. The observers train on the whole distribution. With $k=1$ the allowed orthogonal maps are just $+1$ and $-1$.
+Here is a check that can fail. We add a third town between the other two. Its links A-B and C-D have weight 0.101 and its links B-C and D-A have weight 0.099. Now the eigengap is only 0.004. From here on we call the three towns by their gap: **wide**, **narrow** and **tied**.
 
-The table reports the first observer's loss, the worst disagreement among the 15 pairs of trained observers, and the worst of six comparisons with the closed form. Check the losses of **all six** before interpreting the disagreements. A poor optimisation run could otherwise masquerade as a second optimum.
+In each town six observers train on the same table from six random starts, and we compare all 15 pairs of them with your `misalignment`.
 
-**Make a prediction first:** at fixed positive pairs, will reducing the gap from 0.107 to 0.011 already let two trained observers disagree as much as they could at a tie?
+**Make a prediction first:** in the narrow town the two splits have almost the same loss (0.550 and 0.558). Will its observers agree like those of the wide town, disagree like those of the tied town, or land in between?
 '''
 
 
@@ -652,24 +823,17 @@ The table reports the first observer's loss, the worst disagreement among the 15
 # ! FILTERS: []
 # ! TAGS: [main]
 
-worlds = [("wide", WIDE_TILT), ("narrow", NARROW_TILT), ("tied", TIED_TILT)]
-fit = t.arange(N_STATES) % 2 == 0  # fit the rotation on the even states, score on the odd ones
+towns = {"wide": utils.ring_world(WIDE_TILT), "narrow": utils.ring_world(NARROW_TILT), "tied": utils.ring_world(TIED_TILT)}
+p = validate_positive_kernel(towns["wide"])  # every house has marginal 1/24, in all three towns
 agreement = {}
-print(f"{'world':<7} {'gap':>6}   {'trained loss':>12} {'2*(1 - mu_1)':>13}   {'worst pair':>10} {'worst vs closed form':>21}")
-for name, tilt in worlds:
-    Pi_w = utils.ring_world(tilt)
-    p_w = validate_positive_kernel(Pi_w)
-    observers = [utils.train_jepa(Pi_w, 1, seed, population_prediction_loss) for seed in range(6)]
-    closed, mu_w = spectral_embedding(Pi_w, 1)
-    pairs = [heldout_misalignment(observers[i], observers[j], p_w, fit) for i in range(6) for j in range(i + 1, 6)]
-    versus_closed = [heldout_misalignment(closed, observer, p_w, fit) for observer in observers]
-    agreement[f"{name} (gap {utils.describe_world(Pi_w, 1)['eigengap']:.3f})"] = {"trained": pairs, "closed form": versus_closed}
-    losses = [float(population_prediction_loss(obs, obs, Pi_w)) for obs in observers]
-    optimum = float(2 * (1 - mu_w[1]))
-    assert max(abs(value - optimum) for value in losses) < 1e-6, "Check the loss and its gradient before comparing optima."
-    loss = losses[0]
-    print(f"{name:<7} {utils.describe_world(Pi_w, 1)['eigengap']:>6.3f}   {loss:>12.4f} {float(2 * (1 - mu_w[1])):>13.4f}   {max(pairs):>10.4f} {max(versus_closed):>21.4f}")
-utils.plot_independent_observers(agreement)
+print(f"{'town':<7} {'mu_1 - mu_2':>11} {'lowest loss':>12} {'worst trained loss':>19} {'largest error between two observers':>36}")
+for name, Pi in towns.items():
+    observers = [utils.train_jepa(Pi, 1, seed, population_prediction_loss) for seed in range(6)]
+    _, mu = spectral_embedding(Pi, 1)
+    losses = [float(population_prediction_loss(Phi, Phi, Pi)) for Phi in observers]
+    agreement[name] = [misalignment(observers[i], observers[j], p) for i in range(6) for j in range(i + 1, 6)]
+    print(f"{name:<7} {float(mu[1] - mu[2]):>11.4f} {float(2 * (1 - mu[1])):>12.6f} {max(losses):>19.6f} {max(agreement[name]):>36.4f}")
+utils.plot_agreement(agreement)
 
 
 # ! CELL TYPE: markdown
@@ -677,7 +841,7 @@ utils.plot_independent_observers(agreement)
 # ! TAGS: [html]
 
 r'''
-<img src="media/independent_observers.png" width="800">
+<img src="media/agreement.png" width="650">
 '''
 
 
@@ -688,23 +852,20 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">world      gap   trained loss  2*(1 - mu_1)   worst pair  worst vs closed form
-wide     0.107         0.1071        0.1071       0.0000                0.0000
-narrow   0.011         0.2036        0.2036       0.0000                0.0000
-tied     0.000         0.2143        0.2143       1.2415                1.3799</pre>
-
-In the wide and narrow worlds every dot is at 0 to four decimals. In the tied world the dots are spread out, from about 0.1 up to 1.4.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town    mu_1 - mu_2  lowest loss  worst trained loss  largest error between two observers
+wide         0.0923     0.461538            0.461538                               0.0000
+narrow       0.0037     0.550154            0.550154                               0.0000
+tied         0.0000     0.553846            0.553846                               1.2415</pre>
 
 </details>
 
-Could the worst tied pair just be a failed optimisation?
+What does the narrow town tell you about "unique up to a rotation"?
 
 <details><summary>Answer</summary>
 
-Every trained loss is within $10^{-6}$ of the spectral minimum. The wide and narrow pairs agree to four decimal places, but the worst tied pair differs by 1.2415 even after choosing the sign.
-A small *positive* gap still picks out one line at the exact minimum. At a tie, distinct lines can attain the same score. Numerical agreement in loss is evidence, while the proof in Step 4 tells us what exact optima can do.
+Uniqueness doesn't care about the *size* of the gap. The narrow town's observers agree to four decimals, exactly like the wide town's. With exact pair probabilities and enough training, any positive gap picks one winner. Only the tie leaves a choice.
 
-The tied closed form is one choice of line. Your eigensolver may pick a different one, so the 1.3799 in that column can change. Compare the trained pairs directly as well.
+This looks like good news for the Platonic Representation Hypothesis, because an exact tie is a rare accident. But all observers read *the same table*. That is about to change.
 
 </details>
 '''
@@ -717,33 +878,24 @@ The tied closed form is one choice of line. Your eigensolver may pick a differen
 r'''
 ## What Theorem 1 assumes
 
-Here is the paper's setting and how the spectral example meets it. Each row is a place where the argument can fail.
+Each row is a place where the argument can fail.
 
 | Assumption | What it means here | What breaks it |
 |---|---|---|
-| Finite world | $S$ states, so $\Pi$ is a matrix | continuous scenes (we can only sample them) |
-| Injective renderings | each observation shows one state | an observer that can't tell two states apart (a lossy view) |
-| Shared symmetric positives and marginal | both observers see the same $\Pi$ and the same $p$ | different data, different pairs, different sampling |
-| Population minimisers | an embedding that attains the exact population minimum | finite data, finite training, optimisation error |
+| Finite world | $S$ houses, so $\Pi$ is a matrix | continuous scenes (we can only sample them) |
+| Injective renderings | each observation shows one house | an observer that can't tell two houses apart |
+| Shared pairs | both observers use the same $\Pi$ and the same $p$ | different data, different pairs, different sampling |
+| Exact minimum | each observer reaches the lowest loss | too little training |
 | Identity predictor | no predictor between the two views | a learned or action-conditioned predictor |
-| Rotation-unique solution | an eigengap $\mu_k > \mu_{k+1}$, so the minimiser is unique up to rotation | a tie in the spectrum at the cut |
+| Unique up to rotation | an eigengap $\mu_k > \mu_{k+1}$ | a tie right below the directions we keep |
 
-We'll vary the positive pairs and the information in a rendering, and compare the results across gaps. The world stays finite and the predictor stays the identity. Part 1's numerical optimisation is a check against the population minimum.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## Summary of 1️⃣
 
-- A positive-pair kernel $\Pi$ is a weighted graph over states. With a whitening constraint and an identity predictor, a JEPA's best embedding is the top non-constant eigenvectors of $K = D^{-1/2}\Pi D^{-1/2}$, divided by $\sqrt{p}$.
-- It is unique up to a rotation exactly when there is an eigengap at the cut. Two observers with the same $\Pi$ then agree after a weighted Procrustes fit.
-- Without the whitening, the minimiser of the loss is the collapsed embedding.
-- Our six runs agree up to a sign in both gapped worlds. At a tie the same loss can hide different embeddings.
-- What happens if the positives themselves change?
+- A JEPA with whitening looks for numbers that separate as few pairs as possible. For a $\pm1$ split, the loss is 4 times the share of pairs that cross.
+- The best embedding is made of the top eigenvectors of $K$ after the constant one, divided by $\sqrt{p}$.
+- With an eigengap, observers that share a table agree up to a rotation, even if the gap is tiny. At a tie, equally good observers can disagree.
+- Without whitening, the best embedding is collapse.
+- Next question: what if each observer has its own sample of pairs?
 '''
 
 
@@ -752,7 +904,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 2️⃣ When the positives change
+# 2️⃣ Two observers, two samples
 '''
 
 
@@ -761,23 +913,20 @@ r'''
 # ! TAGS: []
 
 r'''
-## The paper's bound, Eq. 3
+## Every observer has its own pile of pairs
 
-The narrow world survived six independent starts. Could two observers still disagree if they learn from *slightly different* pair tables?
+In Part 1 every observer read the exact table $\Pi$. A real observer sees a sample. Two models trained on two data sets have seen two different samples, even if the world behind them is the same.
 
-A change in the table has to compete with the advantage of the last direction we kept over the first one we threw away. Picture two directions scoring 0.90 and 0.89. Reversing their order takes less than if they score 0.90 and 0.30.
-Theorem 2 makes this intuition quantitative. We'll measure a root-mean-square (RMS) error after fitting a rotation on **all** states and scoring those same states. This differs from Part 1's held-out score.
+`utils.sample_pairs(Pi, n_pairs, seed)` draws such a pile. It draws `n_pairs` pairs from $\Pi$, counts how often each pair of houses came up, and writes the counts as a new table $\hat\Pi$. It also rescales the table slightly, so that every house keeps the marginal $p$ it has in the town (the paper's bound will need that).
+We then give $\hat\Pi$ to your `spectral_embedding`. By Part 1, that is the best an observer with this pile can do. So from here on, differences between observers come from their data, not from their training.
 
-Write $K_1, K_2$ for the two observers' normalised pair operators (same marginal $p$), $\Phi_1, \Phi_2$ for their $k$-dimensional spectral embeddings, and $\delta = \mu_k - \mu_{k+1}$ for the eigengap of $K_2$ just below the kept modes (indexing from $\mu_0 = 1$, as above). Then
+**The compass.** We need a way to see 50 observers at once. With one number per house, our observers so far were always mixtures of two splits:
 
-$$\min_{Q \in O(k)} \Big(\mathbb{E}_{z\sim p}\,\big\|\Phi_1(z) - Q\,\Phi_2(z)\big\|^2\Big)^{1/2} \;\le\; \frac{2\sqrt{2}}{\delta}\,\min\Big(\sqrt{k}\,\|K_1 - K_2\|_2,\ \|K_1 - K_2\|_F\Big).$$
+- $s_1$: $+1$ on A and B, $-1$ on C and D (AB | CD)
+- $s_2$: $+1$ on D and A, $-1$ on B and C (BC | DA).
 
-The left side is the **p-weighted RMS misalignment after the best rotation**, in the units of the whitened embeddings. The right side is the bound: the spectral norm $\|\cdot\|_2$ (largest singular value) and the Frobenius norm $\|\cdot\|_F$ of the difference of the two kernels, divided by the gap.
-**Where it comes from.** Write $E = K_1 - K_2$. The shared $p$ lets us restrict both matrices to the same subspace perpendicular to $\sqrt p$. In this subspace $U_1$ and $U_2$ from Step 2 are top-$k$ frames for the two operators.
-The Davis–Kahan result used in the paper's [Appendix A](https://arxiv.org/pdf/2610.39302#page=20) bounds the Euclidean norm of the sines of the principal angles by $2\min(\sqrt{k}\|E\|_2,\|E\|_F)/\delta$. For each angle $\theta\in[0,\pi/2]$, the corresponding distance after alignment is $2\sin(\theta/2)\le\sqrt{2}\sin\theta$. Taking the root sum of squares gives Eq. 3.
-
-The measurement is symmetric under swapping observers. The bound can change! It takes the gap of **$K_2$**. A tie in $K_1$ is allowed. A tie at the cut in $K_2$ makes this version unavailable, though you could swap the inputs if $K_1$ has a gap.
-
+So we draw an observer as a **needle** in a plane. Its first coordinate says how strongly its numbers follow $s_1$, the second how strongly they follow $s_2$. Horizontal means "pure AB | CD", vertical "pure BC | DA", and slanted means a mixture. Both ends of the needle are the same observer, since a sign flip changes nothing.
+The length matters too. If an observer is a mixture of the two splits and nothing else, its needle has length 1. If its numbers also follow something else, for instance differences between houses of one group, the needle is shorter.
 '''
 
 
@@ -786,32 +935,655 @@ The measurement is symmetric under swapping observers. The bound can change! It 
 # ! TAGS: []
 
 r'''
-### Exercise - when does the ceiling tell you anything? (no code)
+### Exercise - from an observer to a needle
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Prove that the left side of Eq. 3 never exceeds $\sqrt{2k}$, even without looking at the kernels. Then try to break that claim by fitting on only some states. Take four equally likely states and two one-dimensional embeddings
-
-$$x=(1,-1,1,-1),\qquad y=(1,-1,-1,1).$$
-
-Check whitening. Which sign fits the first two states? What RMS do you get on the other two? Reconcile the answers with the grey line you'll see later.
+Implement `needle(Phi, splits, p)`. `Phi` has shape `[S, 1]` and is whitened. `splits` has shape `[S, 2]` with $s_1$ and $s_2$ as its columns. Return a tensor of shape `[2]` with the two $p$-weighted averages $\mathbb{E}_p[\Phi\,s_1]$ and $\mathbb{E}_p[\Phi\,s_2]$. All three have mean 0 and mean square 1, so these are correlations.
+Then fix the sign: if the first coordinate is negative, flip both.
 
 <details><summary>Hint</summary>
 
-Expand the square. Compare any orthogonal $Q$ with $-Q$. What happens to the cross term? For the example check the mean of each vector and of its square.
+Multiply the three factors with one row per house, then sum over the houses. What shape does `p` need for that?
 
 </details>
 
-<details><summary>Solution</summary>
+<details><summary>Expected output</summary>
 
-On the full population each embedding contributes $k$ to the expected squared norm. The cross term changes sign when you replace $Q$ by $-Q$, so at least one choice gives a squared error at most $2k$. Optimising can only help.
+All tests in `test_needle` passed!
 
-Both vectors have mean 0 and mean square 1. The first two entries choose sign $+1$. On the other two the differences are $2$ and $-2$, giving RMS $2>\sqrt{2}$. Over all four states either sign gives $\sqrt{(0+0+4+4)/4}=\sqrt{2}$. The ceiling applies to the all-state optimum. A bound above it adds no information.
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def needle(Phi: Tensor, splits: Tensor, p: Tensor) -> Tensor:
+    """The p-weighted correlations of a one-dimensional embedding with the two splits, `[2]`, first coordinate >= 0."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    coordinates = (p[:, None] * Phi * splits).sum(0)
+    return -coordinates if coordinates[0] < 0 else coordinates
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_needle(needle)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now 50 observers per town, each with its own pile, for four sizes of the pile. The same 50 random seeds serve all three towns.
+
+Next to each needle plot we print the median angle between the needles and the AB | CD axis (0° to 90°), the shortest needle, and how far the sampled tables are from the true one: the **spectral norm** $\|\hat K - K\|_2$, which is the largest stretch factor of the difference.
+
+**Make a prediction first:** in Part 1 the narrow town's observers agreed to four decimals. What will its needles look like with 10,000 pairs each? And in the tied town, will a million pairs help?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+SPLITS = utils.two_splits()
+PILES = (1_000, 10_000, 100_000, 1_000_000)
+tables = {town: {n: [utils.sample_pairs(Pi, n, seed) for seed in range(50)] for n in PILES} for town, Pi in towns.items()}
+needles = {
+    town: {n: t.stack([needle(spectral_embedding(table, 1)[0], SPLITS, p) for table in by_size[n]]) for n in PILES}
+    for town, by_size in tables.items()
+}
+print(f"{'town':<7} {'pairs each':>10} {'median angle':>13} {'shortest needle':>16} {'median ||K_hat - K||_2':>23}")
+for town, Pi in towns.items():
+    for n in PILES:
+        x, y = needles[town][n].T
+        angle = t.rad2deg(t.atan2(y, x)).abs().median()
+        noise = np.median([float(t.linalg.matrix_norm(normalized_pair_operator(table) - normalized_pair_operator(Pi), 2)) for table in tables[town][n]])
+        print(f"{town:<7} {n:>10,} {float(angle):>12.1f}° {float(needles[town][n].norm(dim=1).min()):>16.3f} {noise:>23.4f}")
+utils.plot_needles(needles)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/needles.png" width="850">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town    pairs each  median angle  shortest needle  median ||K_hat - K||_2
+wide         1,000          7.8°            0.956                  0.1884
+wide        10,000          1.7°            0.994                  0.0589
+wide       100,000          0.7°            0.999                  0.0187
+wide     1,000,000          0.1°            1.000                  0.0060
+narrow       1,000         41.6°            0.945                  0.1898
+narrow      10,000         27.1°            0.985                  0.0589
+narrow     100,000         14.5°            0.999                  0.0182
+narrow   1,000,000          3.3°            1.000                  0.0058
+tied         1,000         41.6°            0.945                  0.1884
+tied        10,000         39.7°            0.985                  0.0591
+tied       100,000         39.5°            0.999                  0.0186
+tied     1,000,000         60.5°            1.000                  0.0060</pre>
+
+</details>
+
+<details><summary>Help - how should I read this figure?</summary>
+
+Every circle shows 50 observers of one town. If the needles lie on top of each other, any two observers agree. If they form a fan, two observers can be as far apart as the fan is wide. The colour only repeats the angle.
+
+</details>
+
+One possible explanation is that the narrow and tied towns simply have noisier piles, or that their observers learned rubbish. What do the last two columns say?
+
+<details><summary>Answer</summary>
+
+Neither. The distance $\|\hat K-K\|_2$ is nearly the same in all three towns at each pile size, so the piles are equally noisy. And from 10,000 pairs on, all needles have a length of almost 1: every observer has learned a clean mixture of the two splits. They didn't learn rubbish. They learned *different mixtures*.
+
+In the wide town, the needles lie almost on one line already at 10,000 pairs. In the narrow town, with 1,000 pairs the fan is as open as in the tied town. It closes slowly, and even with 100,000 pairs the typical needle is still more than 10° off. In the tied town it never closes. The last circle looks like the first, although the tables are now 30 times more precise.
+
+The 60.5° of the tied town with a million pairs looks like a preference for BC | DA. It's chance: we repeated that case with 400 observers, and the median angle was 45°.
+
+So the same amount of noise turns the needle a little in one town and completely in another. What decides how far?
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Why do the needles turn?
+
+We can answer this with school geometry. The needles are almost 1 long, so an observer almost stays in the plane of the two splits. Let's pretend that it stays there exactly. Then we only have to search among the mixtures $\Phi=\cos\theta\,s_1+\sin\theta\,s_2$.
+We compute the score of a mixture with the observer's own table $\hat\Pi$. The best $\theta$ is where its needle points. (This is an approximation. Below you'll measure how good it is.)
+
+**Step A: the score of a mixture.** Multiply out the score $\sum\hat\Pi[z,z']\,\Phi(z)\Phi(z')$:
+
+$$\cos^2\!\theta\;M_{11}+\sin^2\!\theta\;M_{22}+2\sin\theta\cos\theta\;M_{12},\qquad M_{ij}=\sum_{z,z'}\hat\Pi[z,z']\,s_i(z)\,s_j(z').$$
+
+(There are two cross terms, $M_{12}$ and $M_{21}$. They are equal because the table is symmetric.)
+
+Use $\cos^2\theta=\tfrac12(1+\cos2\theta)$, $\sin^2\theta=\tfrac12(1-\cos2\theta)$ and $2\sin\theta\cos\theta=\sin2\theta$:
+
+$$\text{score}(\theta)=\tfrac12(M_{11}+M_{22})+\underbrace{\tfrac12(M_{11}-M_{22})}_{x}\cos2\theta+\underbrace{M_{12}}_{y}\sin2\theta.$$
+
+**Step B: read it as an arrow.** The first term doesn't depend on $\theta$. The rest is the dot product of the arrow $(x, y)$ with the unit vector $(\cos2\theta,\sin2\theta)$. A dot product is largest when both point the same way. So $2\theta$ is the direction of the arrow, and
+
+> **the needle points at half the angle of the arrow $(x, y)$.**
+
+An arrow to the right (0°) gives a needle at 0°, pure AB | CD. An arrow to the left (180°) gives a needle at 90°, pure BC | DA. An arrow straight up (90°) gives an even mixture.
+
+**Step C: the arrow is made of pair counts.** Write $\text{AB}$ for the share of all pairs that join A and B, in either order, and so on. What are $x$ and $y$ in these shares? That's your next exercise.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - predict the needle by counting
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+First on paper. Express $x=\tfrac12(M_{11}-M_{22})$ and $y=M_{12}$ in the shares AB, BC, CD, DA, AC and BD. For $y$ use that the first house of a pair is in A exactly one quarter of the time (`sample_pairs` rescales every table so that this holds).
+The share AB counts both orders, and A comes first in half of them. So $\text{AA}+\tfrac12(\text{AB}+\text{DA}+\text{AC})=\tfrac14$, and the same goes for B, C and D.
+
+Then implement `count_arrow(G)`. `G` is the `[4, 4]` table from `utils.group_shares`: `G[0, 1]` is the share of *ordered* pairs whose first house is in A and whose second is in B. So the share AB is `G[0, 1] + G[1, 0]`. Return the tensor `[x, y]`.
+
+And implement `needle_angle(arrow)`, the predicted angle of the needle in degrees, between -90 and 90.
+
+<details><summary>Hint 1</summary>
+
+$s_1(z)\,s_1(z')$ is $+1$ if both houses are on the same side of AB | CD and $-1$ if the pair crosses. So $M_{11}=1-2\,(\text{share that crosses AB | CD})$. Which kinds of pairs cross only one of the two splits?
+
+</details>
+
+<details><summary>Hint 2</summary>
+
+Make a small table of $s_1(z)\,s_2(z')$ for the ten kinds of pairs. For AB, the two orders $(A,B)$ and $(B,A)$ have opposite signs. What about AC? And AA, BB?
+
+</details>
+
+<details><summary>Answer - the two formulas</summary>
+
+$x$: the pairs AC and BD cross both splits, so they cancel in the difference. AB and CD cross only BC | DA. BC and DA cross only AB | CD. So $x=(\text{AB}+\text{CD})-(\text{BC}+\text{DA})$.
+
+$y$: AB, BC, CD and DA contribute 0, because their two orders cancel. AC contributes $-\text{AC}$ and BD contributes $+\text{BD}$. The pairs inside a group give $\text{AA}-\text{BB}+\text{CC}-\text{DD}$.
+Now put in $\text{AA}=\tfrac14-\tfrac12(\text{AB}+\text{DA}+\text{AC})$ and the same for the other three groups. AB, BC, CD and DA cancel, and $\text{AA}+\text{CC}-\text{BB}-\text{DD}=\text{BD}-\text{AC}$ is left. Together $y=2\,(\text{BD}-\text{AC})$.
+
+In words: does the pile contain more pairs *along* AB and CD or along BC and DA? And does it contain more pairs across the diagonal BD or across AC?
+
+</details>
+
+<details><summary>Expected output</summary>
+
+All tests in `test_count_arrow` passed!
+All tests in `test_needle_angle` passed!
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def count_arrow(G: Tensor) -> Tensor:
+    """The arrow `[x, y]` whose direction is twice the needle's angle, from the `[4, 4]` table of group shares."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    A, B, C, D = range(4)
+    share = G + G.T  # share[A, B]: pairs that join A and B, in either order
+    x = share[A, B] + share[C, D] - share[B, C] - share[D, A]
+    y = 2 * (share[B, D] - share[A, C])
+    return t.stack([x, y])
+    # END SOLUTION
+
+
+def needle_angle(arrow: Tensor) -> float:
+    """The predicted needle angle in degrees, in [-90, 90]: half the angle of the arrow."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return math.degrees(math.atan2(float(arrow[1]), float(arrow[0]))) / 2
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_count_arrow(count_arrow)
+    tests.test_needle_angle(needle_angle)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Try it on three single observers of the narrow town first. The cell shows their counts (as numbers out of 10,000 pairs, after rescaling), your predicted angle, and the angle of the needle that the full 24-house eigenvector gave.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def count_row(name: str, table: Tensor) -> str:
+    """The pair counts of a table, per 10,000 pairs, and the needle angle that they predict."""
+    G = utils.group_shares(table)
+    share = 10_000 * (G + G.T)  # both orders
+    numbers = (share[0, 1] + share[2, 3], share[1, 2] + share[3, 0], share[1, 3], share[0, 2])
+    return f"{name:>10}" + "".join(f"{float(number):>9.0f}" for number in numbers) + f"{needle_angle(count_arrow(G)):>17.1f}°"
+
+print(f"{'table of':>10}{'AB + CD':>9}{'BC + DA':>9}{'BD':>9}{'AC':>9}{'predicted angle':>18}{'measured angle':>17}")
+for seed in range(3):
+    x, y = needles["narrow"][10_000][seed]
+    print(count_row(f"observer {seed}", tables["narrow"][10_000][seed]) + f"{math.degrees(math.atan2(y, x)):>16.1f}°")
+print(count_row("true town", towns["narrow"]))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">  table of  AB + CD  BC + DA       BD       AC   predicted angle   measured angle
+observer 0      955      966      251      238             56.8°            55.2°
+observer 1      896      874      245      236             20.1°            16.1°
+observer 2      954      906      218      230            -13.1°           -12.0°
+ true town      932      914      231      231              0.0°</pre>
+
+</details>
+
+In the true narrow town, AB + CD has only 18 pairs in 10,000 more than BC + DA. A pile of 10,000 pairs is off by a few dozen just by chance, and chance decides the winner.
+
+Now all observers. Each dot below is the arrow tip $(x,y)$ of one observer, from counts alone (in pairs out of 10,000). Its colour is the needle angle that we *measured* before. The black cross is the point $(0,0)$.
+
+**Make a prediction first:** a bigger pile shrinks the cloud of dots. Around which point does the cloud shrink in the wide town, and around which point in the tied town?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+arrows = {town: {n: t.stack([count_arrow(utils.group_shares(table)) for table in tables[town][n]]) for n in PILES} for town in towns}
+print(f"{'town':<7} {'x in the true town':>19}   error of the predicted angle (median, 90th percentile) with")
+print(" " * 30 + "".join(f"{n:>13,} pairs" for n in PILES))
+for town, Pi in towns.items():
+    row = ""
+    for n in PILES:
+        measured = t.rad2deg(t.atan2(needles[town][n][:, 1], needles[town][n][:, 0]))
+        predicted = t.tensor([needle_angle(arrow) for arrow in arrows[town][n]], dtype=t.float64)
+        gap = ((measured - predicted + 90) % 180 - 90).abs()  # needles at -90 and +90 degrees are the same
+        row += f"{float(gap.median()):>9.1f}°, {float(gap.quantile(0.9)):>5.1f}°"
+    print(f"{town:<7} {float(count_arrow(utils.group_shares(Pi))[0]):>19.5f}    {row}")
+# How bad can the prediction get? 400 observers of the narrow town with 10,000 pairs each.
+misses, lengths = [], []
+for seed in range(400):
+    table = utils.sample_pairs(towns["narrow"], 10_000, seed)
+    x, y = needle(spectral_embedding(table, 1)[0], SPLITS, p)
+    arrow = count_arrow(utils.group_shares(table))
+    misses.append(abs((math.degrees(math.atan2(y, x)) - needle_angle(arrow) + 90) % 180 - 90))
+    lengths.append(10_000 * float(arrow.norm()))
+misses, lengths = np.array(misses), np.array(lengths)
+print(f"400 observers, narrow, 10,000 pairs: median {np.median(misses):.1f}°, 90th percentile {np.quantile(misses, 0.9):.1f}°, more than 5° off {(misses > 5).mean():.1%}, worst {misses.max():.0f}°")
+print(f"median arrow length (pairs per 10,000): {np.median(lengths[misses > 5]):.0f} where the prediction is more than 5° off, {np.median(lengths[misses <= 5]):.0f} elsewhere, {lengths[misses.argmax()]:.1f} for the worst one")
+utils.plot_arrow_clouds(arrows, needles)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/arrow_clouds.png" width="950">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">town     x in the true town   error of the predicted angle (median, 90th percentile) with
+                                      1,000 pairs       10,000 pairs      100,000 pairs    1,000,000 pairs
+wide                0.04615          1.0°,   3.3°      0.1°,   0.3°      0.0°,   0.0°      0.0°,   0.0°
+narrow              0.00185          3.0°,   8.3°      0.7°,   2.9°      0.2°,   0.9°      0.0°,   0.1°
+tied                0.00000          2.9°,   8.3°      1.1°,   4.0°      0.3°,   1.4°      0.1°,   0.4°
+400 observers, narrow, 10,000 pairs: median 0.8°, 90th percentile 4.7°, more than 5° off 9.5%, worst 69°
+median arrow length (pairs per 10,000): 16 where the prediction is more than 5° off, 59 elsewhere, 0.3 for the worst one</pre>
+
+</details>
+
+Look at the four panels of the tied town. The scale shrinks 30-fold from left to right, but the pictures look alike. Why does more data not help there?
+
+<details><summary>Answer</summary>
+
+The cloud shrinks around the arrow of the true town. That arrow is $(x,y)=(\tfrac{\text{gap}}{2},0)$: half the eigengap long, pointing to the right.
+
+- **Wide:** the true arrow is long. Seen from the cross, all dots lie in nearly the same direction, so all needles agree.
+- **Narrow:** the true arrow is short. As long as the cloud is bigger than the arrow, it surrounds the cross and the dots lie in all directions. Only when the cloud has shrunk away from the cross do the needles agree. That needs about 100 times more pairs for a 10 times smaller gap, because random errors shrink like $1/\sqrt{\text{pairs}}$.
+- **Tied:** the true arrow has length zero. The cloud shrinks around the cross itself. The errors get tiny, but a needle only cares about their *direction*, and tiny errors have a direction too.
+
+That's the whole story in one sentence: **a zero arrow plus a tiny random arrow points wherever the tiny one points.**
+
+The colours form a wheel around the cross, although the positions come from counting pairs and the colours from an eigenvector of a 24 × 24 matrix. With 1,000 pairs the match is rougher. There the noise is large enough to push the observer out of the plane of the two splits.
+
+The prediction isn't perfect with 10,000 pairs either. In the narrow town the typical miss is about 1°, but one observer in ten misses by more than about 5°, and the worst by 69°. Those are observers with a very short arrow. When the tip is almost on the cross, a small error of our approximation is enough to turn it.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Is it really these numbers?
+
+The counts *predict* the needles. That isn't yet proof that they *cause* them. Two observers' tables differ in hundreds of other numbers as well. Do those matter?
+
+So let's intervene, as in activation patching: copy one part of observer 2's table into observer 1's, leave the rest, and see whether observer 1 now agrees with observer 2.
+
+**Which part?** The three numbers $M_{11}$, $M_{22}$ and $M_{12}$ sit in a small 2 × 2 block of $K$. Imagine that we turn the 24 axes of the table so that the first two point along the two splits. Then $M$ is the top left corner.
+Let `axes` be the `[24, 2]` matrix whose columns are $s_1$ and $s_2$ divided by $\sqrt{24}$, so that they have length 1. These are the vectors $u=\sqrt p\,s$ of step 2.
+So `axes.T @ K @ axes` is the same $M$ as before, a 2 × 2 matrix. Going back, `axes @ M @ axes.T` is a 24 × 24 matrix that has the block $M$ in this plane and zeros everywhere else.
+$K$ has 276 free numbers once the constant direction is set aside (a symmetric 23 × 23 matrix). We'll patch 3 of them, or the other 273.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - patch the block
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement two functions.
+
+`patch_block(K_to, K_from, axes)` returns a copy of `K_to` in which the 2 × 2 block along `axes` is replaced by the block of `K_from`. Everything else stays as it was in `K_to`.
+
+`patching_errors(K1, K2, K_other, axes)` answers four questions. In each case, compare the patched observer 1 with observer 2 (use `direction_error`, given below) and return the errors in a dictionary with these keys:
+
+| Key | Observer 1 after the patch |
+|---|---|
+| `no patch` | unchanged |
+| `block` | its block is replaced by observer 2's block |
+| `wrong donor` | its block is replaced by the block of `K_other`, a third observer |
+| `everything else` | it keeps its own block, but all other numbers come from observer 2 |
+
+Which of the four must fail if our explanation is right? Decide before you run it.
+
+<details><summary>Hint</summary>
+
+Think of a patch as "add the difference of the two blocks". For `everything else` you don't need new code. Whose table is the starting point, and whose block goes in?
+
+</details>
+
+<details><summary>Expected output</summary>
+
+All tests in `test_patch_block` passed!
+All tests in `test_patching_errors` passed!
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def direction_error(K1: Tensor, K2: Tensor) -> float:
+    """The RMS error between the one-dimensional observers of two operators (your `misalignment`, computed from K directly)."""
+    u1, u2 = (t.linalg.eigh(K).eigenvectors[:, -2] for K in (K1, K2))  # the last column is the constant direction
+    return float((2 - 2 * (u1 @ u2).abs()).clamp_min(0).sqrt())
+
+
+def patch_block(K_to: Tensor, K_from: Tensor, axes: Tensor) -> Tensor:
+    """`K_to` with its block along the orthonormal columns of `axes` replaced by the block of `K_from`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    difference = axes.T @ (K_from - K_to) @ axes
+    return K_to + axes @ difference @ axes.T
+    # END SOLUTION
+
+
+def patching_errors(K1: Tensor, K2: Tensor, K_other: Tensor, axes: Tensor) -> dict[str, float]:
+    """How far observer 1 is from observer 2 after each of four patches."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return {
+        "no patch": direction_error(K1, K2),
+        "block": direction_error(patch_block(K1, K2, axes), K2),
+        "wrong donor": direction_error(patch_block(K1, K_other, axes), K2),
+        "everything else": direction_error(patch_block(K2, K1, axes), K2),
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_patch_block(patch_block)
+    tests.test_patching_errors(patching_errors)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+We run it 200 times in the narrow town, each time with two fresh observers that have seen 10,000 pairs of houses each. The wrong donor is an observer from the next run.
+
+**Make a prediction first:** order the four conditions from the smallest to the largest error.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+AXES = SPLITS * p.sqrt()[:, None]  # columns of length 1
+first, second = (
+    [normalized_pair_operator(utils.sample_pairs(towns["narrow"], 10_000, start + seed)) for seed in range(200)] for start in (0, 1000)
+)
+results = [patching_errors(first[i], second[i], second[(i + 1) % 200], AXES) for i in range(200)]
+patching = {name: [result[name] for result in results] for name in results[0]}
+for name, values in patching.items():
+    low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+    print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no patch         median error 0.708   (10 to 90%: 0.198 to 1.313)
+block            median error 0.082   (10 to 90%: 0.040 to 0.171)
+wrong donor      median error 0.712   (10 to 90%: 0.122 to 1.263)
+everything else  median error 0.744   (10 to 90%: 0.188 to 1.312)</pre>
+
+</details>
+
+What do the two controls rule out?
+
+<details><summary>Answer</summary>
+
+Three numbers out of 276 carry almost the whole disagreement. Copy them and the median error drops from 0.71 to 0.08. Copy the other 273 and it stays at 0.74.
+The wrong donor shows that it's not enough to replace the block by something. The block of a third observer is of the same kind and size, but it leaves the two observers as far apart as two random needles. It has to be the block of *this* observer 2.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Can we go below three numbers? Write the block in another way. Let $m$ be the mean of $M_{11}$ and $M_{22}$. Then $M_{11}=m+x$, $M_{22}=m-x$ and $M_{12}=y$. So the three numbers are $m$ and the arrow $(x, y)$, and the arrow has a length and an angle.
+
+The next cell makes two smaller patches. One copies only the *angle* of observer 2's arrow. The other copies $m$ and the *length*, and keeps observer 1's angle.
+
+It also checks an objection. A patched $K$ isn't quite the table of a real pile: some entries become negative, and some houses are paired with themselves, which never happens in our towns. So the cell repairs each table after the full block patch. It sets these entries to 0 and rescales the rows and columns, so that every house has its old marginal.
+
+**Make a prediction first:** what does step B say about the two smaller patches?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def block_parts(K: Tensor) -> tuple[float, float, float]:
+    """The three numbers of the block, written as the mean m and the length and angle of the arrow."""
+    M = AXES.T @ K @ AXES
+    x, y = float(M[0, 0] - M[1, 1]) / 2, float(M[0, 1])
+    return float(M.trace()) / 2, math.hypot(x, y), math.atan2(y, x)
+
+def block_from(m: float, length: float, angle: float) -> Tensor:
+    """A 24 x 24 matrix with this block, and zeros everywhere else."""
+    x, y = length * math.cos(angle), length * math.sin(angle)
+    return AXES @ t.tensor([[m + x, y], [y, m - x]], dtype=t.float64) @ AXES.T
+
+smaller = {"only the angle": [], "m and the length": [], "block, repaired": []}
+negative = self_pairs = 0
+for K1, K2 in zip(first, second):
+    (m1, length1, angle1), (m2, length2, angle2) = block_parts(K1), block_parts(K2)
+    smaller["only the angle"].append(direction_error(patch_block(K1, block_from(m1, length1, angle2), AXES), K2))
+    smaller["m and the length"].append(direction_error(patch_block(K1, block_from(m2, length2, angle1), AXES), K2))
+    table = patch_block(K1, K2, AXES) / 24  # from K back to a table of pairs
+    negative += float(table.min()) < -1e-12
+    self_pairs += float(table.diagonal().abs().max()) > 1e-12
+    repaired = table.clamp_min(0).fill_diagonal_(0)
+    repaired = utils.fit_marginal((repaired + repaired.T) / 2, p)
+    smaller["block, repaired"].append(direction_error(normalized_pair_operator(repaired), K2))
+for name, values in {"no patch": patching["no patch"], "block": patching["block"], **smaller}.items():
+    low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+    print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+print(f"before the repair: {negative} of 200 tables have a negative entry, {self_pairs} pair a house with itself")
+figure = {"no patch": patching["no patch"], "block": patching["block"], "only the\nangle": smaller["only the angle"],
+          "m and the\nlength": smaller["m and the length"], "wrong donor": patching["wrong donor"], "everything\nelse": patching["everything else"]}
+utils.plot_patching(figure, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/patching.png" width="720">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no patch         median error 0.708   (10 to 90%: 0.198 to 1.313)
+block            median error 0.082   (10 to 90%: 0.040 to 0.171)
+only the angle   median error 0.085   (10 to 90%: 0.044 to 0.181)
+m and the length median error 0.746   (10 to 90%: 0.190 to 1.312)
+block, repaired  median error 0.082   (10 to 90%: 0.040 to 0.171)
+before the repair: 140 of 200 tables have a negative entry, 200 pair a house with itself</pre>
+
+</details>
+
+How many numbers does it take to make two observers agree?
+
+<details><summary>Answer</summary>
+
+**One.** Copy only the angle of the arrow, and the median error falls from 0.71 to 0.085, almost as low as with the full block. (Two observers of the *wide* town with 10,000 pairs each are about as far apart, 0.08.)
+Copy the other two numbers of the block, and nothing improves. Step B said so: $m$ moves the score of every mixture by the same amount, and the length doesn't change where the best mixture is. Only the angle does.
+
+In the figure, one block patch leaves an error of 0.78. There, observer 2's own arrow is very short: 6 pairs in 10,000, against 59 for the typical observer. With an arrow that short, even the small rest outside the block can turn the needle.
+
+The repaired tables give the same median error as the raw patches. So the effect doesn't come from impossible tables. That's worth checking in activation patching too, which can create states that no input would produce.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The paper's promise: Eq. 3
+
+So far we *explained* disagreement in our ring. The paper gives a *guarantee* for any finite world. Let $K_1$ and $K_2$ be the operators of two observers with the same marginal $p$, and let $\delta=\mu_k-\mu_{k+1}$ be the eigengap of $K_2$ right below the $k$ directions that we keep. Then **Theorem 2** says
+
+$$\min_{Q \in O(k)} \Big(\mathbb{E}_{z\sim p}\,\big\|\Phi_1(z) - Q\,\Phi_2(z)\big\|^2\Big)^{1/2} \;\le\; \frac{2\sqrt{2}}{\delta}\,\min\Big(\sqrt{k}\,\|K_1 - K_2\|_2,\ \|K_1 - K_2\|_F\Big).$$
+
+The left side is your `misalignment`. On the right, $\|\cdot\|_2$ is the spectral norm (the largest stretch factor) and $\|\cdot\|_F$ the Frobenius norm (the root of the sum of all squared entries).
+
+In the paper, the two tables belong to two *modalities*, whose pairs were made in different ways. The theorem doesn't care where a difference comes from. So we also use it for two samples of one town. That use is ours, not the paper's.
+
+**You know this formula already.** It is "how far can the noise push?" divided by "how long is the arrow?".
+A change of $K$ with spectral norm $s$ can move the arrow tip $(x,y)$ by at most $s$. (The tip moves by half the difference of the two eigenvalues of the change's 2 × 2 block, and both lie between $-s$ and $s$.) Let observer 2 have the exact table of the town.
+A block with mean $m$ and an arrow of length $r$ has the eigenvalues $m+r$ and $m-r$. Their difference is $\delta$, so the town's arrow has length $r=\delta/2$. If $s<\delta/2$, no such change can carry the tip to the cross.
+Now put $s=\delta/2$ and $k=1$ into Eq. 3. The right side becomes $\tfrac{2\sqrt2}{\delta}\cdot\tfrac{\delta}{2}=\sqrt2$, which is the worst possible error. So Eq. 3 starts to promise something exactly when the push is too short to reach the cross.
+
+<details><summary>Help - where does the formula come from in general?</summary>
+
+Both observers' best subspaces lie at a right angle to $\sqrt{p}$. The Davis–Kahan theorem, as used in the paper's [Appendix A](https://arxiv.org/pdf/2610.39302#page=20), bounds the sines of the angles between the two subspaces by $2\min(\sqrt{k}\,\|K_1-K_2\|_2,\|K_1-K_2\|_F)/\delta$.
+An angle $\theta$ between two directions costs a distance of $2\sin(\theta/2)\le\sqrt2\,\sin\theta$ after the best rotation. Adding up the squares over the $k$ angles gives Eq. 3.
 
 </details>
 '''
@@ -825,25 +1597,30 @@ r'''
 ### Exercise - misalignment and the bound
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `misalignment_and_bound(Pi1, Pi2, k)`, which returns `(error, bound)`: the left and right sides of Eq. 3 for two observers of one world.
+Implement `misalignment_and_bound(Pi1, Pi2, k)`, which returns `(error, bound)`, the two sides of Eq. 3.
 
-- Validate both kernels. Eq. 3 needs the same state set and exactly the same marginal $p$. Raise a `ValueError` for a mismatch. Allow only float64 roundoff in the marginals, using relative tolerance `1e-12` and absolute tolerance `0`. Also require `1 <= k <= S - 2`, so that $\mu_{k+1}$ exists.
-- Embed both with `spectral_embedding`, fit `Q` with `weighted_procrustes(Phi1, Phi2, p)`, and take the $p$-weighted RMS of `Phi1 - Phi2 @ Q.T`.
-- $\delta$ is `mu2[k] - mu2[k + 1]`, from `Pi2`'s eigenvalues (with `mu2[0] = 1`). If $\delta\le 10^{-12}$, return `inf`. A true tie makes Eq. 3 unavailable and we treat gaps this small as unresolved in float64.
-- The norms are of `normalized_pair_operator(Pi1) - normalized_pair_operator(Pi2)`: `t.linalg.matrix_norm(diff, 2)` and `t.linalg.matrix_norm(diff, "fro")`.
+- Validate both tables. They must have the same houses and the same marginal. Raise a `ValueError` if not (`t.allclose` with `atol=0, rtol=1e-12`). Also require `1 <= k <= S - 2`, so that $\mu_{k+1}$ exists.
+- The error comes from your `spectral_embedding` and `misalignment`.
+- $\delta$ is `mu2[k] - mu2[k + 1]`, from the eigenvalues of the **second** table. If it is at most `1e-12`, the bound is `inf`.
+- The norms are `t.linalg.matrix_norm(diff, 2)` and `t.linalg.matrix_norm(diff, "fro")` of the difference of the two operators.
 
-The tests use a generalised eigenproblem as an independent check, relabel the states and try 300 random worlds with 8 to 39 states and `k` from 1 to 5. We reweight entries of a dense table and restore its marginals. [Figure 2 in the paper](https://arxiv.org/pdf/2610.39302#page=4) mixes kernels and includes clustered worlds, so the two maxima needn't match.
-**Why a relative tolerance?** A state with probability $10^{-10}$ in one world and $9\times10^{-10}$ in another would pass an absolute check at $10^{-9}$. But its weight grew ninefold and the factor $1/\sqrt{p}$ dropped by a factor of three. With different marginals even the constant directions $\sqrt{p}$ can differ, so the common subspace used in the proof is gone.
+The tests compare with a different eigensolver, relabel the houses, and check that Eq. 3 holds in 300 random worlds with 8 to 39 states and `k` from 1 to 5.
 
 <details><summary>Hint</summary>
 
-Sum squared differences over coordinates before weighting each state. How does the RMS differ from a mean over all tensor entries? Check which kernel supplies the gap if your error agrees but the bound differs.
+If your error agrees with the test but your bound doesn't, check which table supplies the gap. Swapping the two observers leaves the error alone but can change the bound.
+
+</details>
+
+<details><summary>Help - why such a strict tolerance for the marginal?</summary>
+
+With `atol=1e-9`, a state of probability $10^{-10}$ in one world and $9\times10^{-10}$ in the other would pass. But its weight grew ninefold, and the factor $1/\sqrt p$ changed by a factor of three. Then the two constant directions $\sqrt p$ differ, and the proof of Eq. 3 no longer applies.
 
 </details>
 
@@ -864,7 +1641,7 @@ def misalignment_and_bound(Pi1: Tensor, Pi2: Tensor, k: int) -> tuple[float, flo
     """Measured misalignment and Eq. 3's bound for two observers of one world.
 
     Returns `(min_Q (E_p |Phi1 - Q Phi2|^2)^{1/2}, 2 sqrt(2) / delta * min(sqrt(k) |K1 - K2|_2, |K1 - K2|_F))`, with
-    `delta = mu_k - mu_{k+1}` of `K2`. Return `inf` for `delta <= 1e-12`. Raises ValueError if the kernels differ in marginal.
+    `delta = mu_k - mu_{k+1}` of `K2`. The bound is `inf` for `delta <= 1e-12`. Raises ValueError if the marginals differ.
     """
     # EXERCISE
     # raise NotImplementedError()
@@ -880,13 +1657,12 @@ def misalignment_and_bound(Pi1: Tensor, Pi2: Tensor, k: int) -> tuple[float, flo
         raise ValueError(f"need 1 <= k <= {n - 2} so that mu_(k+1) exists, got k = {k}")
     Phi1, _ = spectral_embedding(Pi1, k)
     Phi2, mu2 = spectral_embedding(Pi2, k)
-    Q = weighted_procrustes(Phi1, Phi2, p1)
-    misalignment = (p1 * (Phi1 - Phi2 @ Q.T).square().sum(1)).sum().sqrt()
+    error = misalignment(Phi1, Phi2, p1)
     delta = float(mu2[k] - mu2[k + 1])
     diff = normalized_pair_operator(Pi1) - normalized_pair_operator(Pi2)
     norm = min(math.sqrt(k) * float(t.linalg.matrix_norm(diff, 2)), float(t.linalg.matrix_norm(diff, "fro")))
     bound = 2 * math.sqrt(2) / delta * norm if delta > 1e-12 else float("inf")
-    return float(misalignment), bound
+    return error, bound
     # END SOLUTION
 
 
@@ -902,15 +1678,84 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Nudge the positives: gap against tie
+In 300 random worlds the error never used more than 16% of the bound. The paper reports 18% for its own random worlds. Is Eq. 3 just far too careful, or is random noise a weak opponent?
+'''
 
-Three versions of the ring world. They differ only in how much more strongly A-B and C-D are joined than B-C and D-A, which sets the eigengap of the top non-constant mode:
-**0.107** (wide), **0.011** (narrow), and **0** (tied: the two splits AB | CD and BC | DA are equally good, so the top two non-constant eigenvalues are equal).
-Observer 1 uses the ring as built. For observer 2, add a symmetric perturbation whose largest absolute entry is ε, clip negative entries, then rescale to restore the shared marginal. **ε refers to the change before clipping and rescaling.** The gap printed at left describes the original ring. The bound uses the perturbed copy's gap.
 
-We'll reuse one pattern in every row. Seed 203 was selected from 0–1499 to resemble an earlier example. Treat it as an illustration. We'll check how typical it is separately.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**Make a prediction first:** if ε shrinks from 0.001 to 0.0001, which of the three worlds will show the biggest drop in RMS error?
+r'''
+### Exercise - make the bound tight
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+You are the opponent. Take a town `Pi` and change its table so that the error with one number per house uses **at least 95% of the bound**. There is more than one solution.
+
+Implement `worst_change(Pi)`. It returns a new table that is a valid table of pairs with the same marginal. The tests call it with the wide and the narrow town, and compute `misalignment_and_bound(worst_change(Pi), Pi, 1)`.
+
+You can use `utils.add_links(Pi, change)`. `change` is a symmetric `[4, 4]` table of shares to add to `utils.group_shares(Pi)`, spread evenly over the houses. If each row of `change` sums to 0, the marginal stays the same.
+
+<details><summary>Hint 1</summary>
+
+Think of the arrow. The largest possible error means that the needle turns by 90°. Where must the arrow tip go, and what is the shortest way?
+
+</details>
+
+<details><summary>Hint 2</summary>
+
+Which links would you weaken, and which would you strengthen, to move $x$ but not $y$? The true arrow has $x=\delta/2$. How far do you have to go: a bit less than that, exactly that, or a bit more?
+
+</details>
+
+<details><summary>Expected output</summary>
+
+All tests in `test_worst_change` passed!
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def worst_change(Pi: Tensor) -> Tensor:
+    """A valid table with the marginal of `Pi` whose one-dimensional observer uses at least 95% of Eq. 3's bound."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x = float(count_arrow(utils.group_shares(Pi))[0])
+    moved = 1.01 * x / 2  # share of all pairs to move from AB and CD to BC and DA: x falls by twice this share
+    A, B, C, D = range(4)
+    change = t.zeros(4, 4, dtype=t.float64)
+    for i, j, sign in [(A, B, -1), (C, D, -1), (B, C, 1), (D, A, 1)]:
+        change[i, j] = change[j, i] = sign * moved / 4  # each share is split over two links and two orders
+    return utils.add_links(Pi, change)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_worst_change(worst_change)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now everything in one figure. On the left, 100 pairs of observers per town and pile size, with the median error, the band from 10% to 90%, and the median of the bound. On the right, every single pair of observers: its error against its bound. Your designed changes are the black symbols.
+
+**Make a prediction first:** with a million pairs each, two observers of the narrow town had almost parallel needles. How many pairs do they need until Eq. 3 *promises* some agreement, that is, until the bound falls below $\sqrt2$?
 '''
 
 
@@ -918,17 +1763,25 @@ We'll reuse one pattern in every row. Seed 203 was selected from 0–1499 to res
 # ! FILTERS: []
 # ! TAGS: [main]
 
-noise = utils.marginal_preserving_noise(N_STATES)  # one fixed draw: the same nudge pattern for every world
-worlds = [("wide", WIDE_TILT), ("narrow", NARROW_TILT), ("tied", TIED_TILT)]
-break_rows = {}
-print(f"{'world':<7} {'gap':>6}   " + "   ".join(f"eps = {eps:<6}" for eps in EPSILONS) + "      (misalignment, Eq. 3 bound)")
-for name, tilt in worlds:
-    Pi1 = utils.ring_world(tilt)
-    gap = utils.describe_world(Pi1, 1)["eigengap"]
-    results = [misalignment_and_bound(Pi1, utils.perturb_positives(Pi1, eps, noise), 1) for eps in EPSILONS]
-    break_rows[f"{name} (gap {gap:.3f})"] = [err for err, _ in results]
-    print(f"{name:<7} {gap:>6.3f}   " + "   ".join(f"{err:5.3f} ({bound:6.2f})" for err, bound in results))
-utils.plot_break_table(break_rows, [f"eps = {eps}" for eps in EPSILONS])
+SWEEP = (1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000)
+sweeps = {}
+print("median error (10 to 90%), median bound, largest error / bound")
+for town, Pi in towns.items():
+    sweeps[town] = {"pairs": list(SWEEP), "errors": [], "bounds": []}
+    for n in SWEEP:
+        runs = [misalignment_and_bound(utils.sample_pairs(Pi, n, seed), utils.sample_pairs(Pi, n, 1000 + seed), 1) for seed in range(100)]
+        errors, bounds = map(list, zip(*runs))
+        sweeps[town]["errors"].append(errors)
+        sweeps[town]["bounds"].append(bounds)
+        low, middle, high = np.quantile(errors, [0.1, 0.5, 0.9])
+        print(f"{town:<7} {n:>11,} pairs: error {middle:.3f} ({low:.3f} to {high:.3f}), bound {np.median(bounds):>7.3f}, largest share {max(e / b for e, b in runs):.2f}")
+aimed = {}
+for town in ("wide", "narrow"):
+    changed = worst_change(towns[town])
+    aimed[f"your change, {town}"] = error, bound = misalignment_and_bound(changed, towns[town], 1)
+    moved = float((changed - towns[town]).clamp_min(0).sum())
+    print(f"designed change, {town}: move {1e4 * moved:.1f} of 10,000 pairs, error {error:.3f}, bound {bound:.3f}, share {error / bound:.2f}")
+utils.plot_error_and_bound(sweeps, aimed)
 
 
 # ! CELL TYPE: markdown
@@ -936,7 +1789,7 @@ utils.plot_break_table(break_rows, [f"eps = {eps}" for eps in EPSILONS])
 # ! TAGS: [html]
 
 r'''
-<img src="media/break_table.png" width="800">
+<img src="media/error_and_bound.png" width="1000">
 '''
 
 
@@ -947,22 +1800,46 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">world      gap   eps = 0.0001   eps = 0.001    eps = 0.003       (misalignment, Eq. 3 bound)
-wide     0.107   0.004 (  0.13)   0.053 (  1.53)   0.217 (  8.02)
-narrow   0.011   0.006 (  1.47)   0.276 ( 70.55)   1.224 ( 66.54)
-tied     0.000   0.736 ( 13.82)   0.710 ( 16.60)   0.655 ( 32.34)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">median error (10 to 90%), median bound, largest error / bound
+wide          1,000 pairs: error 0.232 (0.115 to 0.439), bound   8.193, largest share 0.12
+wide         10,000 pairs: error 0.077 (0.043 to 0.131), bound   2.502, largest share 0.09
+wide        100,000 pairs: error 0.024 (0.012 to 0.041), bound   0.808, largest share 0.09
+wide      1,000,000 pairs: error 0.007 (0.004 to 0.011), bound   0.257, largest share 0.07
+wide     10,000,000 pairs: error 0.002 (0.001 to 0.004), bound   0.081, largest share 0.06
+wide    100,000,000 pairs: error 0.001 (0.000 to 0.001), bound   0.026, largest share 0.07
+narrow        1,000 pairs: error 0.775 (0.288 to 1.338), bound  25.331, largest share 0.12
+narrow       10,000 pairs: error 0.796 (0.196 to 1.260), bound  20.118, largest share 0.14
+narrow      100,000 pairs: error 0.415 (0.085 to 0.862), bound  14.752, largest share 0.13
+narrow    1,000,000 pairs: error 0.109 (0.019 to 0.258), bound   6.101, largest share 0.07
+narrow   10,000,000 pairs: error 0.028 (0.010 to 0.073), bound   1.995, largest share 0.06
+narrow  100,000,000 pairs: error 0.010 (0.002 to 0.026), bound   0.639, largest share 0.07
+tied          1,000 pairs: error 0.779 (0.300 to 1.312), bound  24.647, largest share 0.13
+tied         10,000 pairs: error 0.871 (0.217 to 1.331), bound  23.597, largest share 0.15
+tied        100,000 pairs: error 0.795 (0.134 to 1.274), bound  22.030, largest share 0.10
+tied      1,000,000 pairs: error 0.812 (0.222 to 1.300), bound  23.236, largest share 0.11
+tied     10,000,000 pairs: error 0.820 (0.207 to 1.292), bound  22.082, largest share 0.15
+tied    100,000,000 pairs: error 0.820 (0.235 to 1.261), bound  21.907, largest share 0.12
+designed change, wide: move 233.1 of 10,000 pairs, error 1.414, bound 1.428, share 0.99
+designed change, narrow: move 9.3 of 10,000 pairs, error 1.414, bound 1.428, share 0.99</pre>
 
 </details>
 
-Why can the row labelled “tied” have a finite bound?
+(The narrow town with 10,000 pairs has a median of 0.80 here and had 0.71 in the patching run, which used other observers. When the errors spread from 0.2 to 1.3, a median of 100 or 200 of them is only good to about 0.1.)
+
+Your changes sit almost on the line "error = bound", but the samples lie far below it. Why is random noise so much weaker? And could somebody prove Eq. 3 with a smaller number than $2\sqrt2$?
 
 <details><summary>Answer</summary>
 
-In the displayed run the narrow world's error falls from 0.276 to 0.006, the largest drop on this draw. The wide world's falls from 0.053 to 0.004. At the tie the error even rises slightly, from 0.710 to 0.736.
-A tiny change can select a different line in the tied plane. It could also select one close to the original. The original line itself depends on the eigensolver.
-Even switching from multiplication by inverse square roots to division by square roots can change the rounding and select a different optimal line. For example, we saw 0.821 instead of 0.710 at ε = 0.001 with that change alone. Check the loss and gap before treating a different tied row as a bug.
+Eq. 3 only knows the *size* of a change, $\|K_1-K_2\|_2$. It must allow for the worst case, where the whole change pushes the arrow straight at the cross. Random noise spreads over all 276 numbers, and only a small part of it lands in the block that turns the needle. Your change puts everything there.
 
-The perturbed $K_2$ has a positive gap in all these runs. That's why a finite bound appears even in the bottom row. At ε = 0.0001 it is 13.82, well above the universal ceiling $\sqrt{2}$. Only the top-left entry gives a stronger guarantee than that ceiling.
+In the narrow town it was enough to move fewer than 10 pairs in 10,000.
+
+**No smaller number would do.** (This argument is ours. The paper shows that the bound holds, not that it can't be improved.) Push $x$ just past the cross, by $(1+\varepsilon)\,\delta/2$.
+Then $M_{11}$ falls by this amount, $M_{22}$ rises by it, and nothing else changes. So $\|K_1-K_2\|_2=(1+\varepsilon)\,\delta/2$, and the bound is $\tfrac{2\sqrt2}{\delta}\cdot(1+\varepsilon)\tfrac{\delta}{2}=\sqrt2\,(1+\varepsilon)$.
+The needle has turned by 90°, so the error is $\sqrt2$ for every $\varepsilon>0$. The error uses a share of $1/(1+\varepsilon)$ of the bound. That's 99% for the $\varepsilon=0.01$ in our solution, and as close to 100% as you like for a smaller one. With any number below $2\sqrt2$, some change of this kind would break the promise.
+
+Be careful with the conclusion. Your change is tight only at the point where the bound is as large as the worst possible error, $\sqrt2$, so even there the bound promises nothing. It becomes useful when it falls below $\sqrt2$.
+With random samples that takes about 30,000 pairs each in the wide town and about 20 million in the narrow one (between two of our pile sizes, where the dotted curve crosses the dashed line). By then the typical error is only about 0.04 and 0.025: the observers agree long before Eq. 3 can promise it. In the tied town it never happens on our grid.
 
 </details>
 '''
@@ -973,19 +1850,12 @@ The perturbed $K_2$ has a positive gap in all these runs. That's why a finite bo
 # ! TAGS: []
 
 r'''
-## A lossy rendering, and no whitening
+## An observer that mixes up two houses
 
-Let's break injectivity. Observer 2 can no longer tell two states apart. We merge state 0 with another state, either in its own group (state 1) or in a group on the other side of the kept split AB | CD (state 12).
-Observer 2's embedding is then repeated on the two merged states, and we measure the misalignment against observer 1 on all 24 states, weighted by $p$.
-To compare kernels of the same size, `lift_merged_kernel` redistributes the merged mass over the original states in proportion to $p$. This adds a zero eigenvalue for the contrast the merge erased. The leading mode here has positive eigenvalue, so lifting the kernel gives the same embedding as copying the merged row back onto both states.
+A pile of pairs isn't the only thing that can differ. Theorem 1 also assumes that every observation shows one definite house. Suppose observer 2 can't tell house 0 from another house. It has 23 houses, and gives the two confused ones the same embedding.
+To compare with observer 1, `utils.lift_merged_kernel` writes observer 2's table on all 24 houses again. (This adds an eigenvalue 0 and doesn't change the embedding.)
 
-One complication is that the two merges can move the kernel by different amounts. To control for distance, call the original table $A$ and the two lifted tables $B$ (within A's group) and $C$ (across the split). Mix a fraction $\alpha$ of $C$ into $A$. With a shared marginal the map $\Pi\mapsto K$ is linear, so
-
-$$\|K_{(1-\alpha)A+\alpha C}-K_A\|_F=\alpha\|K_C-K_A\|_F.$$
-
-We can give this mixture **exactly the same distance** from the original as the within-group merge. We'll also compare the whitened and collapsed embeddings at both dimensions.
-
-**Make a prediction first:** will the two changes at equal Frobenius distance give the same error?
+**Make a prediction first:** we confuse house 0 (in A) with house 1 (also in A), or with house 12 (in C). Which one hurts more, with one number per house in the wide town?
 '''
 
 
@@ -993,110 +1863,16 @@ We can give this mixture **exactly the same distance** from the original as the 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def kernel_distance(Pi1: Tensor, Pi2: Tensor) -> float:
-    """||K1 - K2||_F of the two observers' normalised pair operators."""
-    return float(t.linalg.matrix_norm(normalized_pair_operator(Pi1) - normalized_pair_operator(Pi2), "fro"))
-Pi = utils.ring_world(WIDE_TILT)
-p = Pi.sum(1)
-lifted_merges = {}
-for name, other in [("merge states 0 and 1 (same group A)", 1), ("merge states 0 and 12 (across the kept split)", 12)]:
-    merged, index = utils.merge_states(Pi, 0, other)
-    lifted = utils.lift_merged_kernel(merged, index, p)
-    err, bound = misalignment_and_bound(Pi, lifted, 1)
-    lifted_merges[other] = lifted
-    print(f"{name}: misalignment {err:.3f}, ||K1 - K2||_F = {kernel_distance(Pi, lifted):.6f}, Eq. 3 bound {bound:.2f}")
-within, across = lifted_merges[1], lifted_merges[12]
-alpha = kernel_distance(Pi, within) / kernel_distance(Pi, across)
-matched = (1 - alpha) * Pi + alpha * across
-matched_error, matched_bound = misalignment_and_bound(Pi, matched, 1)
-matched_distance = kernel_distance(Pi, matched)
-assert math.isclose(matched_distance, kernel_distance(Pi, within), rel_tol=1e-10)
-print(f"mix {alpha:.3f} across: misalignment {matched_error:.3f}, ||K1 - K2||_F = {matched_distance:.6f}, Eq. 3 bound {matched_bound:.2f}")
-for k in (1, 2):
-    Phi, mu = spectral_embedding(Pi, k)
-    print(f"k = {k}: loss at the spectral embedding {float(population_prediction_loss(Phi, Phi, Pi)):.4f}, "
-          f"at the collapsed embedding {float(population_prediction_loss(t.zeros(N_STATES, k), t.zeros(N_STATES, k), Pi)):.4f}")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">merge states 0 and 1 (same group A): misalignment 0.000, ||K1 - K2||_F = 0.178571, Eq. 3 bound 4.71
-merge states 0 and 12 (across the kept split): misalignment 0.557, ||K1 - K2||_F = 0.565539, Eq. 3 bound 9.45
-mix 0.316 across: misalignment 0.352, ||K1 - K2||_F = 0.178571, Eq. 3 bound 2.73
-k = 1: loss at the spectral embedding 0.1071, at the collapsed embedding 0.0000
-k = 2: loss at the spectral embedding 0.4286, at the collapsed embedding 0.0000</pre>
-
-</details>
-
-Which result rules out using kernel distance alone to predict the error?
-
-<details><summary>Answer</summary>
-
-Merging two states of the same group changes nothing the first mode can see: misalignment 0.000. Merging across the split gives 0.557, a large misalignment from changing one pair of states out of 24. A lossy rendering matters when the states it confuses are ones the kept modes separate.
-Compare the first and third rows. At the same distance of 0.178571, the within-group merge has zero error but the partial cross-split change gives 0.352. **Direction matters.** We matched the Frobenius distance only. The spectral norm and the second kernel's gap can both change, so the two bounds can differ.
-
-And the collapsed embedding has loss 0, below the spectral minimum at both `k`. A JEPA with this loss and no whitening (or other anti-collapse term) would be free to collapse.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## When is Eq. 3 informative?
-
-Now the bound against the measurement. For each of the three worlds we sweep ε over a log grid, from 0.00001 to 0.003, compute the distance $\|K_1 - K_2\|_F$ between the two observers' kernels, and plot the measured misalignment next to Eq. 3's bound.
-The star and diamond mark the two lifted merges. The triangle marks the mixture at the same distance as the star.
-The grey line is $\sqrt{2k}$: anything above it can't be reached, so a bound above it is vacuous. The tied world is our control. Its perturbed copy supplies the gap, just as in the table.
-
-**Make a prediction first:** how far left on the plot will you have to go before the narrow world's guarantee beats the grey line?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-eps_grid = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3]
-sweeps = {}
-for label, tilt in [("gap 0.107", WIDE_TILT), ("gap 0.011", NARROW_TILT), ("tied (gap 0)", TIED_TILT)]:
-    Pi1 = utils.ring_world(tilt)
-    sweep = {"norm": [], "error": [], "bound": []}
-    for eps in eps_grid:
-        Pi2 = utils.perturb_positives(Pi1, eps, noise)
-        err, bound = misalignment_and_bound(Pi1, Pi2, 1)
-        sweep["norm"].append(kernel_distance(Pi1, Pi2))
-        sweep["error"].append(err)
-        sweep["bound"].append(bound)
-        print(f"{label:<13} eps = {eps:<7} ||K1 - K2||_F = {sweep['norm'][-1]:.5f}   misalignment {err:.4f}   Eq. 3 bound {bound:8.3f}")
-    sweeps[label] = sweep
-
-Pi = utils.ring_world(WIDE_TILT)
-marked = {}
-for label, other in [("merge in A (zero)", 1), ("merge across split", 12)]:
+Pi = towns["wide"]
+for other in (1, 12):
     merged, index = utils.merge_states(Pi, 0, other)
     lifted = utils.lift_merged_kernel(merged, index, Pi.sum(1))
-    err, _ = misalignment_and_bound(Pi, lifted, 1)
-    marked[label] = (kernel_distance(Pi, lifted), max(err, 1e-6))  # a misalignment of 0 can't sit on a log axis: drawn at 1e-6
-marked["partial cross-split mixture"] = (matched_distance, matched_error)
-utils.plot_signature(sweeps, marked)
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/signature.png" width="750">
-'''
+    err, bound = misalignment_and_bound(Pi, lifted, 1)
+    size = float(t.linalg.matrix_norm(normalized_pair_operator(Pi) - normalized_pair_operator(lifted), 2))
+    x, y = needle(spectral_embedding(lifted, 1)[0], SPLITS, p)
+    G = utils.group_shares(lifted)
+    print(f"confuse houses 0 and {other:>2}: error {err:.3f}, ||K1 - K2||_2 = {size:.3f}, Eq. 3 bound {bound:.2f}")
+    print(f"    share of A-C pairs {100 * float(G[0, 2] + G[2, 0]):.1f}%, the needle turns by {abs(math.degrees(math.atan2(y, x))):.1f}°, predicted from the counts {abs(needle_angle(count_arrow(G))):.1f}°")
 
 
 # ! CELL TYPE: markdown
@@ -1106,37 +1882,22 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">gap 0.107     eps = 1e-05   ||K1 - K2||_F = 0.00127   misalignment 0.0004   Eq. 3 bound    0.013
-gap 0.107     eps = 3e-05   ||K1 - K2||_F = 0.00382   misalignment 0.0011   Eq. 3 bound    0.040
-gap 0.107     eps = 0.0001  ||K1 - K2||_F = 0.01272   misalignment 0.0036   Eq. 3 bound    0.135
-gap 0.107     eps = 0.0003  ||K1 - K2||_F = 0.03802   misalignment 0.0109   Eq. 3 bound    0.411
-gap 0.107     eps = 0.001   ||K1 - K2||_F = 0.12296   misalignment 0.0533   Eq. 3 bound    1.532
-gap 0.107     eps = 0.003   ||K1 - K2||_F = 0.33792   misalignment 0.2171   Eq. 3 bound    8.023
-gap 0.011     eps = 1e-05   ||K1 - K2||_F = 0.00127   misalignment 0.0006   Eq. 3 bound    0.135
-gap 0.011     eps = 3e-05   ||K1 - K2||_F = 0.00382   misalignment 0.0017   Eq. 3 bound    0.412
-gap 0.011     eps = 0.0001  ||K1 - K2||_F = 0.01271   misalignment 0.0058   Eq. 3 bound    1.475
-gap 0.011     eps = 0.0003  ||K1 - K2||_F = 0.03798   misalignment 0.0204   Eq. 3 bound    5.597
-gap 0.011     eps = 0.001   ||K1 - K2||_F = 0.12321   misalignment 0.2760   Eq. 3 bound   70.547
-gap 0.011     eps = 0.003   ||K1 - K2||_F = 0.33575   misalignment 1.2240   Eq. 3 bound   66.542
-tied (gap 0)  eps = 1e-05   ||K1 - K2||_F = 0.00127   misalignment 0.7373   Eq. 3 bound   13.781
-tied (gap 0)  eps = 3e-05   ||K1 - K2||_F = 0.00382   misalignment 0.7370   Eq. 3 bound   13.789
-tied (gap 0)  eps = 0.0001  ||K1 - K2||_F = 0.01271   misalignment 0.7359   Eq. 3 bound   13.815
-tied (gap 0)  eps = 0.0003  ||K1 - K2||_F = 0.03797   misalignment 0.7329   Eq. 3 bound   13.894
-tied (gap 0)  eps = 0.001   ||K1 - K2||_F = 0.12304   misalignment 0.7098   Eq. 3 bound   16.604
-tied (gap 0)  eps = 0.003   ||K1 - K2||_F = 0.33575   misalignment 0.6549   Eq. 3 bound   32.343</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">confuse houses 0 and  1: error 0.000, ||K1 - K2||_2 = 0.154, Eq. 3 bound 4.71
+    share of A-C pairs 2.3%, the needle turns by 0.0°, predicted from the counts 0.0°
+confuse houses 0 and 12: error 0.548, ||K1 - K2||_2 = 0.331, Eq. 3 bound 9.04
+    share of A-C pairs 8.4%, the needle turns by 31.3°, predicted from the counts 36.2°</pre>
 
 </details>
 
-Why are the narrow world's last two dotted points almost level even as the measured error rises?
+The first change is large, yet the error is zero. How does this fit with what you know?
 
 <details><summary>Answer</summary>
 
-The horizontal axis measures Frobenius distance. At $k=1$ the bound uses the **spectral** norm, and its denominator also changes as the second kernel moves. There is no reason to expect a straight line. The narrow world's bound even falls from 70.547 to 66.542 while the error grows from 0.276 to 1.224.
+Houses 0 and 1 have the same number in the best embedding, so nothing is lost when an observer can't tell them apart. The change of $K$ is about 80 times larger than your designed change of the narrow town, which turned the needle by 90°. It just doesn't touch the direction that we keep.
+Houses 0 and 12 lie on different sides of AB | CD. An observer who confuses them has to give both the same number. If only these two houses moved, from $+1$ and $-1$ to 0, the error would be $\sqrt{2/24}=0.29$. The rest comes from the arrow.
+The merged house has the neighbours of house 0 *and* those of house 12, so for this observer A and C are linked much more often: 8.4% of all pairs instead of 2.3%. That pushes $y$ down, and the needle of *all* houses turns by about 31°.
 
-On this grid the last informative point is ε = 0.0003 for the wide ring and ε = 0.00003 for the narrow one. None of the dotted points for the tied ring beats $\sqrt{2}$. The measured errors still obey Eq. 3. In the 300 other random worlds, the largest error was about 16.3% of its bound.
-
-The star for the merge in A represents zero, drawn at $10^{-6}$ on the log scale. Directly above it, the triangle gives 0.352 at the same distance. The diamond for the full cross-split merge gives 0.557 at kernel distance 0.566.
-Our largest wide-ring nudge reaches only 0.338 on the horizontal axis, so these points can't tell you which intervention would do more damage at equal distance.
+The size of a change is not enough. What matters is whether it touches the distinctions that the embedding keeps.
 
 </details>
 '''
@@ -1147,29 +1908,38 @@ Our largest wide-ring nudge reaches only 0.338 on the horizontal axis, so these 
 # ! TAGS: []
 
 r'''
-## Try it yourself - predict a gap, then measure it
+## Try it yourself - your own town
 
-Change the tilt in the ring from 0.5 to 0.3. What would you expect to happen to the gap and the error? Keep the pattern fixed as you change the tilt.
+Choose a tilt and a pile size. Before you run it, compare two lengths: the true arrow, half the gap, and the typical size of the cloud. A typical dot is about 0.5 divided by the square root of the number of pairs away from its place. Which one wins?
 
 ```python
-ring = utils.ring_world(0.3)
-pattern = utils.marginal_preserving_noise(N_STATES)
-print(utils.describe_world(ring, 1))
-print(misalignment_and_bound(ring, utils.perturb_positives(ring, 1e-3, pattern), 1))
+tilt, n_pairs = 0.05, 3_000
+town = utils.ring_world(tilt)
+fan = t.stack([needle(spectral_embedding(utils.sample_pairs(town, n_pairs, seed), 1)[0], SPLITS, p) for seed in range(50)])
+cloud = t.stack([count_arrow(utils.group_shares(utils.sample_pairs(town, n_pairs, seed))) for seed in range(50)])
+print("true arrow", count_arrow(utils.group_shares(town)), " typical distance of a dot from its tip", (cloud - count_arrow(utils.group_shares(town))).norm(dim=1).median())
+utils.plot_needles({f"tilt {tilt}": {n_pairs: fan}})
+utils.plot_arrow_clouds({f"tilt {tilt}": {n_pairs: cloud}}, {f"tilt {tilt}": {n_pairs: fan}})
 ```
+
+Then try to break the explanation. With 300 pairs, the needles get visibly shorter than 1. Where did the rest of the observer go, and does the count arrow still predict the angle?
 
 <details><summary>Answer</summary>
 
-The original gap falls to 0.0643, and the error moves from 0.0533 to 0.0568. Try a different pattern. Does the smaller gap always mean a larger observed error?
+With tilt 0.05 and 3,000 pairs, both lengths are about 0.009, and the fan is half open.
+
+With 300 pairs, the shortest of the 50 needles is 0.79 long, and the typical one 0.95. Every house has appeared only about 25 times, so by chance single houses look strongly connected or almost isolated. The observer spends part of its numbers on these accidents, and that part doesn't show up in the plane of the two splits.
+The count arrow still predicts the angle to about 5° for the typical observer, but for one in ten it is off by 20° or more. The two-split picture is an approximation. It is good as long as the noise is small compared with the distance to the *other* eigenvalues.
 
 </details>
 
 ## Summary of 2️⃣
 
-- Eq. 3 says misalignment is at most $\frac{2\sqrt{2}}{\delta}\min(\sqrt{k}\|K_1-K_2\|_2, \|K_1-K_2\|_F)$, with $\delta$ the gap of $K_2$ and the expectation weighted by $p$. It held on every random world we tried, at a small fraction of its value.
-- At the same positive gap, a small enough mismatch gives a useful guarantee. At a tie in the original ring, shrinking this nudge barely changed the observed error.
-- Merging states on opposite sides of the retained split changed the first mode. A merge within A preserved it despite a nonzero kernel distance.
-- These examples suggest a new question. What distinction will the observer keep if the views share a detail we *don't* want it to learn?
+- Two observers with different samples of the same town can learn different mixtures of the same two splits. Each mixture is clean, and each is the best answer for its own sample.
+- In the plane of the two splits, the needle points at half the angle of an arrow made of pair counts. For the full observer this is an approximation: within about 1° for the typical observer with 10,000 pairs, but far off for the few whose arrow is very short. The arrow of the true town is half the eigengap long. The sample adds a random arrow.
+- More data shrinks the random arrow. That helps if the true arrow has a length. At a tie it has none, and more data doesn't bring the observers together.
+- One number, the angle of the arrow, carries almost all of the disagreement. We tested that by patching, with a wrong donor, the other two numbers of the block and the 273 numbers outside it as controls.
+- Eq. 3 is a promise for the worst case. A designed change comes as close to it as you like. Random samples stay far below it.
 '''
 
 
@@ -1178,7 +1948,7 @@ The original gap falls to 0.0643, and the error moves from 0.0533 to 0.0568. Try
 # ! TAGS: []
 
 r'''
-# 3️⃣ Good views, bad views, and transfer
+# 3️⃣ Good views and bad views
 '''
 
 
@@ -1189,14 +1959,17 @@ r'''
 r'''
 ## Nuisance in the views
 
-The ring makes nearby houses predictable from one another. But what if every photo has a coloured border, and the two members of a positive pair often have the same colour? Would an observer spend a scarce embedding direction on the border?
+So far a pair of houses was all that an observer could learn from. But what if every photo has a coloured border, and the two photos of a positive pair often have the same border colour? The border says nothing about the house. We call such a detail a **nuisance**. An observer has only a few numbers per house. Would it spend one of them on the border?
 
-Draw the two **states** from the ring table as before. They are distinct. Independently of those states, draw a uniform colour from four choices for the first observation. With probability `shared` copy it to the second observation, otherwise draw again independently. Even at `shared = 0` the colours sometimes agree by chance.
+Draw the two **houses** from the wide town's table as before. Independently, draw one of four colours for the first photo. With probability `shared`, copy it to the second photo. Otherwise draw a new colour. Even at `shared = 0` the colours sometimes agree by chance.
 
-There are now $24\times 4=96$ observations. For observations $(z,c)$ and $(z',c')$, the pair probability is $\Pi[z,z']\,((1-s)/16+s\,\mathbf{1}_{c=c'}/4)$, where $s$ is `shared`. A good view for our purposes makes the colour useless for prediction.
+There are now $24\times 4=96$ different photos. For photos $(z,c)$ and $(z',c')$, the pair probability is $\Pi[z,z']\,((1-s)/16+s\,\mathbf{1}_{c=c'}/4)$, where $s$ is `shared`. 
 
-How well can you reconstruct each row of the embedding from *just* its colour? Replace each row with its colour's mean, and see how much variation survives. Define the **nuisance share** of an embedding as the fraction of its $p$-weighted variance explained by the nuisance label:
-$R^2(\text{label}) = \sum_c P(c)\,\|\mathbb{E}_p[\Phi \mid \text{label} = c]\|^2 \,/\, \mathbb{E}_p\|\Phi\|^2$, summed over embedding dimensions, with $\mathbb{E}_p\Phi = 0$. An orthogonal change of basis preserves this ratio. Compute it again grouping by house. The shares needn't exhaust the variance. An interaction between house and colour can hide from either label alone.
+The paper calls views **good** when they are two separate observations that share only the house, and **bad** when they are two pieces of *one* observation. Two pieces of one photo have the same border, so they share the nuisance as well. Our `shared` turns this up and down.
+
+How much of an embedding is about the colour? Replace each row with the mean of all rows of its colour, and see how much of the variation survives. This is the **nuisance share**, the fraction of the $p$-weighted variance explained by the nuisance label:
+$R^2(\text{label}) = \sum_c P(c)\,\|\mathbb{E}_p[\Phi \mid \text{label} = c]\|^2 \,/\, \mathbb{E}_p\|\Phi\|^2$, summed over embedding dimensions, with $\mathbb{E}_p\Phi = 0$.
+Turning the axes of the embedding doesn't change this ratio. Then do the same with the house as the label. The two shares needn't add up to 1, because an embedding can also depend on a combination of house and colour.
 '''
 
 
@@ -1211,7 +1984,7 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
 Implement `nuisance_share(Phi, nuisance_labels, state_labels, p)`, which returns `(R2 on the nuisance, R2 on the state)` for an embedding `Phi` of shape `[N, k]`, integer label tensors of shape `[N]`, and marginal `p`.
@@ -1273,10 +2046,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now the wide-gap world with four nuisance values per state, embedded in `k = 3` dimensions, at three levels of sharing. We print the top four eigenvalues of $K$ (after the constant one) and the nuisance and state shares.
-A fully shared nuisance (`shared = 1`) would disconnect the graph, and `spectral_embedding` would raise, so the last row uses 0.99.
+Now the wide town with four border colours and `k = 3` numbers per photo. We slowly raise the share of copied colours. The cell prints the largest eigenvalues of $K$ (after the constant one) and the two shares.
 
-**Make a prediction first:** at `shared = 0.8`, how many of the three directions will encode the colour?
+**Make a prediction first:** when half of all pairs have a copied colour, how much of the embedding will be about the colour?
 '''
 
 
@@ -1285,12 +2057,12 @@ A fully shared nuisance (`shared = 1`) would disconnect the graph, and `spectral
 # ! TAGS: [main]
 
 Pi_state = utils.ring_world(WIDE_TILT)
-for shared in (0.0, 0.8, 0.99):
+for shared in (0.0, 0.5, 0.65, 0.7, 0.8):
     Pi, state, nuisance = utils.nuisance_world(Pi_state, 4, shared)
     Phi, mu = spectral_embedding(Pi, 3)
     nuisance_r2, state_r2 = nuisance_share(Phi, nuisance, state, Pi.sum(1))
-    print(f"shared = {shared:<4}: eigenvalues mu_1..mu_4 = {[round(float(m), 3) for m in mu[1:5]]}; "
-          f"share on nuisance {nuisance_r2:.3f}, on state {state_r2:.3f}")
+    print(f"shared = {shared:<4}: eigenvalues mu_1..mu_6 = {[round(float(m), 3) for m in mu[1:7]]}; "
+          f"share on colour {nuisance_r2:.3f}, on house {state_r2:.3f}")
 
 
 # ! CELL TYPE: markdown
@@ -1300,21 +2072,24 @@ for shared in (0.0, 0.8, 0.99):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">shared = 0.0 : eigenvalues mu_1..mu_4 = [0.946, 0.839, 0.786, 0.0]; share on nuisance 0.000, on state 1.000
-shared = 0.8 : eigenvalues mu_1..mu_4 = [0.946, 0.839, 0.8, 0.8]; share on nuisance 0.333, on state 0.667
-shared = 0.99: eigenvalues mu_1..mu_4 = [0.99, 0.99, 0.99, 0.946]; share on nuisance 1.000, on state 0.000</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">shared = 0.0 : eigenvalues mu_1..mu_6 = [0.769, 0.677, 0.631, 0.0, 0.0, 0.0]; share on colour 0.000, on house 1.000
+shared = 0.5 : eigenvalues mu_1..mu_6 = [0.769, 0.677, 0.631, 0.5, 0.5, 0.5]; share on colour 0.000, on house 1.000
+shared = 0.65: eigenvalues mu_1..mu_6 = [0.769, 0.677, 0.65, 0.65, 0.65, 0.631]; share on colour 0.333, on house 0.667
+shared = 0.7 : eigenvalues mu_1..mu_6 = [0.769, 0.7, 0.7, 0.7, 0.677, 0.631]; share on colour 0.667, on house 0.333
+shared = 0.8 : eigenvalues mu_1..mu_6 = [0.8, 0.8, 0.8, 0.769, 0.677, 0.631]; share on colour 1.000, on house 0.000</pre>
 
 </details>
 
-Why does copying a colour 80% of the time give a share of just one third?
+Copying half of the colours changes nothing at all, and a little more changes everything. Why is there a threshold?
 
 <details><summary>Answer</summary>
 
-Take any centred colour score. On a copied pair its expected score is the first score, on a fresh draw it is zero. So averaging over a partner multiplies the first score by $s$. Four colours give three independent centred contrasts with this same eigenvalue. The joint operator is a tensor product, so its eigenvalues are products of a ring eigenvalue with either $1$ or $s$.
+The colour has to compete with the splits of the town for the three places in the embedding. The highest eigenvalues win.
 
-At $s=0$ the top three non-constant modes are all ring modes. At $s=0.8$ the colour contrasts beat 0.786 but lose to 0.839 and 0.946. One gets in, and whitening gives each kept direction one third of the variance. **Which** colour contrast gets in is ambiguous because of the tie. At $s=0.99$ all three get in and the state share is zero.
+Take a number that depends only on the colour. If the colour was copied, the partner has the same number. If not, the partner's number is random, 0 on average. So the average agreement of the pair is exactly $s$, and $s$ is the eigenvalue of every colour direction. There are three of them, because four colours with mean 0 leave three free numbers.
+The splits of the wide town have eigenvalues 0.769, 0.677 and 0.631. At $s=0.5$ the colour loses all three places. At 0.65 it beats the third split, at 0.7 also the second, and at 0.8 all of them. Each place is worth one third of the variance.
 
-In the first row the state explains all the embedding variance. You still couldn't identify every house from those three group-level directions. The direction of that prediction matters.
+At 0.65 one place is left for three equally good colour directions. That's a tie again. *Which* colour difference gets in is arbitrary, and two observers may choose differently.
 
 </details>
 '''
@@ -1325,15 +2100,30 @@ In the first row the state explains all the embedding variance. You still couldn
 # ! TAGS: []
 
 r'''
-## Transporting an edit
+## Do two modalities still agree?
 
-If two observers agree up to a rotation, a direction in one is a direction in the other, once we know the rotation. Take an **edit** in observer 1's embedding, the vector from state $a$ to state $b$, $\Phi_1(b) - \Phi_1(a)$, meaning "turn $a$ into $b$".
-Observer 2 has no idea what $\Phi_1$'s coordinates are. But if both observers see a handful of **anchor** states, we can fit the rotation on those alone, rotate the edit by it, and add it to observer 2's embedding of $a$.
-Does it land on $b$?
+An observer that follows the border colour isn't wrong. It has the lowest loss for its pairs. So what is the harm?
 
-This world is a random 30-state world, with a target observer whose positives are reweighted by $\exp(\sigma \cdot \text{noise})$, and `k = 3`. At σ = 0 the tables match, while increasing σ strengthens the reweighting.
-We fit on eight random anchor states and score every ordered edit between distinct non-anchors. That's $22\times21=462$ edits per world. These edits share the same states and fitted map.
-The score is an exact oracle: add the transported edit to the target's embedding of the start state, find the nearest of the 30 states, and count how often it is the true goal.
+Let a second observer read *descriptions* of the same houses. Descriptions have a nuisance of their own, one of four writing styles. This observer has good views: the two descriptions of a pair are always written independently.
+Now take one house, one photo of it and one description of it. The border colour of the photo and the style of the description have nothing to do with each other. How far apart are the two embeddings, after the best rotation?
+
+This is `misalignment` again, with one complication. A house has 4 photos and 4 descriptions, and any of the 16 combinations can occur. You don't have to go through them. Expand the square:
+
+$$\mathbb{E}\,\big\|\Phi_1(\text{photo})-Q\,\Phi_2(\text{description})\big\|^2=\mathbb{E}\|\Phi_1\|^2+\mathbb{E}\|\Phi_2\|^2-2\,\mathbb{E}\big[\Phi_1\cdot Q\,\Phi_2\big].$$
+
+Look at the last term for one fixed house $z$. Colour and style are independent, so the average of the product is the product of the averages. Let $m_1(z)$ be the mean of $\Phi_1$ over the photos of house $z$, and $m_2(z)$ the mean of $\Phi_2$ over its descriptions. Then
+
+$$\mathbb{E}\big[\Phi_1\cdot Q\,\Phi_2\big]=\sum_z p(z)\;m_1(z)\cdot Q\,m_2(z).$$
+
+**Only the house means matter.** Collect them in the `[k, k]` matrix $C=\sum_z p(z)\,m_1(z)\,m_2(z)^\top$. The best rotation makes the sum as large as the sum of the singular values of $C$, $\sigma_1+\dots+\sigma_k$. So
+
+$$\text{error}^2=\mathbb{E}\|\Phi_1\|^2+\mathbb{E}\|\Phi_2\|^2-2\,(\sigma_1+\dots+\sigma_k).$$
+
+<details><summary>Help - why the sum of the singular values?</summary>
+
+This is your Procrustes problem again. The sum is $\sum_{ij} Q_{ij}\,C_{ij}$. Write $C=U\Sigma V^\top$. With $Q=UV^\top$ the sum is $\sigma_1+\dots+\sigma_k$. For any other orthogonal $Q$ it is $\sum_i\sigma_i\,R_{ii}$ with the orthogonal matrix $R=U^\top QV$. No entry of an orthogonal matrix is larger than 1, so it can't get more.
+
+</details>
 '''
 
 
@@ -1342,112 +2132,32 @@ The score is an exact oracle: add the transported edit to the target's embedding
 # ! TAGS: []
 
 r'''
-### Exercise - transport an edit
+### Exercise - the error between two modalities
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Implement two functions.
-
-`transport_edit(Phi_src, Phi_tgt, anchors, edit_src, p)`: fit the weighted Procrustes map on the anchor states only (`Phi_tgt[anchors] ~ Phi_src[anchors] @ Q.T`, weights `p[anchors]`) and return the edits rotated by it.
-`edit_src` is `[m, k]` or `[k]`. Here `anchors` is a one-dimensional tensor of integer indices. Raise a `ValueError` if there are fewer anchors than dimensions `k`: that can't fix a rotation.
-Even with enough anchors, exact recovery in the shared world requires that their rows span the space ([Proposition 2](https://arxiv.org/pdf/2610.39302#page=4)). Assume full rank in these trials. Fitting on every state would leak the states you are scored on.
-
-`edit_landing_accuracy(Phi_tgt, start, goal, edit_tgt)`: the fraction of edits for which the nearest target state (Euclidean) to `Phi_tgt[start] + edit_tgt` is `goal`.
-
-<details><summary>Hint</summary>
-
-Which of the two arguments to your Procrustes function is the destination? When you look for the closest state, keep the full target table as the candidate set, including the anchors.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-All tests in `test_transport_edit` passed!
-All tests in `test_edit_landing_accuracy` passed!
-
-</details>
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def transport_edit(Phi_src: Tensor, Phi_tgt: Tensor, anchors: Tensor, edit_src: Tensor, p: Tensor) -> Tensor:
-    """Carry an edit of the source embedding into the target's coordinates, through a rotation fitted on the anchors only."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    k = Phi_src.shape[1]
-    if len(anchors) < k:
-        raise ValueError(f"need at least k = {k} anchor states to fix a rotation, got {len(anchors)}")
-    Q = weighted_procrustes(Phi_tgt[anchors], Phi_src[anchors], p[anchors])
-    return edit_src.double() @ Q.T
-    # END SOLUTION
-
-
-def edit_landing_accuracy(Phi_tgt: Tensor, start: Tensor, goal: Tensor, edit_tgt: Tensor) -> float:
-    """The exact state oracle: the fraction of edits whose start embedding plus edit has the goal as its nearest state."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    landed = Phi_tgt[start].double() + edit_tgt.double()
-    nearest = t.cdist(landed, Phi_tgt.double()).argmin(1)
-    return float((nearest == goal).double().mean())
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_transport_edit(transport_edit)
-    tests.test_edit_landing_accuracy(edit_landing_accuracy)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - does the pairing really matter?
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 25 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-If the target is just a rotated copy, a few anchors could be enough. But maybe many directions of the right length would hit the goal, or the choice of anchor pairing hardly matters. Write the comparison that could expose those explanations.
+Implement `cross_modal_error(Phi1, house1, p1, Phi2, house2, p2)`, the RMS error after the best rotation (the *root* of the formula above).
 
-Implement `compare_transport` for two embeddings of shape `[n, k]` with weights `p`. Use `utils.edit_pairs(n, anchors)` for the ordered start and goal indices. The rows of `directions` correspond to those edits in that order and contain nonzero random vectors.
-Both anchor tensors are one-dimensional arrays of state indices. Return four fractions as a dictionary using these keys.
+`Phi1` is `[N1, k]`, one row per photo. `house1` has the house index of each photo, and `p1` the photo's probability. The same goes for the descriptions. The two tables can have different lengths and any order of rows. Every house 0, 1, ... appears in both, with the same total probability.
 
-| Key | What to add to each target start |
-|---|---|
-| `real map` | The source goal minus source start, transported through the fit on matching anchors |
-| `shuffled anchors` | The same edit transported after pairing source `anchors[i]` with target `shuffled_anchors[i]` |
-| `random edit` | The supplied direction, rescaled to the length of that source edit and transported through the real fit |
-| `untransported` | The unchanged source edit |
-
-Score **all four** against the original target table. A random permutation may leave some matches intact. Keep them. Don't modify the inputs.
+Don't assume that the embeddings are whitened. Compute the two mean squared lengths.
 
 <details><summary>Hint</summary>
 
-Which argument should you copy before shuffling rows? Try drawing arrows from the original source anchors to the permuted target anchors. For the length control, each edit gets its own radius. Which axis holds the components of a single direction?
+First make a table with one row per house: the weighted mean of the photo embeddings of that house. What do the weights within a house have to sum to?
+
+If your error is too small, check the weight of a house in $C$. If it's too large, check that you used *singular* values: the diagonal of $C$ depends on the axes, and the two observers have different axes.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-All tests in `test_compare_transport` passed!
+All tests in `test_cross_modal_error` passed!
 
 </details>
 '''
@@ -1457,32 +2167,30 @@ All tests in `test_compare_transport` passed!
 # ! FILTERS: []
 # ! TAGS: []
 
-def compare_transport(
-    Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, shuffled_anchors: Tensor, directions: Tensor
-) -> dict[str, float]:
-    """Score the same ordered non-anchor edits with a real fit, shuffled fit, length control and no map."""
+def cross_modal_error(Phi1: Tensor, house1: Tensor, p1: Tensor, Phi2: Tensor, house2: Tensor, p2: Tensor) -> float:
+    """RMS distance, after the best rotation, between the embeddings of two observations of one house with independent nuisances."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    start, goal = utils.edit_pairs(len(p), anchors)
-    edit = Phi_src[goal] - Phi_src[start]
-    shuffled = Phi_tgt.clone()
-    shuffled[anchors] = Phi_tgt[shuffled_anchors]
-    random_edit = directions / directions.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
-    candidates = {
-        "real map": transport_edit(Phi_src, Phi_tgt, anchors, edit, p),
-        "shuffled anchors": transport_edit(Phi_src, shuffled, anchors, edit, p),
-        "random edit": transport_edit(Phi_src, Phi_tgt, anchors, random_edit, p),
-        "untransported": edit,
-    }
-    return {name: edit_landing_accuracy(Phi_tgt, start, goal, candidate) for name, candidate in candidates.items()}
+    n_houses, k = int(house1.max()) + 1, Phi1.shape[1]
+
+    def house_means(Phi: Tensor, house: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        p_house = t.zeros(n_houses, dtype=t.float64).index_add(0, house, p.double())
+        sums = t.zeros(n_houses, k, dtype=t.float64).index_add(0, house, p.double()[:, None] * Phi.double())
+        return sums / p_house[:, None], p_house
+
+    means1, p_house = house_means(Phi1, house1, p1)
+    means2, _ = house_means(Phi2, house2, p2)
+    C = (p_house[:, None] * means1).T @ means2
+    lengths = (p1 * Phi1.double().square().sum(1)).sum() + (p2 * Phi2.double().square().sum(1)).sum()
+    return float((lengths - 2 * t.linalg.svdvals(C).sum()).clamp_min(0).sqrt())
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_compare_transport(compare_transport)
+    tests.test_cross_modal_error(cross_modal_error)
 # END HIDE
 
 
@@ -1491,9 +2199,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Before averaging, follow one edit. Use the same seed and anchor set in two worlds. At σ = 0.2 the target's positive pairs have changed. The true answer is still state 2.
+Now both observers learn from samples, as in Part 2. The description observer always has good views. The photo observer has pairs in which 0%, 50%, 65%, 70% or 80% of the colours were copied. Each pile has between 3,000 and 10 million pairs, and `k = 3`. The last column uses the exact tables, as if the piles were infinite.
 
-**Make a prediction first:** will the nearest target state stay the same?
+**Make a prediction first:** you know how many of the three directions go to the colour: 0, 0, 1, 2 and 3. What does the error do with more and more data, in each of the five cases?
 '''
 
 
@@ -1501,21 +2209,35 @@ Before averaging, follow one edit. Use the same seed and anchor set in two world
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def transport_inputs(seed: int, sigma: float, k: int = 3, n_anchors: int = 8):
-    """Keep the anchor set and random coordinates paired across changes to sigma."""
-    Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
-    Phi_src, _ = spectral_embedding(Pi1, k)
-    Phi_tgt, _ = spectral_embedding(Pi2, k)
-    generator = make_generator(seed + 1)
-    Phi_tgt = Phi_tgt @ utils.random_rotation(k, generator)
-    anchors = t.randperm(30, generator=generator)[:n_anchors]
-    return Phi_src, Phi_tgt, Pi1.sum(1), anchors, generator
-# Trace one edit from seed 0. Neither state 1 nor state 2 is an anchor.
-for sigma in (0.0, 0.2):
-    src, tgt, p, anchors, _ = transport_inputs(0, sigma)
-    landed = tgt[1] + transport_edit(src, tgt, anchors, src[2] - src[1], p)
-    nearest = (tgt - landed).norm(dim=1).argmin()
-    print(f"sigma = {sigma}, edit 1 -> 2, nearest target state = {nearest.item()}")
+PAIR_COUNTS = (3_000, 10_000, 100_000, 1_000_000, 10_000_000)
+Pi_text, house_text, _ = utils.nuisance_world(Pi_state, 4, 0.0)  # good views: nothing but the house is shared
+p_text = Pi_text.sum(1)
+
+def modality_gap(Pi_photo: Tensor, Pi_description: Tensor, house_photo: Tensor) -> float:
+    """The error between the best photo observer and the best description observer for two tables of pairs."""
+    photo, description = spectral_embedding(Pi_photo, 3)[0], spectral_embedding(Pi_description, 3)[0]
+    return cross_modal_error(photo, house_photo, Pi_photo.sum(1), description, house_text, p_text)
+
+gaps, floors = {}, {}
+print(f"{'colour copied':>13} " + "".join(f"{n:>12,}" for n in PAIR_COUNTS) + f"{'exact tables':>14}{'squared':>9}")
+for shared in (0.0, 0.5, 0.65, 0.7, 0.8):
+    Pi_photo, house_photo, _ = utils.nuisance_world(Pi_state, 4, shared)
+    gaps[shared] = [
+        [modality_gap(utils.sample_pairs(Pi_photo, n, seed), utils.sample_pairs(Pi_text, n, 1000 + seed), house_photo) for seed in range(30)]
+        for n in PAIR_COUNTS
+    ]
+    floors[shared] = modality_gap(Pi_photo, Pi_text, house_photo)
+    print(f"{shared:>13.0%} " + "".join(f"{np.median(errors):>12.3f}" for errors in gaps[shared]) + f"{floors[shared]:>14.3f}{floors[shared] ** 2:>9.2f}")
+utils.plot_modality_gap(PAIR_COUNTS, gaps, floors)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/modality_gap.png" width="760">
+'''
 
 
 # ! CELL TYPE: markdown
@@ -1525,22 +2247,128 @@ for sigma in (0.0, 0.2):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">sigma = 0.0, edit 1 -&gt; 2, nearest target state = 2
-sigma = 0.2, edit 1 -&gt; 2, nearest target state = 27</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">colour copied        3,000      10,000     100,000   1,000,000  10,000,000  exact tables  squared
+           0%        0.311       0.169       0.054       0.017       0.005         0.000     0.00
+          50%        0.358       0.192       0.060       0.020       0.006         0.000     0.00
+          65%        1.413       1.389       1.395       1.404       1.411         1.414     2.00
+          70%        1.747       1.895       1.967       1.991       1.997         2.000     4.00
+          80%        2.290       2.381       2.429       2.443       2.447         2.449     6.00</pre>
 
 </details>
 
-What does one missed goal tell you about the rest of the table?
+In Part 2 more data was the cure, unless there was a tie. What is different here?
 
 <details><summary>Answer</summary>
 
-It rules out perfect recovery for this world at σ = 0.2. It can't tell us whether most edits still work or whether the pairing helped. Now compare all 462 edits within each world, then average the fractions across ten worlds (seeds 0 to 9).
+With 0% or 50% copied colours, no direction goes to the colour. The two observers agree better and better, as in Part 2.
+
+In the other three cases more data doesn't help. At 65% the error stays where it is. At 70% and 80% **more data even makes the agreement worse**: the error climbs. All three end at the value for exact tables, and its square is exactly 2, 4 and 6:
+**2 for every direction spent on the colour.** The photo observer's colour direction has mean 0 in every house, so it adds nothing to $C$. A whole singular value is missing, and that costs $2\times1$.
+With little data, noise mixes a bit of the house into the colour directions, and that bit helps. With more data the photo observer gets better at *its* task, and following the colour is part of that task.
+
+This is a theorem of the paper. A bad-view JEPA that spends $r$ of its $k$ directions on a nuisance has a squared error of at least $2r$ to *any* observer of another modality ([Theorem 3 and Proposition 3](https://arxiv.org/pdf/2610.39302#page=5)). With all three directions gone, the error is $\sqrt6$, the worst possible value for $k=3$.
+
+The number of copied colours isn't what counts. At 50% the views share a lot, but the colour doesn't beat any split of the town, and the harm is zero.
 
 </details>
 
-The cell also runs a separate check on eight worlds at σ = 0.05 using embeddings from a generalised eigenproblem.
+## What "improving" means
 
-**Make a prediction first:** at σ = 0.2, which control will come closest to the real fit?
+More data can't bring this error down, and neither can a better rotation. You have to change **the pairs**. That's the second half of the paper's title.
+
+Look at how pairs are usually made. Two crops of one photograph share its light and its viewpoint. Two masked copies of one sentence share its wording. The start of a text and its continuation share their author and style.
+All of these are two pieces of *one* observation, so by the paper's definition they are bad views. The last one is how language models learn: **next-token prediction**.
+The paper's advice is to pair two *different* observations of one scene, for example two captions by different people. Then only the scene is shared.
+
+Be careful with language models. The theorem is about a JEPA with whitening, and next-token prediction isn't exactly that. The authors call it a prediction and test it with experiments. You'll find their numbers in the Bonus.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## How many shared examples fix the rotation?
+
+When two observers do agree, they agree up to *one unknown rotation*. To use what you know about one model in the other, you need that rotation. Suppose that both observers have seen a few **anchor** states, and you know which embedding belongs to which. Fit the rotation on the anchors, then rotate all other states. Do they land on their partners?
+
+[11.2](../../../chapter11_representation_geometry/exercises/part2_cca_svcca_alignment/11.2_CCA_SVCCA_and_Representation_Alignment_exercises.ipynb) Part 3 asked this for two layers of GPT-2, with the same control: a fit on shuffled pairs. Here we know the right answer for every state.
+
+We leave the ring and use random worlds with 30 states and `k = 3`. Observer 1 has the table of the world. Observer 2's table is the same, with every entry multiplied by $\exp(\sigma\cdot\text{noise})$. Most of these worlds are *narrow*: the typical gap below the third direction is only about 0.016.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - find the partner with a few anchors
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `anchor_accuracy(Phi_src, Phi_tgt, p, anchors, partners)`.
+
+1. Fit the rotation with your `weighted_procrustes`, so that the source rows `anchors` land on the target rows `partners`. Use the weights `p[anchors]`.
+2. Rotate all states that are *not* in `anchors`. For each, find the nearest row (Euclidean) of the whole target table.
+3. Return the fraction whose nearest row is the same state.
+
+With `partners = anchors` this is the real map. With shuffled partners it's the control. Raise a `ValueError` if there are fewer than `k` anchors.
+
+<details><summary>Hint</summary>
+
+Which argument of `weighted_procrustes` is the one that gets rotated? And why would it be a mistake to count the anchors in the score?
+
+</details>
+
+<details><summary>Expected output</summary>
+
+All tests in `test_anchor_accuracy` passed!
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def anchor_accuracy(Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, partners: Tensor) -> float:
+    """Fit a rotation from source rows `anchors` to target rows `partners`. How often is another state's nearest target row its own?"""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    n, k = Phi_src.shape
+    if len(anchors) < k:
+        raise ValueError(f"need at least k = {k} anchors to fix a rotation, got {len(anchors)}")
+    Q = weighted_procrustes(Phi_tgt[partners], Phi_src[anchors], p[anchors])
+    others = t.tensor([state for state in range(n) if state not in set(anchors.tolist())])
+    nearest = t.cdist(Phi_src[others].double() @ Q.T, Phi_tgt.double()).argmin(1)
+    return float((nearest == others).double().mean())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_anchor_accuracy(anchor_accuracy)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now 30 random worlds for each noise level. We try 3, 4, 8 and 16 anchors. The control uses 8 anchors and gives each one the partner of the next.
+
+**Make a prediction first:** at σ = 0.2 the two tables differ. What will help more, twice as many anchors or a smaller `misalignment` between the two observers?
 '''
 
 
@@ -1548,23 +2376,32 @@ The cell also runs a separate check on eight worlds at σ = 0.05 using embedding
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def transport_trial(seed: int, sigma: float, k: int = 3, n_anchors: int = 8) -> dict[str, float]:
-    """One world pair with the same held-out edits in every condition."""
-    src, tgt, p, anchors, generator = transport_inputs(seed, sigma, k, n_anchors)
-    shuffled_anchors = anchors[t.randperm(len(anchors), generator=generator)]
-    n_held = len(p) - len(anchors)
-    directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
-    return compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
-# First average within each world, then give each world the same weight.
-names = ("real map", "shuffled anchors", "random edit", "untransported")
-print(f"{'sigma':>6}  " + "  ".join(f"{name:>16}" for name in names))
+mapped = {}
+print(f"{'sigma':>6}{'3 anchors':>11}{'4':>7}{'8':>7}{'16':>7}{'shuffled':>10}{'median misalignment':>21}{'correlation with accuracy':>27}")
 for sigma in (0.0, 0.1, 0.2, 0.4):
-    trials = [transport_trial(seed, sigma) for seed in range(10)]
-    print(f"{sigma:>6}  " + "  ".join(f"{np.mean([trial[name] for trial in trials]):>16.2f}" for name in names))
-    if sigma == 0:
-        shuffled_scores = [trial["shuffled anchors"] for trial in trials]
-print(f"Shuffled anchors at sigma = 0, range across worlds: {min(shuffled_scores):.3f} to {max(shuffled_scores):.3f}")
-tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
+    table, errors = [], []
+    for seed in range(30):
+        Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
+        generator = make_generator(seed + 1)
+        source, target = spectral_embedding(Pi1, 3)[0], spectral_embedding(Pi2, 3)[0] @ utils.random_rotation(3, generator)
+        weights, order = Pi1.sum(1), t.randperm(30, generator=generator)
+        row = [anchor_accuracy(source, target, weights, order[:n], order[:n]) for n in (3, 4, 8, 16)]
+        table.append([*row, anchor_accuracy(source, target, weights, order[:8], order[:8].roll(1))])
+        errors.append(misalignment(target, source, weights))
+    mapped[sigma] = (errors, [row[2] for row in table])
+    means = np.mean(table, axis=0)
+    correlation = f"{np.corrcoef(*mapped[sigma])[0, 1]:.2f}" if sigma else "-"
+    print(f"{sigma:>6}{means[0]:>11.2f}{means[1]:>7.2f}{means[2]:>7.2f}{means[3]:>7.2f}{means[4]:>10.2f}{np.median(errors):>21.2f}{correlation:>27}")
+utils.plot_anchor_accuracy(mapped)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/anchor_accuracy.png" width="620">
+'''
 
 
 # ! CELL TYPE: markdown
@@ -1574,23 +2411,23 @@ tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma          real map  shuffled anchors       random edit     untransported
-   0.0              1.00              0.17              0.06              0.04
-   0.1              0.82              0.15              0.05              0.04
-   0.2              0.58              0.12              0.05              0.05
-   0.4              0.30              0.09              0.04              0.04
-Shuffled anchors at sigma = 0, range across worlds: 0.013 to 0.712
-All tests in `test_edit_transport_controls` passed! (real 0.93, shuffled anchors 0.18, random edit 0.05)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma  3 anchors      4      8     16  shuffled  median misalignment  correlation with accuracy
+   0.0       1.00   1.00   1.00   1.00      0.04                 0.00                          -
+   0.1       0.77   0.85   0.89   0.88      0.04                 0.26                      -0.94
+   0.2       0.59   0.67   0.73   0.74      0.05                 0.50                      -0.94
+   0.4       0.22   0.31   0.39   0.44      0.04                 0.98                      -0.80</pre>
 
 </details>
 
-Why does the shuffled fit score 17% at σ = 0, when a uniform guess among 30 states would score only 3.3%?
+Why do three anchors suffice at σ = 0? And what limits the map at σ = 0.2?
 
 <details><summary>Answer</summary>
 
-A shuffled fit still acts on the **real** edit. The permutation can leave some anchors in place, and the fitted map can align some directions by accident. Its 0.17 average hides a range from 0.013 to 0.712. To isolate the role of surviving matches, try shuffles with no fixed points while holding the worlds and edits fixed.
+At σ = 0 the two embeddings are exact rotations of each other. A rotation of three-dimensional space is fixed once you know where three independent vectors go ([Proposition 2](https://arxiv.org/pdf/2610.39302#page=4)). So this row had to be 1.00. The shuffled control stays near 1 in 30, a pure guess.
 
-Even the random edit gets the right length and starting point. Neither control samples a state uniformly. At σ = 0.2 the real map recovers 58% of goals, against 12% with shuffled anchors, 5% with random directions and 5% with no rotation. The exact rotated copy at σ = 0 checks the implementation. The changed-pair rows test how far it works beyond that setting.
+At σ = 0.2 a few more anchors help a little, because they average out the errors of single anchors. Beyond 8 there is nothing left to gain. What limits the map is the difference between the observers themselves: in worlds with a small `misalignment` almost every state finds its partner, in worlds with a large one few do.
+
+So the quantity from Part 2 decides what you can do with two models. Shared examples can *find* the rotation. They can't make two observers agree.
 
 </details>
 '''
@@ -1603,18 +2440,22 @@ Even the random edit gets the right length and starting point. Neither control s
 r'''
 ## Summary of 3️⃣
 
-- At `shared = 0.8`, one of three directions carries colour. The conditional means reveal which variation the embedding keeps.
-- On a rotated copy, eight anchors suffice here to recover every edit. Reweighting positives by σ = 0.4 brings the mean to 30%, still above the strongest control at 9%.
-- These are nearest-state retrieval scores. A small embedding error can still move a point across the boundary between two nearby states.
+- A shared nuisance enters the embedding when its eigenvalue beats a split of the town. Below that threshold it leaves no trace. Above it, a useful direction is lost.
+- Each direction spent on a nuisance adds 2 to the squared error with every other modality. More data doesn't repair this. It makes the observer follow the nuisance more exactly.
+- The remedy is to change the pairs: two separate observations of one scene instead of two pieces of one observation.
+- A few anchors find the rotation between two observers. How useful it is depends on their misalignment.
 
 ## What did we establish?
 
-| Claim | What to check |
-|---|---|
-| The optimum can be unique up to rotation | The gap argument in Part 1 and the independently trained pairs, with the tie as a counterexample to unconditional agreement |
-| Eq. 3 can be correct yet uninformative | Compare the dotted lines with both the measured errors and $\sqrt{2k}$ in Part 2 |
-| Shared detail can displace a state distinction | Compare colour and state shares across the three levels of copying |
-| Correctly paired anchors help transfer | Compare the real and shuffled fits on the same held-out edits in each changed world |
+| Claim | Experiment that supports it | What it could have shown instead |
+|---|---|---|
+| The best embedding is unique up to rotation if there is an eigengap | Six observers trained from random starts agree in the wide and narrow towns, not in the tied one (Part 1) | Disagreement at a small gap, or a worse loss where they disagree |
+| A sample turns the observer inside the plane of the two splits | Needles of length almost 1 that point in different directions (Part 2) | Short needles: observers that learned noise |
+| The turn is almost entirely decided by one number, the angle of the count arrow | Predicted against measured angles, and patches of the angle alone, with four controls (Part 2) | An error that stays high after the patch, or falls after a control patch |
+| Eq. 3 holds, and no smaller constant would do | 300 random worlds, 1,800 pairs of samples, and your designed change with $\varepsilon\to0$ (Part 2) | One error above the bound |
+| A shared nuisance can push out a useful direction | Colour and house shares at five levels of copying (Part 3) | A gradual mixture instead of a threshold |
+| Each lost direction costs 2 in squared error with another modality, whatever the amount of data | Errors at five pile sizes and with exact tables. Controls: 0% and 50% copied colours (Part 3) | An error that keeps falling with more data in the bad worlds, or a floor in the good ones |
+| Misalignment limits what a fitted rotation can do | Accuracy with 3 to 16 anchors in 30 worlds per noise level, against shuffled partners (Part 3) | Accuracy that keeps rising with more anchors |
 '''
 
 
@@ -1632,7 +2473,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You have one carefully chosen perturbation, two ways to lose information, and a bound that can be much larger than the error. Which of those results can you use to forecast a new measurement?
+You have an arrow made of pair counts, a needle that follows it, and a bound for the worst case. How far does this picture carry you in experiments you haven't seen?
 
 Following Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)*, predict each result before you run anything. If you miss, compare your reasoning with the reveal.
 
@@ -1642,17 +2483,17 @@ Following Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alche
 2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
 3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
 
-**Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
+**Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw.
 
 **Scoring.** The right interval earns full points and any other interval earns nothing. There are 10 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 20 minutes on this quiz.
+> You should spend up to 20-25 minutes on this quiz.
 > ```
 
-**The baseline.** Use the all-state RMS after the best rotation. For a one-dimensional embedding its maximum is $\sqrt{2}$. For two dimensions it is 2. When a question averages over patterns, compute this RMS separately for each pattern and average those numbers.
+**The scale.** Every answer is an RMS error after the best rotation. For one number per house, 0 is perfect agreement, 0.765 is the median for two random mixtures and $\sqrt2\approx1.41$ is the worst case. For two numbers per house the worst case is 2.
 '''
 
 
@@ -1661,24 +2502,23 @@ Following Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alche
 # ! TAGS: []
 
 r'''
-## Q1. Many nudges at a small gap &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q1. A town in between &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
-**From the lesson.** In Part 2 you measured the narrow-gap world (0.011) at ε = 0.003 with the selected pattern (seed 203). Its error was 1.224.
+**From the lesson.** You measured the narrow town (tilt 0.01, gap 0.0037) for six pile sizes. Look up its row in the output, or its curve in the left plot.
 
-**This question changes.** The nudge pattern: 50 different ones, seeds 0 to 49.
+**This question changes.** The tilt is four times larger, 0.04, and so is the gap: 0.0148. Each observer has 10,000 pairs.
 
 ```diff
-- noise = utils.marginal_preserving_noise(N_STATES)
-+ noise = utils.marginal_preserving_noise(N_STATES, seed)   # seed = 0, ..., 49
-  Pi1 = utils.ring_world(NARROW_TILT)
-  err, bound = misalignment_and_bound(Pi1, utils.perturb_positives(Pi1, 3e-3, noise), 1)
+- Pi = utils.ring_world(0.01)
++ Pi = utils.ring_world(0.04)
+  runs = [misalignment_and_bound(utils.sample_pairs(Pi, 10_000, seed), utils.sample_pairs(Pi, 10_000, 1000 + seed), 1) for seed in range(100)]
 ```
 
-**What is the mean misalignment over the 50 patterns at `k = 1`?** Think about whether the original pattern was typical.
+**What is the median error over the 100 pairs of observers?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.30 | 0.30 to 0.55 | 0.55 to 0.85 | 0.85 to 1.10 | 1.10 or more |
+| below 0.05 | 0.05 to 0.2 | 0.2 to 0.5 | 0.5 to 0.9 | 0.9 or more |
 '''
 
 
@@ -1687,14 +2527,14 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Merging two states on the same side &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+## Q2. Two houses on the same side &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
-**From the lesson.** In Part 2 you merged state 0 with state 1 (same group) and with state 12 (across the split AB | CD), at `k = 1`, in the wide-gap world.
+**From the lesson.** In the wide town, with one number per house, an observer who confuses houses 0 and 1 (both in A) had no error. One who confuses houses 0 and 12 (in C) had an error of 0.55.
 
-**This question changes.** The partner is state 6, a state in group B, on the same side of the split as state 0, and the embedding has two dimensions.
+**This question changes.** The observer confuses house 0 (in A) with house 6 (in B). Both are on the same side of AB | CD. And now the embedding has **two** numbers per house.
 
 ```diff
-  Pi = utils.ring_world(WIDE_TILT)
+  Pi = towns["wide"]
 - merged, index = utils.merge_states(Pi, 0, 1)
 + merged, index = utils.merge_states(Pi, 0, 6)
   lifted = utils.lift_merged_kernel(merged, index, Pi.sum(1))
@@ -1702,11 +2542,11 @@ r'''
 + err, bound = misalignment_and_bound(Pi, lifted, 2)
 ```
 
-**What is the RMS misalignment after this merge?** Include both kept directions. Sketch the two splits of the ring before you decide.
+**What is the error?** Write down the two numbers of houses 0 and 6 before you decide.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.25 | 0.25 to 0.50 | 0.50 to 1 | 1 or more |
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 or more |
 '''
 
 
@@ -1715,26 +2555,23 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. A tied world in two dimensions &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q3. The tied town with two numbers per house &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The tied ring rewards AB against CD and BC against DA equally. In Part 2 our solver picked one line in that plane, giving a one-dimensional error of 0.710 at ε = 0.001 (seed 203). A different valid choice can give a different error.
+**From the lesson.** In the tied town, two observers with 10,000 pairs each are as far apart as two random mixtures. Its eigenvalues after the constant one are 0.723, 0.723, 0.631, ...
 
-**This question changes.** Keep two directions. Compare the original ring to its perturbed copies at ε = 0.001, averaging over seeds 0 to 19. Use the same seeds for the one-dimensional comparison.
+**This question changes.** Every observer may keep two numbers per house.
 
 ```diff
-  Pi1 = utils.ring_world(TIED_TILT)
-- noise = utils.marginal_preserving_noise(N_STATES)
-+ noise = utils.marginal_preserving_noise(N_STATES, seed)   # seed = 0, ..., 19
-  Pi2 = utils.perturb_positives(Pi1, 1e-3, noise)
-- err, bound = misalignment_and_bound(Pi1, Pi2, 1)
-+ err, bound = misalignment_and_bound(Pi1, Pi2, 2)
+  Pi = towns["tied"]
+- runs = [misalignment_and_bound(utils.sample_pairs(Pi, 10_000, seed), utils.sample_pairs(Pi, 10_000, 1000 + seed), 1) for seed in range(100)]
++ runs = [misalignment_and_bound(utils.sample_pairs(Pi, 10_000, seed), utils.sample_pairs(Pi, 10_000, 1000 + seed), 2) for seed in range(100)]
 ```
 
-**What is the mean two-dimensional misalignment over those 20 perturbations?** In your reason distinguish the uniqueness of the original plane from its stability when the positive pairs change.
+**What is the median error over the 100 pairs of observers?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.30 | 0.30 to 0.60 | 0.60 to 1 | 1 or more |
+| below 0.2 | 0.2 to 0.4 | 0.4 to 0.7 | 0.7 to 1 | 1 or more |
 '''
 
 
@@ -1743,26 +2580,51 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q4. Doubling the difference between the kernels &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q4. Two observers with a common source &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
 
-**From the lesson.** At ε = 0.00003 in the wide ring you saw an error near 0.0011 and a bound near 0.040. Eq. 3 uses the gap of its *second* input.
+**From the lesson.** Same tied town, one number per house, 10,000 pairs each. The two piles were drawn separately.
 
-**This question changes.** Put the original ring second so its gap is fixed. Double the **final** kernel difference along the selected direction (seed 203). These particular tables stay non-negative. Doubling ε before clipping and rescaling would be a different experiment.
+**This question changes.** The piles overlap, like two data sets that were both collected from the web. 9,000 pairs are the same for both observers. Only 1,000 pairs of each observer are its own.
 
 ```diff
-- Pi1 = utils.ring_world(WIDE_TILT)
-- Pi2 = utils.perturb_positives(Pi1, 3e-5, noise)
-- err, bound = misalignment_and_bound(Pi1, Pi2, 1)
-+ Pi2 = utils.ring_world(WIDE_TILT)
-+ Pi1 = utils.perturb_positives(Pi2, 3e-5, noise)
-+ err, bound = misalignment_and_bound(2 * Pi1 - Pi2, Pi2, 1)
+  Pi = towns["tied"]
+- first, second = utils.sample_pairs(Pi, 10_000, seed), utils.sample_pairs(Pi, 10_000, 1000 + seed)
++ first, second = utils.sample_overlapping_pairs(Pi, n_shared=9_000, n_own=1_000, seed=seed)
+  err, bound = misalignment_and_bound(first, second, 1)
 ```
 
-**What percentage of the new bound does the new measured error use, $100\,\mathrm{err}/\mathrm{bound}$?** Explain which change follows from the formula and which requires a prediction.
+**What is the median error over 400 such pairs of observers?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 5% | 5% to 10% | 10% to 25% | 25% to 50% | 50% or more |
+| below 0.02 | 0.02 to 0.05 | 0.05 to 0.1 | 0.1 to 0.2 | 0.2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. The same push, straight up &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In the narrow town the arrow is $(x, 0)$. The designed change moved about 9 of 10,000 pairs, which pushed the tip to the left by $1.01\,x$. The error was 1.41 and the bound 1.43.
+
+**This question changes.** You push the tip by the same distance, but *up*: A-C loses pairs and B-D gains them. This again moves about 9 of 10,000 pairs, and the bound is again 1.43.
+
+```diff
+  Pi = towns["narrow"]
+  x = float(count_arrow(utils.group_shares(Pi))[0])
+- changed = worst_change(Pi)                   # the tip moves left by 1.01 x
++ changed = utils.push_arrow_up(Pi, 1.01 * x)  # the tip moves up by 1.01 x
+  err, bound = misalignment_and_bound(changed, Pi, 1)
+```
+
+**What is the error?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.5 | 0.5 to 0.9 | 0.9 to 1.3 | 1.3 or more |
 '''
 
 
@@ -1788,12 +2650,14 @@ my_answers = {
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
     "Q4": "",  # "a" to "e"
+    "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
     "Q2": "",
     "Q3": "",
     "Q4": "",
+    "Q5": "",
 }
 
 
@@ -1802,7 +2666,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # ! TAGS: []
 
 r'''
-The next cell contains the key and scores your answers. Finish all four predictions first.
+The next cell contains the key and scores your answers. Finish all five predictions first.
 '''
 
 
@@ -1813,10 +2677,11 @@ The next cell contains the key and scores your answers. Finish all four predicti
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz
 quiz = Quiz({
-    "Q1": Interval("c", points=3),
-    "Q2": Interval("d", points=2),
-    "Q3": Interval("b", points=3),
-    "Q4": Interval("a", points=2),
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("e", points=2),
+    "Q3": Interval("a", points=2),
+    "Q4": Interval("d", points=2),
+    "Q5": Interval("b", points=2),
 })
 quiz.score(my_answers)
 
@@ -1829,47 +2694,70 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal - Q1: many nudges at a small gap</summary>
+<summary>Reveal - Q1: a town in between</summary>
 
-**Answer: c.** The 50 errors average **0.720**. Seed 0 gives 1.341 and seed 6 gives 0.081. The full range is 0.081 to 1.406. Even- and odd-numbered seeds separately average 0.730 and 0.711.
+**Answer: c.** The median error is **0.374**.
 
-**The mental model.** Part 2's selected pattern turned the leading line almost perpendicular to its original direction. Other patterns can favour the original line. For a rough scale, imagine the line turns freely in the plane of the first two modes.
-A sign fit leaves an acute angle $\theta$, so the error is the chord $\sqrt{2-2\cos\theta}=2\sin(\theta/2)$. Uniform angles from 0 to $\pi/2$ would give an average of $\frac{8}{\pi}(1-1/\sqrt{2})\approx0.746$. That's an estimate. Our noise needn't pick a uniform angle or keep the line in that plane.
+**The mental model.** What counts is the length of the true arrow compared with the size of the cloud. The arrow is 4 times longer than in the narrow town. The cloud shrinks like $1/\sqrt{\text{pairs}}$, so a cloud 4 times smaller needs 16 times more pairs.
+The new town with 10,000 pairs should therefore look like the narrow town with 160,000 pairs. In the sweep, the narrow town has 0.415 at 100,000 pairs and 0.109 at a million.
 
-If you chose e, you carried over the selected draw. If you chose a, you may have expected every positive gap to protect the line even when the change is large relative to the gap.
+If you chose d, you may have used the narrow town's error at 10,000 pairs, 0.80. If you chose b, you may have divided that error by 4. But 0.80 is about what random needles give. More noise can't push the *median* much higher, so at that level the error no longer tells you how large the noise is.
+
 </details>
 
 <details>
-<summary>Reveal - Q2: merging two states on the same side</summary>
+<summary>Reveal - Q2: two houses on the same side</summary>
 
-**Answer: d.** This deterministic merge gives **0.644** at `k = 2` and 0.000 at `k = 1`. Merging 0 with 12 at `k = 2` gives 1.418.
+**Answer: e.** The error is **0.638**. With one number per house it is 0.000.
 
-**The mental model.** The first split, AB against CD, assigns the same sign to states 0 and 6. The second, BC against DA, assigns opposite signs. In a convenient basis their rows are $(1,-1)$ and $(1,1)$.
-A merged observer has to represent both by the same point, even after rotation. The midpoint alone would cost a squared error of $(1+1)/24$, hence RMS at least $1/\sqrt{12}\approx0.289$. Reoptimising a whitened table moves other entries as well.
+**The mental model.** The first number is $+1$ for both houses. The second number belongs to BC | DA: it is $+1$ for house 0 and $-1$ for house 6. So the second direction sees the two houses as opposites, exactly as the first direction sees houses 0 and 12. That confusion cost 0.55 with one number per house, so expect something of the same size here.
 
-If you chose a or b, that lower bound already rules it out. If you chose c, the midpoint cost is a floor. If you chose e, compare with the 0 and 12 merge, which disturbs both splits.
+If you chose a, you carried over the result for one number. If you chose c, you may have computed only the direct damage. Two houses that have to meet halfway between $+1$ and $-1$ give $\sqrt{2/24}=0.29$. But the confused observer also has a different table, and its best answer moves for the other houses too.
+
+The figure below also shows houses 0 and 12 with two numbers: 1.418. That confusion costs one mixture of the first two splits so much of its score that a third split, AC | BD, takes its place. Then one of the two numbers is about something else entirely, and that alone costs $\sqrt2$.
+
 </details>
 
 <details>
-<summary>Reveal - Q3: a tied world in two dimensions</summary>
+<summary>Reveal - Q3: the tied town with two numbers per house</summary>
 
-**Answer: b.** The mean is **0.124** (range 0.039 to 0.252) across seeds 0 to 19, against 0.685 for one dimension with this choice of tied line. The unperturbed ring has $\mu_1=\mu_2$ and $\mu_2-\mu_3=0.107$.
+**Answer: a.** The median error is **0.108**, against 0.871 with one number per house.
 
-**The mental model.** The proof in Part 1 asks about the gap at the cut. For two observers with *identical* pairs the two-dimensional plane is unique and their optimal error is zero.
-When you perturb the pairs, rotations **inside** that plane still cost nothing, but a tilt **out** of it costs something. The gap below the plane now matches the wide ring's first gap. That suggests a modest error on this scale.
+**The mental model.** The two tied directions are now *both* kept. The observers still choose different mixtures inside this plane, but turning axes inside the kept plane costs nothing: the best rotation removes it.
+What remains is the tilt of the plane itself. The gap that matters is now the one below the *second* direction, $0.723-0.631=0.092$. That's as large as the wide town's gap.
 
-If you chose a, you may have applied exact uniqueness to changed pairs. If you chose d or e, you may have treated a tie inside the kept space like a tie at the cut. Even rounding can change the one-dimensional reference by selecting a different line in the original tied plane. The question scores only the two-dimensional mean.
+This is the practical advice behind the theorem: **cut where the spectrum has a gap.** With three numbers per house the error falls to 0.065, because the next eigenvalue is far below. And the "good" wide town does *worse* than the tied one with two numbers (0.139), because its gap below the second direction is only 0.046.
+
+If you chose d or e, you treated a tie inside the kept directions like a tie at the edge. If you expected exactly 0: the samples still differ, so the plane still moves a little.
+
 </details>
 
 <details>
-<summary>Reveal - Q4: doubling the difference between the kernels</summary>
+<summary>Reveal - Q4: two observers with a common source</summary>
 
-**Answer: a.** With the original ring second, the bound changes from 0.03998 to 0.07996. The measured error moves from 0.00106 to 0.00213. It uses **2.67%** of the new bound (seed 203).
+**Answer: d.** The median error is **0.127**, against 0.871 for separate piles.
 
-**The mental model.** Both norms in Eq. 3 are positively homogeneous. At fixed gap, doubling the difference therefore doubles the bound exactly. Part 2's small wide-ring nudges suggest that the error is approximately proportional to a small change along one direction.
-If so, its *share* should stay near the original $100\times 0.00106/0.03998\approx2.65\%$. The measured factor was 2.007. Eq. 3 alone never promised that.
+**The mental model.** The true arrow has length zero, so each observer follows the arrow of its own pile. Most of that arrow comes from the 9,000 shared pairs and is the *same* for both. Random errors in counts grow like the square root of the number of pairs.
+So the shared part has a size of about $\sqrt{9000}\approx95$ and each private part about $\sqrt{1000}\approx32$. The two private parts are independent, so together they separate the arrows by about $\sqrt2\times32\approx45$, almost half of the shared part.
+Only the sideways part of this separation turns an arrow. On average that is about 32 of the 45, one third of the shared part, so the angle between the arrows is about 18°. The needles turn half as far, 9°, and $2\sin(4.5°)=0.16$. This is a rough average (a root mean square), and the median is a little smaller.
 
-If you chose b, doubling the error while keeping the old bound would land there. If you chose e, compare the distance between the solid and dotted curves near the left of the plot.
+Now think about what the two observers agree *on*. The town has no favourite mixture. They agree about an accident in the data they share. If you see that two large models have similar representations, and both were trained on the web, then this is a rival explanation to "both found the structure of the world".
+
+If you chose c, you may have taken 10% of 0.871, because 10% of the pairs differ. If you chose e, you may have taken $\sqrt{0.1}$ of it, or the whole fan. Both start from 0.871, but that's the level of random needles, not the size of the noise. Start from the arrow instead.
+
+</details>
+
+<details>
+<summary>Reveal - Q5: the same push, straight up</summary>
+
+**Answer: b.** The error is **0.393**, with the same bound of 1.428.
+
+**The mental model.** The new arrow is $(x,\,1.01\,x)$. It points up and to the right, at 45°. The needle turns by half of that, 22.6°, and the error is $2\sin(11.3°)=0.39$. The push to the left had to turn the arrow by 180°, because it carried the tip across the cross.
+
+So the size of a change doesn't tell you the damage. The bound sees only the size, and it's the same for both. The *direction* of the push decides.
+
+If you chose e, you used the size alone. If you chose c, you may have forgotten to halve the angle: a needle at 45° gives 0.77. If you chose a, you may have thought that nothing happens until the tip reaches the cross. That's true for a push straight to the left: with half of the designed change the error is exactly 0.
+
 </details>
 '''
 
@@ -1881,23 +2769,19 @@ If you chose b, doubling the error while keeping the old bound would land there.
 r'''
 ## Try it yourself - reproduce one result
 
-Reproduce the two-dimensional part of Q3. Then change `k` or the tilt. Does the instability follow the name “tied” or the gap below the last direction you keep?
+Reproduce Q3, then change `k` and the town. Which combinations of town and `k` give observers that agree? Compare with the gap that the cell prints.
 
 ```python
-k = 2
-ring = utils.ring_world(TIED_TILT)
-errors = []
-for seed in range(20):
-    nudge = utils.marginal_preserving_noise(N_STATES, seed)
-    copy = utils.perturb_positives(ring, 1e-3, nudge)
-    errors.append(misalignment_and_bound(ring, copy, k)[0])
-print(utils.describe_world(ring, k))
-print(np.mean(errors))
+town, k, n_pairs = "tied", 2, 10_000
+_, mu = spectral_embedding(towns[town], k)
+runs = [misalignment_and_bound(utils.sample_pairs(towns[town], n_pairs, seed), utils.sample_pairs(towns[town], n_pairs, 1000 + seed), k) for seed in range(100)]
+print("gap below the last direction we keep:", float(mu[k] - mu[k + 1]))
+print("median error:", np.median([error for error, _ in runs]))
 ```
 
 ## The runs behind this quiz
 
-This cell repeats the four experiments and checks the answers. Compare the individual patterns with their mean in the first and third panels.
+This cell runs the five experiments and checks the key.
 '''
 
 
@@ -1911,57 +2795,45 @@ def interval_of(value: float, edges: list[float]) -> str:
     """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
     return "abcde"[bisect_right(edges, value)]
 
+def separate_piles(Pi: Tensor, n_pairs: int, k: int, n_runs: int = 100) -> list[float]:
+    """Errors between pairs of observers whose piles were drawn separately."""
+    return [misalignment_and_bound(utils.sample_pairs(Pi, n_pairs, seed), utils.sample_pairs(Pi, n_pairs, 1000 + seed), k)[0] for seed in range(n_runs)]
+
 started = time.perf_counter()
-Pi_narrow = utils.ring_world(NARROW_TILT)
-q1_values = [
-    misalignment_and_bound(Pi_narrow, utils.perturb_positives(Pi_narrow, 3e-3, utils.marginal_preserving_noise(N_STATES, seed)), 1)[0]
-    for seed in range(50)
-]
-q1_value = float(np.mean(q1_values))
-print(f"Q1: narrow gap, eps = 0.003, mean misalignment over 50 nudge patterns: {q1_value:.3f} (single draws {min(q1_values):.3f} to {max(q1_values):.3f})")
-print(f"    seeds 0 and 6: {q1_values[0]:.3f}, {q1_values[6]:.3f}. Even and odd means: {np.mean(q1_values[::2]):.3f}, {np.mean(q1_values[1::2]):.3f}")
-
-Pi_wide = utils.ring_world(WIDE_TILT)
-p_wide = Pi_wide.sum(1)
+q1 = separate_piles(utils.ring_world(0.04), 10_000, 1)
+print(f"Q1: tilt 0.04, 10,000 pairs, k = 1: median {np.median(q1):.3f} (even seeds {np.median(q1[::2]):.3f}, odd seeds {np.median(q1[1::2]):.3f})")
 q2 = {}
-for k, other in [(2, 6), (1, 6), (2, 12)]:
-    merged, index = utils.merge_states(Pi_wide, 0, other)
-    q2[(k, other)] = misalignment_and_bound(Pi_wide, utils.lift_merged_kernel(merged, index, p_wide), k)[0]
-q2_value = q2[(2, 6)]
-print(f"Q2: merge state 0 with state 6, k = 2: {q2_value:.3f}; with k = 1: {q2[(1, 6)]:.3f}; merge with state 12, k = 2: {q2[(2, 12)]:.3f}")
-
-Pi_tied = utils.ring_world(TIED_TILT)
-_, mu_tied = spectral_embedding(Pi_tied, 2)
-q3_gap = float(mu_tied[2] - mu_tied[3])
-q3_k2 = [
-    misalignment_and_bound(Pi_tied, utils.perturb_positives(Pi_tied, 1e-3, utils.marginal_preserving_noise(N_STATES, seed)), 2)[0]
-    for seed in range(20)
-]
-q3_k1 = [
-    misalignment_and_bound(Pi_tied, utils.perturb_positives(Pi_tied, 1e-3, utils.marginal_preserving_noise(N_STATES, seed)), 1)[0]
-    for seed in range(20)
-]
-q3_value = float(np.mean(q3_k2))
-print(f"Q3: tied world, mu_2 - mu_3 = {q3_gap:.3f}; mean misalignment over 20 nudge patterns, k = 2: {q3_value:.3f} ({min(q3_k2):.3f} to {max(q3_k2):.3f}); k = 1: {np.mean(q3_k1):.3f}")
-
-Pi2 = utils.ring_world(WIDE_TILT)
-Pi1 = utils.perturb_positives(Pi2, 3e-5, utils.marginal_preserving_noise(N_STATES))
-(err_old, bound_old), (err_new, bound_new) = misalignment_and_bound(Pi1, Pi2, 1), misalignment_and_bound(2 * Pi1 - Pi2, Pi2, 1)
-q4_value = 100 * err_new / bound_new
-print(f"Q4: bound {bound_old:.5f} -> {bound_new:.5f}, ratio {bound_new / bound_old:.3f}; measured misalignment {err_old:.5f} -> {err_new:.5f}, ratio {err_new / err_old:.3f}; new error / new bound: {q4_value:.2f}%")
+for other, k in [(6, 2), (6, 1), (12, 2)]:
+    merged, index = utils.merge_states(towns["wide"], 0, other)
+    q2[(other, k)] = misalignment_and_bound(towns["wide"], utils.lift_merged_kernel(merged, index, towns["wide"].sum(1)), k)[0]
+print(f"Q2: confuse 0 and 6: k = 2 {q2[(6, 2)]:.3f}, k = 1 {q2[(6, 1)]:.3f}. Confuse 0 and 12, k = 2: {q2[(12, 2)]:.3f}")
+q3 = {k: separate_piles(towns["tied"], 10_000, k) for k in (1, 2, 3)}
+wide_two = separate_piles(towns["wide"], 10_000, 2)
+print(f"Q3: tied town, 10,000 pairs: " + ", ".join(f"k = {k} median {np.median(v):.3f}" for k, v in q3.items())
+      + f" (k = 2: even seeds {np.median(q3[2][::2]):.3f}, odd seeds {np.median(q3[2][1::2]):.3f}). Wide town, k = 2: {np.median(wide_two):.3f}")
+q4 = [misalignment_and_bound(*utils.sample_overlapping_pairs(towns["tied"], 9_000, 1_000, seed), 1)[0] for seed in range(400)]
+print(f"Q4: tied town, 9,000 of 10,000 pairs shared: median {np.median(q4):.3f} (even seeds {np.median(q4[::2]):.3f}, odd seeds {np.median(q4[1::2]):.3f})")
+x = float(count_arrow(utils.group_shares(towns["narrow"]))[0])
+up = utils.push_arrow_up(towns["narrow"], 1.01 * x)
+half = towns["narrow"] + 0.5 * (worst_change(towns["narrow"]) - towns["narrow"])
+q5, q5_bound = misalignment_and_bound(up, towns["narrow"], 1)
+q5_half, _ = misalignment_and_bound(half, towns["narrow"], 1)
+moved = 10_000 * float((up - towns["narrow"]).clamp_min(0).sum())
+print(f"Q5: push up by 1.01 x: {moved:.1f} of 10,000 pairs moved, error {q5:.3f}, bound {q5_bound:.3f}. Half of the push to the left: error {q5_half:.3f}")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 
-utils.plot_quiz_runs(
-    q1={"per nudge pattern": q1_values, "mean": [q1_value]},
-    q2={"state 6, k = 2": [q2_value], "state 6, k = 1": [q2[(1, 6)]], "state 12, k = 2": [q2[(2, 12)]]},
-    q3={"k = 2": q3_k2, "mean (2)": [q3_value], "k = 1": q3_k1, "mean (1)": [np.mean(q3_k1)]},
-    q4={"original": [100 * err_old / bound_old], "doubled": [q4_value]},
-)
+utils.plot_quiz_runs([
+    ("Q1. Tilt 0.04", {"10,000 pairs": q1}),
+    ("Q2. Confuse two houses, wide", {"0, 6\nk = 1": [q2[(6, 1)]], "0, 6\nk = 2": [q2[(6, 2)]], "0, 12\nk = 2": [q2[(12, 2)]]}),
+    ("Q3. Tied town, 10,000 pairs", {f"k = {k}": v for k, v in q3.items()}),
+    ("Q4. Tied town, k = 1", {"separate\npiles": q3[1], "90%\nshared": q4}),
+    ("Q5. One push, narrow town", {"left,\nhalf": [q5_half], "up": [q5], "left": [aimed["your change, narrow"][0]]}),
+])
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.30, 0.55, 0.85, 1.10], "Q2": [0.01, 0.25, 0.50, 1.0],
-         "Q3": [0.01, 0.30, 0.60, 1.0], "Q4": [5, 10, 25, 50]}
-measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4": q4_value}
+EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.2, 0.4, 0.7, 1.0],
+         "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.2, 0.5, 0.9, 1.3]}
+measured = {"Q1": np.median(q1), "Q2": q2[(6, 2)], "Q3": np.median(q3[2]), "Q4": np.median(q4), "Q5": q5}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
@@ -1985,29 +2857,30 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: narrow gap, eps = 0.003, mean misalignment over 50 nudge patterns: 0.720 (single draws 0.081 to 1.406)
-    seeds 0 and 6: 1.341, 0.081. Even and odd means: 0.730, 0.711
-Q2: merge state 0 with state 6, k = 2: 0.644; with k = 1: 0.000; merge with state 12, k = 2: 1.418
-Q3: tied world, mu_2 - mu_3 = 0.107; mean misalignment over 20 nudge patterns, k = 2: 0.124 (0.039 to 0.252); k = 1: 0.685
-Q4: bound 0.03998 -&gt; 0.07996, ratio 2.000; measured misalignment 0.00106 -&gt; 0.00213, ratio 2.007; new error / new bound: 2.67%
-key runs took 0 s
-The key matches the runs: {'Q1': 'c', 'Q2': 'd', 'Q3': 'b', 'Q4': 'a'}
-whole notebook so far: 3 s</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: tilt 0.04, 10,000 pairs, k = 1: median 0.374 (even seeds 0.373, odd seeds 0.374)
+Q2: confuse 0 and 6: k = 2 0.638, k = 1 0.000. Confuse 0 and 12, k = 2: 1.418
+Q3: tied town, 10,000 pairs: k = 1 median 0.871, k = 2 median 0.108, k = 3 median 0.065 (k = 2: even seeds 0.104, odd seeds 0.115). Wide town, k = 2: 0.139
+Q4: tied town, 9,000 of 10,000 pairs shared: median 0.127 (even seeds 0.128, odd seeds 0.126)
+Q5: push up by 1.01 x: 9.3 of 10,000 pairs moved, error 0.393, bound 1.428. Half of the push to the left: error 0.000
+key runs took 2 s
+The key matches the runs: {'Q1': 'c', 'Q2': 'e', 'Q3': 'a', 'Q4': 'd', 'Q5': 'b'}
+whole notebook so far: 19 s</pre>
 
 </details>
 
 <details><summary>Help - how should I read this figure?</summary>
 
-Q1 and Q3 show the errors for each pattern and their means separately. The one-dimensional reference in Q3 depends on the basis selected at the tie. Q2 compares three deterministic merges. Q4 uses percentages. Near-equal heights mean the *share* has barely moved even though the absolute error changed.
+A small dot is one pair of observers, and a black bar is the median. A diamond is a result without any randomness. All panels share the same vertical axis. For `k = 1` the worst case is 1.41, for `k = 2` it is 2.
 
 </details>
 
 ## What this quiz tested
 
-- One selected perturbation can be misleading about the mean over new directions.
-- Which distinctions a merge destroys depends on how many modes you keep.
-- A unique solution for fixed data can still move when those data change.
-- A measured error and a bound can grow together without being close in size.
+- What counts is the length of the true arrow compared with the noise, not the gap alone.
+- Which distinctions survive depends on how many numbers you keep.
+- A tie *inside* the directions you keep is harmless. A tie at the edge is not.
+- Two observers can agree because they share data, not because they found the same truth.
+- The size of a change isn't its damage. What counts is how far it turns the arrow, and the needle turns half as far.
 '''
 
 
@@ -2025,6 +2898,52 @@ r'''
 # ! TAGS: []
 
 r'''
+## Does this happen in trained models?
+
+Our observers are tables with 24 numbers. Two results suggest that the same thing happens in real networks.
+
+- [Figure 6 of the paper](https://arxiv.org/pdf/2610.39302#page=8) aligns an image encoder and a text encoder with one rotation and then looks at each direction separately. The correlation is 0.70 along the first principal direction of the text embedding and falls to about 0.1 by the 60th.
+  The authors read this as "directions separated by large gaps are protected". They also name a rival explanation: noise in directions with little variance would give the same picture. Which experiment from Part 2 could tell the two apart?
+- [Li et al., *Convergent Learning*](https://arxiv.org/abs/1511.07543) trained the same convolutional network from different random starts. They report that groups of units often span the same low-dimensional subspace in several networks, while the single units inside it differ. That is our fan of needles in one plane.
+
+### Try it on GPT-2
+
+This optional snippet loads GPT-2 small (about 550 MB if you don't have it). It takes the 50,257 token embeddings, draws two separate halves of 16,000 tokens each, and computes the principal directions of each half.
+These are eigenvectors too, of the covariance matrix. For each direction it prints the gap to the next eigenvalue and how well the two halves agree (1 means the same direction, 0 a right angle).
+
+**Make a prediction first:** which directions will agree?
+
+```python
+from transformers import GPT2Model
+W = GPT2Model.from_pretrained("gpt2").wte.weight.detach().double()
+
+def principal_directions(X):
+    X = X - X.mean(0)
+    return t.linalg.eigh(X.T @ X / len(X)).eigenvectors.flip(1)
+
+single, plane = [], []
+for seed in range(20):
+    order = t.randperm(len(W), generator=make_generator(seed))
+    first, second = principal_directions(W[order[:16_000]]), principal_directions(W[order[16_000:32_000]])
+    single.append((first[:, :14] * second[:, :14]).sum(0).abs())
+    plane.append(t.linalg.svdvals(first[:, 9:11].T @ second[:, 9:11]))
+X = W - W.mean(0)
+mu = t.linalg.eigvalsh(X.T @ X / len(X)).flip(0)
+for i in range(14):
+    print(f"direction {i + 1:>2}: gap to the next {100 * float(1 - mu[i + 1] / mu[i]):5.1f}%, agreement {float(t.stack(single)[:, i].median()):.2f}")
+print("directions 10 and 11 as a plane:", t.stack(plane).median(0).values)
+```
+
+<details><summary>Answer</summary>
+
+In our run (a minute on a CPU), directions 1 to 9 agree with 0.85 or more. Then comes a sharp drop. Directions 10 and 11 agree only with 0.36 and 0.39, although directions 12 to 14 recover to between 0.52 and 0.70. The 10th and 11th eigenvalues differ by only 0.9%, the smallest gap in the list.
+As a *plane*, the two do much better: the cosines of its two angles are 0.90 and 0.73. They aren't perfect, because the 12th eigenvalue is close as well.
+
+So "the 10th principal component of GPT-2's embeddings" is hardly a property of GPT-2. It depends on which tokens you happened to use. The plane is more trustworthy. Before you interpret a single direction, look at the gaps around it.
+Note what this doesn't show: here the *samples of tokens* differ, not two trained models.
+
+</details>
+
 ## The paper's Flickr experiment
 
 In [Section 3.1 and Figure 5](https://arxiv.org/pdf/2610.39302#page=8), Balestriero and LeCun train separate image and text encoders. They fit a rotation on 1,014 validation pairs and retrieve a caption from 1,000 test candidates.
@@ -2051,16 +2970,19 @@ For each, write down the claim with its number, the comparison it rests on, the 
 
 ## What this lesson doesn't show
 
-The 24-state ring, its 96 state-colour observations, the 30-state transfer trials and the random kernel pairs all give us exact pair probabilities. Part 1 trains tables with L-BFGS against this population loss.
-We haven't trained a deep network or estimated error from a finite training sample. Held-out states test a rotation fitted elsewhere, while all states enter the representations.
+- We never trained a deep network. In Part 1 the observers are tables trained on the exact loss. In Part 2 they are the exact best answers for a sampled table. A real encoder adds its own preferences and training errors.
+- All pairs in a pile are drawn independently from one fixed table. Real data sets come from different sources, so their differences don't shrink with more data.
+- We chose the ring so that two splits compete. The plane, the needle and the two count formulas belong to this town. Eq. 3 and the role of the eigengap don't depend on it.
+- Our largest random-world error was 16% of its bound, the paper's 18%. Both numbers depend on how the worlds were drawn.
+- An unsolved exercise for you: your designed change was tight only at the point where the bound equals the worst possible error. How much of the bound can a designed change use while the bound is still below $\sqrt2$? (Push the arrow tip up instead of left, and think about the tangent to a circle.)
 
-Our largest random-world error was 16.3% of its bound. The paper's 18% comes from a different distribution of worlds. Neither number is a universal guarantee. At a tie the residual also depends on the reference direction and the particular perturbation.
 For measurements on real models with other training rules, see [19.2](../../../chapter19_platonic_representation_hypothesis/exercises/part2_do_real_models_converge/19.2_Do_Real_Models_Converge_Replicate_and_Critique_the_PRH_exercises.ipynb).
 
 ## Further reading
 
 - Balestriero and LeCun, [*Proving and Improving the Platonic Representation Hypothesis with JEPAs*](https://arxiv.org/abs/2610.39302) (2026): Theorems 1 and 2 and Eq. 3.
 - Huh et al., [*The Platonic Representation Hypothesis*](https://arxiv.org/abs/2405.07987) (2024): the hypothesis.
+- Li et al., [*Convergent Learning: Do different neural networks learn the same representations?*](https://arxiv.org/abs/1511.07543) (2015): shared subspaces, different units.
 - Ziyin and Chuang, [*Proof of a perfect platonic representation hypothesis*](https://arxiv.org/abs/2507.01098) (2025): a proof for deep linear networks.
 - Balestriero and LeCun, [*LeJEPA*](https://arxiv.org/abs/2511.08544) (2025): SIGReg.
 '''

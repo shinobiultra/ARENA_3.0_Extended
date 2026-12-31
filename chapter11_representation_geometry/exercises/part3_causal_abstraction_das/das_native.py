@@ -74,6 +74,8 @@ def capture_native(model, tokenizer, rows, layers=(3, 6, 9), batch_size=16):
     ):
         raise ValueError("Choose distinct native transformer block inputs.")
     tokens, positions = encode_rows(tokenizer, rows)
+    device = next(model.parameters()).device
+    tokens, positions = {key: value.to(device) for key, value in tokens.items()}, positions.to(device)
     hidden = {layer: [] for layer in layers}
     masks, logits = [], []
     for start in range(0, len(rows), batch_size):

@@ -16,56 +16,153 @@ PACKAGE = "chapter8_automated_circuits.exercises.part6_sparse_feature_circuits"
 tests = importlib.import_module(f"{PACKAGE}.tests")
 solutions = importlib.import_module(f"{PACKAGE}.solutions")
 
-# Part 1
+# Part 1: the rescue map
 
 
-def _patch_whole_source(clean_src, corrupt_src, edges, metric):
-    receivers = clean_src @ edges
-    base = metric(receivers)
-    scores = t.zeros_like(edges)
-    for i in range(edges.shape[0]):
-        for j in range(edges.shape[1]):
-            patched = receivers - (clean_src[i] - corrupt_src[i]) * edges[i]
-            scores[i, j] = base - metric(patched)
-    return scores
+def _map_normalises_per_prompt(metric_from, plural_resid, singular_resid):
+    m_p, m_s = metric_from(plural_resid[0], 0), metric_from(singular_resid[0], 0)
+    out = t.zeros(len(singular_resid), singular_resid[0].shape[1])
+    for layer in range(out.shape[0]):
+        for position in range(out.shape[1]):
+            patched = singular_resid[layer].clone()
+            patched[:, position] = plural_resid[layer][:, position]
+            out[layer, position] = ((metric_from(patched, layer) - m_s) / (m_p - m_s)).mean()
+    return out
 
 
-def _patch_forgets_weight(clean_src, corrupt_src, edges, metric):
-    receivers = clean_src @ edges
-    base = metric(receivers)
-    scores = t.zeros_like(edges)
-    for i in range(edges.shape[0]):
-        for j in range(edges.shape[1]):
-            patched = receivers.clone()
-            patched[j] -= clean_src[i] - corrupt_src[i]
-            scores[i, j] = base - metric(patched)
-    return scores
+def _map_starts_from_plural(metric_from, plural_resid, singular_resid):
+    return solutions.rescue_map(metric_from, singular_resid, plural_resid)
 
 
-def _patch_sign_flipped(clean_src, corrupt_src, edges, metric):
-    return -solutions.exact_edge_patch_scores(clean_src, corrupt_src, edges, metric)
+def _map_edits_in_place(metric_from, plural_resid, singular_resid):
+    m_p, m_s = metric_from(plural_resid[0], 0), metric_from(singular_resid[0], 0)
+    out = t.zeros(len(singular_resid), singular_resid[0].shape[1])
+    for layer in range(out.shape[0]):
+        for position in range(out.shape[1]):
+            singular_resid[layer][:, position] = plural_resid[layer][:, position]
+            out[layer, position] = solutions.recovered_share(metric_from(singular_resid[layer], layer), m_p, m_s)
+    return out
 
 
-def _ig_gradient_at_corrupt(clean_src, corrupt_src, edges, metric, steps=1):
-    r_clean, r_corrupt = clean_src @ edges, corrupt_src @ edges
-    grad_sum = t.zeros_like(r_clean)
-    for k in range(steps):
-        point = (r_corrupt + k / steps * (r_clean - r_corrupt)).requires_grad_(True)
-        metric(point).backward()
-        grad_sum += point.grad
-    return (clean_src - corrupt_src)[:, None] * edges * (grad_sum / steps)[None, :]
+def _map_always_layer_zero(metric_from, plural_resid, singular_resid):
+    first = {layer: plural_resid[0] for layer in plural_resid}
+    return solutions.rescue_map(metric_from, first, {layer: singular_resid[0] for layer in singular_resid})
 
 
-def _ig_forgets_edge_weight(clean_src, corrupt_src, edges, metric, steps=1):
-    scores = solutions.edge_scores_ig(clean_src, corrupt_src, edges, metric, steps)
-    return scores / t.where(edges == 0, t.ones_like(edges), edges)
+def _map_written_differently(metric_from, plural_resid, singular_resid):
+    """Correct, with masks and einsum-free arithmetic instead of slices."""
+    m_p, m_s = metric_from(plural_resid[0], 0).mean(), metric_from(singular_resid[0], 0).mean()
+    rows = []
+    for layer in sorted(singular_resid):
+        base, change = singular_resid[layer], plural_resid[layer] - singular_resid[layer]
+        eye = t.eye(base.shape[1])
+        rows.append([(metric_from(base + change * eye[p][None, :, None], layer).mean() - m_s) / (m_p - m_s) for p in range(base.shape[1])])
+    return t.tensor([[float(v) for v in row] for row in rows])
 
 
-def _ig_no_average(clean_src, corrupt_src, edges, metric, steps=1):
-    return solutions.edge_scores_ig(clean_src, corrupt_src, edges, metric, 1)
+# Part 2: features on one token
 
 
-# Part 2
+def _solo_uses_mean_change(metric_from, sae, plural_resid, singular_resid, layer, position, candidates):
+    delta = (sae.encode(plural_resid[:, position]) - sae.encode(singular_resid[:, position])).mean(0)
+    m_p, m_s = metric_from(plural_resid, layer), metric_from(singular_resid, layer)
+    out = []
+    for feature in candidates.tolist():
+        patched = singular_resid.clone()
+        patched[:, position] += delta[feature] * sae.W_dec[feature]
+        out.append(solutions.recovered_share(metric_from(patched, layer), m_p, m_s))
+    return t.tensor(out)
+
+
+def _solo_accumulates(metric_from, sae, plural_resid, singular_resid, layer, position, candidates):
+    delta = sae.encode(plural_resid[:, position]) - sae.encode(singular_resid[:, position])
+    m_p, m_s = metric_from(plural_resid, layer), metric_from(singular_resid, layer)
+    patched, out = singular_resid.clone(), []
+    for feature in candidates.tolist():
+        patched[:, position] += delta[:, feature, None] * sae.W_dec[feature]
+        out.append(solutions.recovered_share(metric_from(patched, layer), m_p, m_s))
+    return t.tensor(out)
+
+
+def _solo_every_position(metric_from, sae, plural_resid, singular_resid, layer, position, candidates):
+    delta = sae.encode(plural_resid) - sae.encode(singular_resid)
+    m_p, m_s = metric_from(plural_resid, layer), metric_from(singular_resid, layer)
+    return t.tensor(
+        [
+            solutions.recovered_share(metric_from(singular_resid + delta[..., [f]] * sae.W_dec[f], layer), m_p, m_s)
+            for f in candidates.tolist()
+        ]
+    )
+
+
+def _solo_written_differently(metric_from, sae, plural_resid, singular_resid, layer, position, candidates):
+    """Correct: replaces the feature vector and decodes the change."""
+    f_p, f_s = sae.encode(plural_resid[:, position]), sae.encode(singular_resid[:, position])
+    m_p, m_s = metric_from(plural_resid, layer).mean(), metric_from(singular_resid, layer).mean()
+    out = []
+    for feature in candidates:
+        new = f_s.clone()
+        new[:, feature] = f_p[:, feature]
+        push = t.zeros_like(singular_resid)
+        push[:, position] = (new - f_s) @ sae.W_dec
+        out.append((metric_from(singular_resid + push, layer).mean() - m_s) / (m_p - m_s))
+    return t.stack(out)
+
+
+def _rescue_variant(**changes):
+    """A wrong rescue: the solution with one entry computed differently."""
+
+    def fn(metric_from, sae, plural, singular, layer, position, ranked, k, donor, generator, draws=20):
+        args = (metric_from, sae, plural, singular, layer, position, ranked, k, donor, generator, draws)
+        out = solutions.rescue_with_controls(*args)
+        m_p, m_s = metric_from(plural, layer), metric_from(singular, layer)
+        f_p, f_s = sae.encode(plural[:, position]), sae.encode(singular[:, position])
+        top = ranked[:k]
+
+        def share(push, where):
+            patched = singular.clone()
+            patched[:, where] += push
+            return solutions.recovered_share(metric_from(patched, layer), m_p, m_s)
+
+        if changes.get("one_feature"):
+            out["top features"] = share((f_p - f_s)[:, ranked[k - 1 : k]] @ sae.W_dec[ranked[k - 1 : k]], position)
+        if changes.get("later_encoded_there"):
+            there = sae.encode(plural[:, position + 1]) - sae.encode(singular[:, position + 1])
+            out["one word later"] = share(there[:, top] @ sae.W_dec[top], position + 1)
+        if changes.get("donor_minus_donor"):
+            out["other plural"] = share((f_p[donor] - f_s[donor])[:, top] @ sae.W_dec[top], position)
+        if changes.get("singular_from_plural_base"):
+            out["other singular"] = share((f_s[donor] - f_p)[:, top] @ sae.W_dec[top], position)
+        if changes.get("random_mean"):
+            out["random features"] = [sum(out["random features"]) / draws]
+        if changes.get("same_draw"):
+            out["random features"] = out["random features"][:1] * draws
+        return out
+
+    fn.__name__ = "rescue_" + next(iter(changes))
+    return fn
+
+
+def _rescue_written_differently(metric_from, sae, plural, singular, layer, position, ranked, k, donor, generator, draws=20):
+    """Correct: masks over all features, additions on a zero tensor, and draws made one at a time."""
+    f_p, f_s = sae.encode(plural[:, position]), sae.encode(singular[:, position])
+    m_p, m_s = metric_from(plural, layer).mean(), metric_from(singular, layer).mean()
+
+    def run(source, ids, where):
+        mask = t.zeros(f_s.shape[1])
+        mask[ids] = 1
+        push = t.zeros_like(singular)
+        push[:, where] = ((source - f_s) * mask) @ sae.W_dec
+        return ((metric_from(singular + push, layer).mean() - m_s) / (m_p - m_s)).item()
+
+    out = {"other plural": run(f_p[donor], ranked[:k], position), "other singular": run(f_s[donor], ranked[:k], position)}
+    out["random features"] = []
+    for _ in range(draws):
+        out["random features"].append(run(f_p, ranked[t.randperm(len(ranked), generator=generator)[:k]], position))
+    out["top features"], out["one word later"] = run(f_p, ranked[:k], position), run(f_p, ranked[:k], position + 1)
+    return out
+
+
 
 
 def _nodes_without_error(sae, resid):
@@ -93,59 +190,49 @@ def _layer_scores_grad_not_projected(sae, clean_resid, corrupt_resid, grad):
     return ((f_c - f_k) * grad.sum(-1, keepdim=True)).mean(0), error_scores
 
 
-def _threshold_strict(feature_scores, error_scores, tau):
-    return [s.abs() > tau for s in feature_scores], error_scores.abs() > tau
-
-
-def _threshold_positive_only(feature_scores, error_scores, tau):
-    return [s >= tau for s in feature_scores], error_scores >= tau
-
-
-def _restrict_keeps_all_error(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
+def _restrict_keeps_all_error(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error, fixed=None):
     features, error = solutions.sae_nodes_with_error(sae, resid)
     features = t.where(keep_features, features, corrupt_features)
     return sae.decode(features) + error
 
 
-def _restrict_swapped(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
+def _restrict_swapped(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error, fixed=None):
     features, error = solutions.sae_nodes_with_error(sae, resid)
     features = t.where(keep_features, corrupt_features, features)
     error = t.where(keep_error[..., None], corrupt_error, error)
     return sae.decode(features) + error
 
 
-def _restrict_drops_error_everywhere(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
+def _restrict_drops_error_everywhere(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error, fixed=None):
     features, _ = solutions.sae_nodes_with_error(sae, resid)
     features = t.where(keep_features, features, corrupt_features)
     return sae.decode(features)
 
 
-def _random_graph_too_big(masks, pool, generator):
-    return solutions.random_graph_like([m | m for m in masks], [p.clone() for p in pool], generator)[:-1] + [masks[-1]]
+def _restrict_ignores_fixed_error(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error, fixed=None):
+    return solutions.restrict_to_graph(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error)
 
 
-def _random_graph_outside_pool(masks, pool, generator):
-    everything = [t.ones_like(p) for p in pool]
-    return solutions.random_graph_like(masks, everything, generator)
+def _restrict_fixed_error_everywhere(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error, fixed=None):
+    if fixed is None:
+        return solutions.restrict_to_graph(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error)
+    features = t.where(keep_features, sae.encode(resid), corrupt_features)
+    return sae.decode(features) + fixed
 
 
-def _random_graph_copies_graph(masks, pool, generator):
-    return [m.clone() for m in masks]
+def _blank_metric_not_score(b_U, are_id, is_id, m_full, m_empty):
+    return (b_U[are_id] - b_U[is_id]).item()
 
 
-def _skip_ignores_gate(delta_up, W_dec_up, W_enc_down, gate, grad_down):
-    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, t.ones_like(gate), grad_down)
+def _blank_assumes_zero_metric(b_U, are_id, is_id, m_full, m_empty):
+    return -m_empty / (m_full - m_empty)
 
 
-def _skip_sums_over_prompts(delta_up, W_dec_up, W_enc_down, gate, grad_down):
-    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, gate, grad_down) * delta_up.shape[0]
+def _blank_wrong_sign(b_U, are_id, is_id, m_full, m_empty):
+    return solutions.blank_model_score(b_U, is_id, are_id, m_full, m_empty)
 
 
-def _skip_ignores_downstream_gradient(delta_up, W_dec_up, W_enc_down, gate, grad_down):
-    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, gate, t.ones_like(grad_down))
-
-
-# Part 3
+# Part 4
 
 
 def _probe_not_raw_units(x, y, steps=300):
@@ -186,11 +273,32 @@ def _ablate_does_nothing(x_train, y_train, f_train, W_dec, ids, x_test, y_test, 
 
 CASES = [
     (
-        "test_exact_edge_patch_scores",
-        "exact_edge_patch_scores",
-        [_patch_whole_source, _patch_forgets_weight, _patch_sign_flipped],
+        "test_rescue_map",
+        "rescue_map",
+        [_map_normalises_per_prompt, _map_starts_from_plural, _map_edits_in_place, _map_always_layer_zero],
     ),
-    ("test_edge_scores_ig", "edge_scores_ig", [_ig_gradient_at_corrupt, _ig_forgets_edge_weight, _ig_no_average]),
+    (
+        "test_single_feature_rescues",
+        "single_feature_rescues",
+        [_solo_uses_mean_change, _solo_accumulates, _solo_every_position],
+    ),
+    (
+        "test_rescue_with_controls",
+        "rescue_with_controls",
+        [
+            _rescue_variant(one_feature=True),
+            _rescue_variant(later_encoded_there=True),
+            _rescue_variant(donor_minus_donor=True),
+            _rescue_variant(singular_from_plural_base=True),
+            _rescue_variant(random_mean=True),
+            _rescue_variant(same_draw=True),
+        ],
+    ),
+    (
+        "test_blank_model_score",
+        "blank_model_score",
+        [_blank_metric_not_score, _blank_assumes_zero_metric, _blank_wrong_sign],
+    ),
     ("test_sae_nodes_with_error", "sae_nodes_with_error", [_nodes_without_error, _nodes_error_of_half_reconstruction]),
     (
         "test_layer_node_scores",
@@ -198,17 +306,16 @@ CASES = [
         [_layer_scores_skip_error, _layer_scores_wrong_direction, _layer_scores_grad_not_projected],
     ),
     (
-        "test_skip_edge_scores",
-        "skip_edge_scores",
-        [_skip_ignores_gate, _skip_sums_over_prompts, _skip_ignores_downstream_gradient],
-    ),
-    ("test_threshold_feature_graph", "threshold_feature_graph", [_threshold_strict, _threshold_positive_only]),
-    (
         "test_restrict_to_graph",
         "restrict_to_graph",
-        [_restrict_keeps_all_error, _restrict_swapped, _restrict_drops_error_everywhere],
+        [
+            _restrict_keeps_all_error,
+            _restrict_swapped,
+            _restrict_drops_error_everywhere,
+            _restrict_ignores_fixed_error,
+            _restrict_fixed_error_everywhere,
+        ],
     ),
-    ("test_random_graph_like", "random_graph_like", [_random_graph_outside_pool, _random_graph_copies_graph]),
     ("test_train_probe", "train_probe", [_probe_not_raw_units, _probe_without_training]),
     (
         "test_probe_feature_attribution",
@@ -232,3 +339,44 @@ def test_solution_passes(test_name, solution_name, _wrong):
 def test_wrong_variant_fails(test_name, wrong):
     with pytest.raises((AssertionError, RuntimeError, ValueError, TypeError)):
         getattr(tests, test_name)(wrong)
+
+
+@pytest.mark.parametrize(
+    "test_name, other",
+    [
+        ("test_rescue_map", _map_written_differently),
+        ("test_single_feature_rescues", _solo_written_differently),
+        ("test_rescue_with_controls", _rescue_written_differently),
+    ],
+)
+def test_other_correct_solution_passes(test_name, other):
+    getattr(tests, test_name)(other)
+
+
+def test_noun_lists_reject_nouns_that_cannot_separate_the_labels():
+    good = (["men", "women", "children", "feet"], ["bus", "boss", "glass", "gas"])
+    tests.test_noun_lists(*good, lambda word: True)
+    for plural, singular in ((good[0][:3], good[1]), ([*good[0], "keys"], good[1]), (good[0], [*good[1], "key"])):
+        with pytest.raises(AssertionError):
+            tests.test_noun_lists(plural, singular, lambda word: True)
+    with pytest.raises(AssertionError):
+        tests.test_noun_lists(*good, lambda word: word != "gas")
+
+
+def test_random_graph_like_matches_size_and_pool():
+    masks = [t.zeros(2, 5, dtype=t.bool), t.zeros(2, 5, dtype=t.bool)]
+    masks[0][0, :3] = True
+    pool = [t.ones(2, 5, dtype=t.bool), t.ones(2, 5, dtype=t.bool)]
+    pool[1][0] = False
+    generator = t.Generator().manual_seed(0)
+    drawn = [solutions.random_graph_like(masks, pool, generator) for _ in range(20)]
+    for graph in drawn:
+        assert sum(int(m.sum()) for m in graph) == 3
+        assert all(not (m & ~p).any() for m, p in zip(graph, pool))
+    assert len({tuple(t.cat([m.flatten() for m in graph]).tolist()) for graph in drawn}) > 5
+
+
+def test_agreement_nouns_are_disjoint_and_quiz_uses_no_discovery_noun():
+    utils = importlib.import_module(f"{PACKAGE}.utils")
+    assert not set(utils.DISCOVERY_NOUNS) & set(utils.HELDOUT_NOUNS)
+    assert len(set(utils.DISCOVERY_NOUNS)) == len(set(utils.HELDOUT_NOUNS)) == 20

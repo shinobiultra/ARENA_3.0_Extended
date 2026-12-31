@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A board as constraints', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Two models', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Peers and candidates', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Edit a candidate', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Waves and dominoes', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'A network that answers all at once', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'When does each blank know?', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Change a digit nobody wrote', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The third domino', 'icon': '5-circle-fill', 'subtitle': ''},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

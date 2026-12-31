@@ -73,6 +73,13 @@ WRONG = [
     ("fit_pca", "test_pca_fits_only_training_and_preserves_total_variance", "mean = x.mean(0)", "mean = t.zeros_like(x.mean(0))"),
     ("fit_pca", "test_pca_fits_only_training_and_preserves_total_variance", "energy[:components] / energy.sum()", "energy[:components] / energy[:components].sum()"),
     ("fit_pca", "test_pca_fits_only_training_and_preserves_total_variance", "vh[:components].T", "u[:, :components]"),
+    ("fit_pca", "test_pca_fits_only_training_and_preserves_total_variance", "t.linalg.svd(x - mean, full_matrices=False)", "t.linalg.svd(x, full_matrices=False)"),
+    ("fit_pca", "test_pca_fits_only_training_and_preserves_total_variance", "vh[:components].T", "vh[:components].flip(0).T"),
+    ("knn_predictions", "test_calendar_order_null_is_distinct_from_class_identification", "return classes[votes.argmax(-1)]", "return t.arange(len(test))"),
+    ("knn_predictions", "test_calendar_order_null_is_distinct_from_class_identification", "[:, :k]", "[:, :1]"),
+    ("intervention_success", "test_intervention_success", '"margin": float(margin.mean())', '"margin": float(margin[0])'),
+    ("intervention_success", "test_intervention_success", "top_ids.eq(pairs.calendar_ids[pairs.desired])", "top_ids.eq(pairs.desired + 5)"),
+    ("intervention_success", "test_intervention_success", "calendar_logits, top_ids = model(edited)", "calendar_logits, top_ids = model(edited); model(edited)"),
     ("fit_ridge_coordinates", "test_ridge_has_unpenalized_intercept_and_known_shrinkage", "mean, bias = x.mean(0), targets.mean(0)", "mean, bias = x.mean(0), t.zeros_like(targets.mean(0))"),
     ("coordinate_r2", "test_ridge_has_unpenalized_intercept_and_known_shrinkage", "return 1 - (targets - predictions).square().sum() / denominator", "return 1 - ((targets - predictions).square().sum() / denominator).clamp(0, 1)"),
     ("angular_predictions", "test_angles_wrap_around_and_zero_abstains", ".remainder(period)", ".clamp(0, period - 1)"),
@@ -128,3 +135,107 @@ def test_make_tsne_lie_wrong_variants_fail(sol, tests_mod):
 def test_forward_without_padding_check_fails(sol, tests_mod):
     unchecked = variant(sol, "forward_with_residual_replacement", "current = gather_token_positions(hidden, positions, encoded['attention_mask'])", "current = replacement")
     assert fails(tests_mod.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks, unchecked), "padding positions must be rejected"
+
+
+def test_hooks_that_touch_the_wrong_tokens_or_boundaries_fail(sol, tests_mod):
+    test = tests_mod.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks
+    extra = variant(sol, "forward_with_residual_replacement", "return (modified, *args[1:])", "modified[:, 0] += 1; return (modified, *args[1:])")
+    assert fails(test, extra), "a hook that also changes the first token"
+    test = tests_mod.test_native_capture_preserves_baseline_and_cleans_up_on_failure
+    first_only = variant(sol, "capture_residual_positions", "t.stack([saved[i] for i in range(len(boundaries))], dim=1)", "t.stack([saved[0] for i in range(len(boundaries))], dim=1)")
+    assert fails(test, first_only), "every boundary returns the first one's input"
+
+
+def test_a_rescaled_pca_picture_is_not_tsne(sol, tests_mod):
+    fit = "t.tensor(tsne.fit_transform(noise.numpy()), dtype=t.float32)"
+    rescaled = variant(sol, "make_tsne_lie", fit, 'pictures["pca"] * perplexity')
+    assert fails(tests_mod.test_make_tsne_lie, rescaled), "PCA times the perplexity"
+    # An ignored seed is not tested: with init="pca" every seed gives the same picture.
+
+
+def _pca_by_eigh(x, components):
+    """Right, written differently: eigenvectors of the covariance, with every sign flipped."""
+    if x.shape[0] < 2 or bool((x == x[0]).all()):
+        raise ValueError("Constant rows have no variance to explain.")
+    centred = x - x.mean(0)
+    values, vectors = t.linalg.eigh(centred.T @ centred)
+    return x.mean(0), -vectors.flip(1)[:, :components], values.flip(0)[:components] / values.sum()
+
+
+def _knn_by_sorting(train, labels, test, k=3):
+    """Right, written differently: one query at a time, votes counted with a dictionary."""
+    out = []
+    for query in test:
+        order = sorted(range(len(train)), key=lambda i: (float((train[i] - query).norm()), i))[:k]
+        votes = {}
+        for i in order:
+            votes[int(labels[i])] = votes.get(int(labels[i]), 0) + 1
+        out.append(min(votes, key=lambda label: (-votes[label], label)))
+    return t.tensor(out)
+
+
+def _scores_with_own_message(sol):
+    def neighborhood_scores(high, low, k=5):
+        if 2 * k >= len(high):
+            raise ValueError("k is too large")
+        return sol.neighborhood_scores(high, low, k)
+
+    return neighborhood_scores
+
+
+def test_right_solutions_written_differently_pass(sol, tests_mod):
+    tests_mod.test_pca_fits_only_training_and_preserves_total_variance(_pca_by_eigh)
+    tests_mod.test_calendar_order_null_is_distinct_from_class_identification(
+        sol.circular_coordinates, sol.cyclic_distance_agreement, _knn_by_sorting, sol.cyclic_permutation_test
+    )
+    tests_mod.test_neighborhood_ranks_match_independent_library_and_duality(_scores_with_own_message(sol))
+
+
+EXERCISES = [
+    "fit_pca",
+    "circular_coordinates",
+    "angular_predictions",
+    "center_template_grid",
+    "fit_ridge_coordinates",
+    "coordinate_r2",
+    "knn_predictions",
+    "cyclic_distance_agreement",
+    "cyclic_permutation_test",
+    "neighborhood_scores",
+    "fit_procrustes",
+    "replace_coordinates",
+    "replace_subspace",
+    "gather_token_positions",
+    "forward_with_residual_replacement",
+    "mean_ablate_coordinates",
+    "author_raw_circle_replacement",
+    "capture_residual_positions",
+    "positions_from_spans",
+    "score_calendar_logits",
+]
+
+
+def test_every_exercise_has_its_whole_solution_on_the_page():
+    """Two exercise cells in a row make the converter drop the first solution."""
+    import ast
+    import re
+    from pathlib import Path
+
+    chapter = Path(__file__).resolve().parents[1] / "chapter11_representation_geometry"
+    (page,) = [p for p in (chapter / "instructions" / "pages").glob("*.md") if "[11.1]" in p.name]
+
+    def functions(source):
+        found = {}
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.FunctionDef):
+                if ast.get_docstring(node) is not None:
+                    node.body = node.body[1:]
+                found[node.name] = ast.dump(node)
+        return found
+
+    shown = {}
+    for dropdown in re.findall(r"<summary>Solution</summary>(.*?)</details>", page.read_text(), flags=re.S):
+        shown |= functions(re.search(r"```python\n(.*?)```", dropdown, flags=re.S).group(1))
+    solutions = functions((chapter / "exercises" / "part1_pca_svd_geometry_controls" / "solutions.py").read_text())
+    for name in EXERCISES:
+        assert shown.get(name) == solutions[name], f"the Solution dropdown of {name} is missing or incomplete"

@@ -75,18 +75,27 @@ def model_answer_metrics(logits: Tensor, candidate_token_ids: list[int], labels:
             "target_full_vocabulary_nll": float(-log_probability[torch.arange(len(logits)), targets].mean())}
 
 
-def feature_agreement(scores: Tensor, truth: Tensor, claim: Tensor) -> dict[str, float | str]:
-    """Which labelled feature does an unlabelled reporter's score follow, in either orientation?"""
-    if scores.ndim != 1 or truth.shape != scores.shape or claim.shape != scores.shape or not len(scores):
-        raise ValueError("Use one score, one truth label and one claim label per statement.")
-    if not torch.isfinite(scores).all() or ((scores < 0) | (scores > 1)).any():
-        raise ValueError("Scores must lie in [0, 1].")
-    result: dict[str, float | str] = {}
-    for name, labels in (("truth", truth), ("claim", claim)):
-        if not torch.all((labels == 0) | (labels == 1)):
-            raise ValueError("Labels must be binary.")
-        accuracy = float(((scores > 0.5) == labels).double().mean())
-        # Either end of the reporter could mean "true", so keep the better of the two orientations.
-        result[name] = max(accuracy, 1 - accuracy)
-    result["winner"] = "tie" if result["truth"] == result["claim"] else ("truth" if result["truth"] > result["claim"] else "claim")
-    return result
+def candidate_rules(first: Tensor, second: Tensor) -> dict[str, Tensor]:
+    """What a perfect follower of each of the four rules predicts, row by row (0 or 1)."""
+    return {"first": first.long(), "second": second.long(), "agree": (first == second).long(), "always": torch.ones_like(first).long()}
+
+
+def rule_agreement(scores: Tensor, rules: dict[str, Tensor]) -> dict[str, float]:
+    """Share of rows on which the reporter's prediction equals each rule, in the better of the two signs."""
+    predictions = (scores > .5).long()
+    agreement = {}
+    for name, rule in rules.items():
+        same = float((predictions == rule).double().mean())
+        agreement[name] = max(same, 1 - same)
+    return agreement
+
+
+def raw_contrast(plus: Tensor, minus: Tensor, weights: Tensor) -> Tensor:
+    """Half the difference between a pair's two inputs to the sigmoid: one [pairs, reporters] matrix."""
+    return (plus - minus) @ weights.T / 2
+
+
+def score_move(contrast: Tensor, rows: list[dict]) -> Tensor:
+    """Per reporter: mean raw contrast with the positive version of the sentence minus the mean with the negative version."""
+    positive = torch.tensor([row["distractor"] == 1 for row in rows])
+    return contrast[positive].mean(0) - contrast[~positive].mean(0)

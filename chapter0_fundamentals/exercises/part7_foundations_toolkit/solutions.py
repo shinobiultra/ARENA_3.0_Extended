@@ -10,7 +10,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 from jaxtyping import Float
-from sklearn.linear_model import LogisticRegression
 from sklearn.manifold import TSNE
 from torch import Tensor
 
@@ -36,7 +35,10 @@ MAIN = __name__ == "__main__"
 
 if MAIN:
     gpt2, tokenizer = utils.load_gpt2(device)
-    
+
+# %%
+
+if MAIN:
     PARAGRAPH = (
         "The keeper of the lighthouse climbed the hundred and twelve steps every evening, carrying a can of oil in one hand and a "
         "lantern in the other. By the time he reached the top, the sun had usually slipped behind the headland, and the sea below "
@@ -82,19 +84,17 @@ if MAIN:
 
 if MAIN:
     TOKENS = [" Paris", " France", " the", " Europe", " a"]
-    p_final = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
-    lens_a = t.full((5,), 0.2)
-    lens_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
-    lens_b = lens_b / lens_b.sum()
+    p_model = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
+    guess_a = t.full((5,), 0.2)
+    guess_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
+    guess_b = guess_b / guess_b.sum()
     
-    lens_kl = {}
-    for name, lens in [("A", lens_a), ("B", lens_b)]:
-        lens_kl[(name, "fwd")] = kl_divergence(p_final, lens).item()
-        lens_kl[(name, "rev")] = kl_divergence(lens, p_final).item()
-        print(
-            f"lens {name}: KL(final || lens) = {lens_kl[(name, 'fwd')]:.2f}, KL(lens || final) = {lens_kl[(name, 'rev')]:.2f}"
-        )
-    utils.plot_kl_lens(TOKENS, p_final, lens_a, lens_b, lens_kl)
+    guess_kl = {}
+    for name, guess in [("A", guess_a), ("B", guess_b)]:
+        guess_kl[(name, "model first")] = kl_divergence(p_model, guess).item()
+        guess_kl[(name, "guess first")] = kl_divergence(guess, p_model).item()
+        print(f"guesser {name}: KL(model || guess) = {guess_kl[(name, 'model first')]:.2f}, KL(guess || model) = {guess_kl[(name, 'guess first')]:.2f}")
+    utils.plot_kl_guess(TOKENS, p_model, guess_a, guess_b, guess_kl)
 
 # %%
 
@@ -134,25 +134,6 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    X_hidden, y_hidden = utils.hidden_label_dataset()
-    train, test = slice(0, 200), slice(200, 400)
-    X_t = t.tensor(X_hidden)
-    # Fit PCA on the training rows only, then project every row with those components, so the held-out rows stay unseen.
-    components, ratios, _ = pca_svd(X_t[train], 5)
-    proj = ((X_t - X_t[train].mean(0)) @ components.T).numpy()
-    
-    print("share of the variance kept by each component:", np.round(ratios.numpy(), 3))
-    for name, column in (("first", 0), ("last", -1)):
-        feature = proj[:, [column]]
-        probe = LogisticRegression().fit(feature[train], y_hidden[train])
-        print(f"probe on the {name} component alone: held-out accuracy {probe.score(feature[test], y_hidden[test]):.1%}")
-    probe = LogisticRegression().fit(X_hidden[train], y_hidden[train])
-    print(f"probe on all five original coordinates: held-out accuracy {probe.score(X_hidden[test], y_hidden[test]):.1%}")
-    utils.plot_pca_trap(X_hidden, y_hidden, proj, ratios.numpy())
-
-# %%
-
 def effective_rank(X: Float[Tensor, "n d"]) -> Float[Tensor, ""]:
     """exp(entropy) of the normalised variances along the principal directions of X."""
     singular_values = t.linalg.svdvals(X - X.mean(0))
@@ -162,6 +143,177 @@ def effective_rank(X: Float[Tensor, "n d"]) -> Float[Tensor, ""]:
 
 if MAIN:
     tests.test_effective_rank(effective_rank)
+
+# %%
+
+if MAIN:
+    noise = t.tensor(np.random.default_rng(0).normal(size=(200, 512)))
+    print(f"effective rank of 200 samples of 512-d noise: {effective_rank(noise):.1f}")
+
+# %%
+
+if MAIN:
+    words, kinds = utils.word_list()  # kinds: 0 animal, 1 food, 2 job, 3 feeling
+    alone = utils.word_vectors(gpt2, tokenizer, words)  # each word is a text of its own
+    _, shares, coords = pca_svd(alone, 2)
+    
+    print(f"{len(words)} words with {alone.shape[1]} numbers each")
+    print(f"component 1 keeps {shares[0]:.2%} of the variance, component 2 keeps {shares[1]:.3%}")
+    print(f"effective rank {effective_rank(alone):.1f}")
+    utils.plot_words(coords, shares, kinds)
+
+# %%
+
+if MAIN:
+    small_group = (coords[:, 0] - coords[:, 0].median()).abs() > 1000  # the sign of a component is arbitrary, so use the distance
+    print(f"the small group, all {small_group.sum()} words:")
+    print("  " + ", ".join(word for word, small in zip(words, small_group) if small))
+    print(f"the large group, every eighth of its {(~small_group).sum()} words:")
+    print("  " + ", ".join([word for word, small in zip(words, small_group) if not small][::8]))
+
+# %%
+
+def matched_pairs(words: list[str], n_tokens: np.ndarray, vectors_of: Callable) -> Float[Tensor, "two_per_word d"]:
+    """Every one-token word twice: the top half of the rows are the words alone, the bottom half the same words, in the
+    same order, behind a newline."""
+    one_token = [word for word, n in zip(words, n_tokens) if n == 1]
+    return t.cat([vectors_of(one_token, ""), vectors_of(one_token, "\n")])
+
+
+if MAIN:
+    tests.test_matched_pairs(matched_pairs)
+
+# %%
+
+if MAIN:
+    def vectors_of(words: list[str], front: str) -> Tensor:
+        return utils.word_vectors(gpt2, tokenizer, words, front)
+    
+    
+    pairs = matched_pairs(words, utils.count_tokens(tokenizer, words), vectors_of)
+    half = len(pairs) // 2
+    _, pair_shares, pair_coords = pca_svd(pairs, 1)
+    if pair_coords[:half].mean() < pair_coords[half:].mean():
+        pair_coords = -pair_coords  # the sign of a component is arbitrary: turn it so that the lone words are on the right
+    right_side = pair_coords[:, 0] > pair_coords[:, 0].mean()
+    print(f"{half} one-token words, each alone and behind a newline: component 1 keeps {pair_shares[0]:.2%} of the variance")
+    print(f"  words on the right-hand side of component 1: {right_side[:half].sum()} of the {half} alone, {right_side[half:].sum()} of the {half} behind a newline")
+    print(f"  mean length of the vectors: {pairs[:half].norm(dim=1).mean():.0f} alone, {pairs[half:].norm(dim=1).mean():.0f} behind a newline")
+    
+    behind = vectors_of(words, "\n")
+    print(f"all {len(words)} words behind a newline: component 1 keeps {pca_svd(behind, 1)[1][0]:.1%}, effective rank {effective_rank(behind):.1f}")
+
+# %%
+
+if MAIN:
+    print(f"{'':8}{'alone,':>16}{'alone,':>16}{'behind newline,':>18}{'behind newline,':>18}")
+    print(f"{'word':8}{'place 0 (true)':>16}{'told place 1':>16}{'place 1 (true)':>18}{'told place 0':>18}")
+    for word in ("cat", "dog", "happy"):
+        lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for front, places in (("", [0]), ("", [1]), ("\n", [0, 1]), ("\n", [1, 0]))]
+        print(f"{word:8}{lengths[0]:>16.0f}{lengths[1]:>16.0f}{lengths[2]:>18.0f}{lengths[3]:>18.0f}")
+    
+    one_token = [word for word, n in zip(words, utils.count_tokens(tokenizer, words)) if n == 1]
+    print(f"all {len(one_token)} one-token words:")
+    for name, front, places in (("alone, place 0 (true)", "", [0]), ("alone, told place 1", "", [1]), ("alone, told place 5", "", [5]), ("behind newline, told place 0", "\n", [1, 0])):
+        lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for word in one_token]
+        print(f"  {name:29} length {min(lengths):.0f} to {max(lengths):.0f}, mean {np.mean(lengths):.0f}")
+
+# %%
+
+def probe_by_directions(X: Float[Tensor, "n d"], labels: np.ndarray, ks: list[int], seed: int) -> dict[str, list[float]]:
+    """Held-out accuracy of a probe that sees X along only k directions, for each k in ks: the top principal components,
+    random directions (control) and the top components with shuffled labels (control)."""
+    rng = np.random.default_rng(seed)
+    train, test = utils.half_split(len(X), seed)
+    centred = X - X[train].mean(0)
+    top, _, _ = pca_svd(X[train], max(ks))
+    random = t.tensor(rng.normal(size=top.shape), dtype=X.dtype)
+    shuffled = rng.permutation(labels)
+
+    def curve(directions: Tensor, y: np.ndarray) -> list[float]:
+        return [utils.probe_accuracy(centred @ directions[:k].T, y, train, test) for k in ks]
+
+    return {"top components": curve(top, labels), "random directions": curve(random, labels), "shuffled labels": curve(top, shuffled)}
+
+
+if MAIN:
+    tests.test_probe_by_directions(probe_by_directions)
+
+# %%
+
+if MAIN:
+    ks = [1, 2, 3, 5, 10, 20, 50, 100]
+    runs_alone = [probe_by_directions(alone, kinds, ks, seed) for seed in range(5)]
+    runs_behind = [probe_by_directions(behind, kinds, ks, seed) for seed in range(5)]
+    curves = {
+        "alone": np.array([run["top components"] for run in runs_alone]),
+        "behind a newline": np.array([run["top components"] for run in runs_behind]),
+        "alone, random directions": np.array([run["random directions"] for run in runs_alone]),
+        "alone, shuffled labels": np.array([run["shuffled labels"] for run in runs_alone]),
+    }
+    print(f"{'directions the probe may use':30}" + "".join(f"{k:>6}" for k in ks))
+    for name, accuracy in curves.items():
+        print(f"{name:30}" + "".join(f"{a:>6.0%}" for a in accuracy.mean(0)))
+    
+    _, shares_behind, coords_behind = pca_svd(behind, 2)
+    utils.plot_word_story((coords, shares), (coords_behind, shares_behind), kinds, ks, curves)
+
+# %%
+
+if MAIN:
+    def cosine(a: Tensor, b: Tensor) -> float:
+        return float(a @ b / (a.norm() * b.norm()))
+    
+    
+    row = {word: i for i, word in enumerate(words)}
+    behind_centred = behind - behind.mean(0)
+    print(f"{'cosine with cat':16}{'alone':>8}{'behind a newline':>19}{'... minus the mean':>21}")
+    for other in ("dog", "happy", "doctor", "hedgehog"):
+        print(f"{other:16}" + "".join(f"{cosine(X[row['cat']], X[row[other]]):>{width}.2f}" for X, width in ((alone, 8), (behind, 19), (behind_centred, 21))))
+    gaussian = t.tensor(np.random.default_rng(0).normal(size=(2000, 768)))
+    print(f"size of the cosine between two random directions in 768 dimensions: {np.mean([abs(cosine(a, b)) for a, b in zip(gaussian[:1000], gaussian[1000:])]):.3f} on average")
+
+# %%
+
+if MAIN:
+    def shuffle_columns(X: Tensor) -> Tensor:
+        """X with the values of each column in a random order, a different one for each column."""
+        return t.stack([X[np.random.default_rng(i).permutation(len(X)), i] for i in range(X.shape[1])], dim=1)
+    
+    
+    structured = t.tensor(utils.correlated_features())
+    for name, X in (("toy with 5 hidden factors", structured), ("263 lone words", alone)):
+        print(f"{name:26s} effective rank {effective_rank(X):5.1f}, after shuffling each column {effective_rank(shuffle_columns(X)):5.1f}")
+    
+    spectra = {name: t.linalg.svdvals(X - X.mean(0)).numpy() ** 2 for name, X in (("toy", structured), ("toy, each column shuffled", shuffle_columns(structured)))}
+    utils.plot_scree(spectra, "Shuffling each column flattens the toy's spectrum")
+
+# %%
+
+if MAIN:
+    variances = alone.var(0)
+    largest = variances.argsort(descending=True)[:3]
+    for column in largest.tolist():
+        print(f"column {column}: {variances[column] / variances.sum():.2%} of the total variance")
+    
+    standardised = (alone - alone.mean(0)) / alone.std(0)  # now every column has variance 1
+    print(f"every column scaled to variance 1: effective rank {effective_rank(standardised):.1f}, after shuffling {effective_rank(shuffle_columns(standardised)):.1f}")
+
+# %%
+
+if MAIN:
+    for shift in (0.3, 2.0, 3.0, 5.0):
+        kept, first, last = [], [], []
+        for seed in range(5):
+            X_toy, y_toy = utils.hidden_label_dataset(seed=seed, shift=shift)
+            train, test = utils.half_split(len(X_toy), seed)
+            X_toy = t.tensor(X_toy)
+            components, toy_shares, _ = pca_svd(X_toy[train], 5)
+            Z = (X_toy - X_toy[train].mean(0)) @ components.T
+            kept.append(toy_shares[0])
+            first.append(utils.probe_accuracy(Z[:, :1], y_toy, train, test))
+            last.append(utils.probe_accuracy(Z[:, -1:], y_toy, train, test))
+        print(f"shift {shift}: component 1 keeps {np.mean(kept):.0%}; a probe on component 1 gets {np.mean(first):.0%}, a probe on component 5 gets {np.mean(last):.0%}")
 
 # %%
 
@@ -181,29 +333,11 @@ if MAIN:
 # %%
 
 if MAIN:
-    noise = t.tensor(np.random.default_rng(0).normal(size=(200, 512)))
-    print(f"effective rank of 200 samples of 512-d noise: {effective_rank(noise):.1f}")
-
-# %%
-
-if MAIN:
-    structured = utils.correlated_features()
-    shuffled = np.stack([np.random.default_rng(i).permutation(structured[:, i]) for i in range(structured.shape[1])], axis=1)
-    
-    spectra = {}
-    for name, data in (("structured", structured), ("each feature shuffled", shuffled)):
-        data = t.tensor(data)
-        spectra[name] = t.linalg.svdvals(data - data.mean(0)).numpy() ** 2
-        print(f"{name:22s} effective rank {effective_rank(data):.1f} of 64")
-    utils.plot_scree(spectra, "Shuffling each feature flattens the spectrum")
-
-# %%
-
-if MAIN:
     def linear_cka(X: np.ndarray, Y: np.ndarray) -> float:
-        """Linear CKA between two (n, d) feature matrices for the same n examples."""
+        """Linear CKA between two feature matrices, (n, d1) and (n, d2), for the same n examples."""
         X, Y = X - X.mean(0), Y - Y.mean(0)
-        return float(np.linalg.norm(X.T @ Y) ** 2 / (np.linalg.norm(X.T @ X) * np.linalg.norm(Y.T @ Y)))
+        K, L = X @ X.T, Y @ Y.T  # dot products between examples
+        return float(np.vdot(K, L) / (np.linalg.norm(K) * np.linalg.norm(L)))
     
     
     n = 1024
@@ -219,8 +353,12 @@ if MAIN:
     Z30 = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X3)
     size_data, gap_data = utils.cluster_stats(X3, y3)
     size_30, gap_30 = utils.cluster_stats(Z30, y3)
-    print(f"in the data:        radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
+    print(f"in the data:           radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
     print(f"t-SNE (perplexity 30): radius A/B = {size_30:.2f}, gap(B, C) / gap(A, B) = {gap_30:.2f}")
+    for seed in (1, 2, 3):
+        X_new, y_new = utils.three_clusters(seed=seed)
+        size, gap = utils.cluster_stats(TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X_new), y_new)
+        print(f"  t-SNE of three new clusters drawn the same way: radius A/B = {size:.2f}, gap(B, C) / gap(A, B) = {gap:.2f}")
     utils.plot_three_clusters(X3, Z30, y3, perp=30)
 
 # %%
@@ -246,6 +384,41 @@ if MAIN:
 
 # %%
 
+def tsne_loss(P: Float[Tensor, "n n"], Y: Float[Tensor, "n 2"]) -> Float[Tensor, ""]:
+    """KL(P || Q) over all pairs i != j, where Q comes from the Student-t curve 1 / (1 + squared distance) on the map."""
+    pairs = ~t.eye(len(Y), dtype=t.bool)
+    sq_dists = (Y[:, None] - Y[None]).pow(2).sum(-1)
+    similarity = 1 / (1 + sq_dists[pairs])
+    return kl_divergence(P[pairs], similarity / similarity.sum())
+
+
+if MAIN:
+    tests.test_tsne_loss(tsne_loss)
+
+# %%
+
+if MAIN:
+    spreads = [0.3, 0.1, 0.03, 0.01]  # the standard deviation of cluster B; A keeps 1.0
+    sizes = {"data": [], "own": [], "shared": []}
+    maps = {}
+    for spread in spreads:
+        X_b, y_b = utils.three_clusters(spread_b=spread)
+        X_b = t.tensor(X_b)
+        own = utils.sigmas_for_perplexity(X_b, 30.0, conditional_neighbour_probs)
+        shared = t.full_like(own, own.median())
+        sizes["data"].append(utils.cluster_stats(X_b.numpy(), y_b)[0])
+        for name, widths in (("own", own), ("shared", shared)):
+            P_cond = conditional_neighbour_probs(X_b, widths)
+            Z = utils.fit_map(utils.joint_probs(P_cond), X_b, tsne_loss)
+            maps[(name, spread)] = Z
+            sizes[name].append(utils.cluster_stats(Z, y_b)[0])
+        neighbours = [utils.perplexity(P_cond)[t.tensor(y_b == k)].median().item() for k in range(3)]
+        print(f"A is {sizes['data'][-1]:5.1f}x as wide as B; on the map {sizes['own'][-1]:.2f}x with own widths, {sizes['shared'][-1]:.2f}x with one width"
+              f"   (neighbours per point with one width: A {neighbours[0]:.0f}, B {neighbours[1]:.0f}, C {neighbours[2]:.0f})")
+    utils.plot_size_test(maps[("own", 0.1)], maps[("shared", 0.1)], y3, sizes["data"], sizes["own"], sizes["shared"])
+
+# %%
+
 if MAIN:
     noise_50d = np.random.default_rng(1).normal(size=(300, 50))
     noise_maps = {
@@ -256,35 +429,6 @@ if MAIN:
 
 # %%
 
-def fuzzy_memberships(X: Float[Tensor, "n d"], k: int) -> Float[Tensor, "n n"]:
-    """UMAP's symmetric fuzzy membership matrix from each point's k nearest neighbours."""
-    n = len(X)
-    dists = t.cdist(X, X)
-    dists.fill_diagonal_(math.inf)  # a point is not its own neighbour
-    knn_dists, knn_idx = dists.topk(k, largest=False)
-    rhos = knn_dists[:, 0]
-    sigmas = utils.umap_sigmas(knn_dists, rhos, math.log2(k))
-    strengths = t.exp(-(knn_dists - rhos[:, None]).clamp(min=0) / sigmas[:, None])
-    directed = t.zeros(n, n, dtype=X.dtype)
-    directed.scatter_(1, knn_idx, strengths)
-    return directed + directed.T - directed * directed.T
-
-
-if MAIN:
-    tests.test_fuzzy_memberships(fuzzy_memberships)
-
-# %%
-
-if MAIN:
-    W = fuzzy_memberships(t.tensor(X3), 15)
-    nearest_neighbour_strength = t.stack([W[i][W[i] > 0].max() for i in range(len(W))])
-    print(f"memberships: {(W > 0).sum().item() // 2} edges among {len(W)} points")
-    print(f"smallest, over all points, of the strongest membership: {nearest_neighbour_strength.min():.2f}")
-    for k, name in enumerate(utils.CLUSTER_NAMES):
-        print(f"cluster {name}: median total membership per point = {W[t.tensor(y3 == k)].sum(-1).median():.2f}")
-
-# %%
-
 if MAIN:
     K = 10
     Z5 = TSNE(n_components=2, perplexity=5, init="pca", random_state=0).fit_transform(X3)
@@ -292,26 +436,8 @@ if MAIN:
     unrelated_map = Z30[np.random.default_rng(1).permutation(len(Z30))]  # same layout, points shuffled
     
     print(f"chance level k / (n - 1) = {K / (len(X3) - 1):.3f}")
-    for name, Z in (("t-SNE, perplexity 5", Z5), ("t-SNE, perplexity 15", Z15), ("t-SNE, perplexity 30", Z30), ("shuffled map (control)", unrelated_map)):
+    for name, Z in (("the data itself", X3), ("t-SNE, perplexity 5", Z5), ("t-SNE, perplexity 15", Z15), ("t-SNE, perplexity 30", Z30), ("shuffled map (control)", unrelated_map)):
         print(f"{name:24s} keeps {utils.knn_overlap(X3, Z, K):.2f} of each point's {K} nearest neighbours")
-
-# %%
-
-if MAIN:
-    if "lens_kl" not in globals() or "compression" not in globals():  # Part 1 was skipped: recompute its two results
-        lens_kl, compression = utils.part1_results(device)
-    
-    X_equal, y_equal = utils.three_clusters(spread_b=1.0)  # the control: B is as spread out as A
-    Z_equal = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X_equal)
-    size_equal_data, _ = utils.cluster_stats(X_equal, y_equal)
-    size_equal_30, _ = utils.cluster_stats(Z_equal, y_equal)
-    print(f"A/B radius ratio, spreads 1.0 and 0.1: data {size_data:.2f}, t-SNE {size_30:.2f}")
-    print(f"A/B radius ratio, spreads 1.0 and 1.0: data {size_equal_data:.2f}, t-SNE {size_equal_30:.2f}")
-    utils.plot_signature(
-        lens_kl,
-        compression,
-        {"A and B differ in spread": (size_data, size_30), "control: equal spreads": (size_equal_data, size_equal_30)},
-    )
 
 # %%
 
@@ -348,7 +474,7 @@ def ridge_fit(X: Float[Tensor, "n d"], y: Float[Tensor, " n"], lam: float) -> tu
     """Ridge regression in closed form, with an unpenalised intercept. Returns (weights, intercept)."""
     x_mean, y_mean = X.mean(0), y.mean()
     X_c = X - x_mean
-    w = t.linalg.solve(X_c.T @ X_c + lam * t.eye(X.shape[1]), X_c.T @ (y - y_mean))
+    w = t.linalg.solve(X_c.T @ X_c + lam * t.eye(X.shape[1], dtype=X.dtype, device=X.device), X_c.T @ (y - y_mean))
     return w, y_mean - x_mean @ w
 
 
@@ -358,38 +484,46 @@ if MAIN:
 # %%
 
 if MAIN:
-    def probe_accuracies(n_train: int, d: int, lam: float, shuffle: bool, seed: int = 0) -> tuple[float, float, float]:
-        """(weight norm, train accuracy, test accuracy) of a ridge probe on labels in {-1, +1}."""
-        X_tr, y_tr, X_te, y_te = (t.tensor(a) for a in utils.probe_split(n_train, d, shuffle, seed))
-        w, b = ridge_fit(X_tr, y_tr, lam)
-        return w.norm().item(), ((X_tr @ w + b).sign() == y_tr).double().mean().item(), ((X_te @ w + b).sign() == y_te).double().mean().item()
+    words, kinds = utils.word_list()
+    X_words = utils.word_vectors(gpt2, tokenizer, words, front="\n")
+    X_words = (X_words - X_words.mean(0)) / X_words.std(0)  # one scale for all 768 numbers; no labels used
+    y_words = t.tensor(np.where(kinds < 2, 1.0, -1.0))  # animal or food against job or feeling
     
     
-    print(f"{'lambda':>8}  {'weight norm':>11}  {'real: train':>11} {'test':>5}  {'shuffled: train':>15} {'test':>5}")
-    for lam in (0.01, 1, 100, 1e3, 1e4, 1e6):
-        norm, real_train, real_test = probe_accuracies(100, 150, lam, shuffle=False)
-        _, shuf_train, shuf_test = probe_accuracies(100, 150, lam, shuffle=True)
-        print(f"{lam:>8g}  {norm:>11.4f}  {real_train:>11.2f} {real_test:>5.2f}  {shuf_train:>15.2f} {shuf_test:>5.2f}")
+    def probe_curve(ns: list[int], d: int, lam: float, shuffle: bool = False, repeats: int = 40, first_seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+        """Accuracy on unseen words and length of the weight vector, both of shape (repeats, len(ns))."""
+        accuracy, norms = np.zeros((repeats, len(ns))), np.zeros((repeats, len(ns)))
+        for r in range(repeats):
+            rng = np.random.default_rng(first_seed + r)
+            order = t.tensor(rng.permutation(len(X_words)))
+            columns = t.tensor(rng.choice(X_words.shape[1], size=d, replace=False))
+            y = y_words[t.tensor(rng.permutation(len(y_words)))] if shuffle else y_words
+            for j, n in enumerate(ns):
+                train, test = order[:n], order[n:]
+                w, b = ridge_fit(X_words[train][:, columns], y[train], lam)
+                accuracy[r, j] = ((X_words[test][:, columns] @ w + b).sign() == y[test]).double().mean()
+                norms[r, j] = w.norm()
+        return accuracy, norms
+    
+    
+    ns = [10, 20, 30, 40, 50, 60, 70, 80, 100, 120, 160, 200]
+    free, free_norms = probe_curve(ns, d=60, lam=1e-6)
+    penalised, _ = probe_curve(ns, d=60, lam=10.0)
+    control, _ = probe_curve(ns, d=60, lam=1e-6, shuffle=True)
+    
+    print(f"{'training words':32}" + "".join(f"{n:>6}" for n in ns))
+    for name, values in (("no penalty", free), ("penalty 10", penalised), ("shuffled labels, no penalty", control)):
+        print(f"{name:32}" + "".join(f"{v:>6.2f}" for v in values.mean(0)))
+    print(f"{'median length of the weights':32}" + "".join(f"{v:>6.2f}" for v in np.median(free_norms, axis=0)))
+    print(f"standard error of the accuracies: at most {max(a.std(0, ddof=1).max() for a in (free, penalised, control)) / np.sqrt(len(free)):.3f}")
+    utils.plot_probe_vs_examples(ns, {"no penalty": free, "penalty 10": penalised, "shuffled labels, no penalty": control}, np.median(free_norms, axis=0), d=60)
 
 # %%
 
 if MAIN:
-    ns = [25, 50, 100, 400, 800, 1600]
-    results = {name: [] for name in ("real labels, train", "real labels, test", "shuffled labels, train", "shuffled labels, test (the control)")}
-    for n in ns:
-        _, real_train, real_test = probe_accuracies(n, 150, 10.0, shuffle=False)
-        _, shuf_train, shuf_test = probe_accuracies(n, 150, 10.0, shuffle=True)
-        for key, value in zip(results, (real_train, real_test, shuf_train, shuf_test)):
-            results[key].append(value)
-        print(f"{n:>5} training examples: real labels train {real_train:.2f} test {real_test:.2f}   shuffled labels train {shuf_train:.2f} test {shuf_test:.2f}")
-    utils.plot_probe_vs_examples(ns, results, d=150)
-
-# %%
-
-if MAIN:
-    X_probe, y_probe = utils.probe_task()
-    five = [utils.probe_accuracy_for_split(X_probe, y_probe, seed) for seed in range(5)]
-    print("held-out accuracy of five splits:", ", ".join(f"{a:.2f}" for a in five))
+    studies, first_test, truth = utils.probe_studies(n_studies=400, n_splits=40)  # don't print `truth` yet
+    mine = studies[0]  # one study: the test accuracy of 40 splits of the same 160 examples
+    print("test accuracy of my first five splits:", ", ".join(f"{a:.2f}" for a in mine[:5]))
 
 # %%
 
@@ -415,36 +549,43 @@ if MAIN:
 
 # %%
 
+def coverage(samples: Float[np.ndarray, "n_studies n"], truth: float, rng: np.random.Generator) -> tuple[Float[np.ndarray, "n_studies 2"], float]:
+    """The 95% bootstrap interval for the mean of each row, and the share of the intervals that contain `truth`."""
+    intervals = np.array([bootstrap_ci(row, lambda a: a.mean(-1), 1000, 0.05, rng) for row in samples])
+    return intervals, float(np.mean((intervals[:, 0] <= truth) & (truth <= intervals[:, 1])))
+
+
 if MAIN:
-    forty = np.array([utils.probe_accuracy_for_split(X_probe, y_probe, seed) for seed in range(40)])
-    boot_rng = np.random.default_rng(0)
-    low, high = bootstrap_ci(forty, lambda a: a.mean(-1), n_boot=5000, alpha=0.05, rng=boot_rng)
-    print(f"mean held-out accuracy over 40 splits: {forty.mean():.3f}, 95% bootstrap interval ({low:.3f}, {high:.3f})")
-    print(f"the five splits from before: min {min(five):.2f}, max {max(five):.2f}; single splits over all 40: min {forty.min():.2f}, max {forty.max():.2f}")
-    utils.plot_bootstrap_means(forty, forty[np.random.default_rng(1).integers(0, 40, size=(5000, 40))].mean(1), (low, high))
+    tests.test_coverage(coverage)
 
 # %%
 
 if MAIN:
-    def bootstrap_coverage(n: int, n_sims: int, seed: int, with_replacement: bool = True, n_boot: int = 500) -> float:
-        """Share of `n_sims` Normal samples of size `n` (true mean 0) whose 95% bootstrap interval contains 0."""
-        rng = np.random.default_rng(seed)
-        hits = 0
-        for _ in range(n_sims):
-            sample = rng.normal(size=n)
-            if with_replacement:
-                lo, hi = bootstrap_ci(sample, lambda a: a.mean(-1), n_boot, 0.05, rng)
-            else:  # the control that should fail: every resample is the same values in a different order
-                lo, hi = np.quantile(np.stack([rng.permutation(sample) for _ in range(50)]).mean(-1), [0.025, 0.975])
-            hits += lo <= 0.0 <= hi
-        return hits / n_sims
-    
-    
-    n_sims = 1000
-    with_replacement = bootstrap_coverage(50, n_sims, seed=0)
-    without_replacement = bootstrap_coverage(50, n_sims, seed=0, with_replacement=False)
-    print(f"n = 50, {n_sims} simulations: the interval contains the true mean {with_replacement:.1%} of the time")
-    print(f"resampling without replacement (control): {without_replacement:.1%}")
+    for n in (50, 5):
+        normal_studies = np.random.default_rng(0).normal(size=(1000, n))
+        _, share = coverage(normal_studies, 0.0, np.random.default_rng(1))
+        print(f"{n:>2} values in each study: {share:.1%} of 1,000 intervals contain the true mean")
+
+# %%
+
+if MAIN:
+    low, high = bootstrap_ci(mine, lambda a: a.mean(-1), n_boot=5000, alpha=0.05, rng=np.random.default_rng(0))
+    print(f"mean accuracy over my 40 splits: {mine.mean():.3f}, 95% bootstrap interval ({low:.3f}, {high:.3f})")
+    print(f"single splits range from {mine.min():.2f} to {mine.max():.2f}")
+
+# %%
+
+if MAIN:
+    rows = {
+        "5 splits": studies[:, :5],
+        "40 splits": studies,
+        "100 test examples of one split": first_test,  # 1.0 where the first split's probe was right, 0.0 where it was wrong
+    }
+    results = {name: coverage(values, truth, np.random.default_rng(2)) for name, values in rows.items()}
+    print(f"true accuracy: {truth:.3f}")
+    for name, (intervals, share) in results.items():
+        print(f"resampling {name:32s} the interval contains the truth in {share:.0%} of 400 studies; mean width {np.diff(intervals).mean():.3f}")
+    utils.plot_hit_rates({name: r[0] for name, r in results.items()}, truth, {name: r[1] for name, r in results.items()})
 
 # %%
 
@@ -491,18 +632,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    data_rng = np.random.default_rng(3)
-    x_mc, y_mc = data_rng.normal(0.7, 1.0, size=20), data_rng.normal(size=20)
-    reference = permutation_p_value(x_mc, y_mc, mean_gap, 9999, np.random.default_rng(99))
-    print(f"one comparison, p estimated with 9,999 shuffles: {reference:.4f}")
-    print(f"{'shuffles':>9}  {'mean of 20 estimates':>20}  {'spread (std)':>12}  {'sqrt(p(1-p)/N)':>14}")
-    for n_perm in (99, 999, 9999):
-        repeats = [permutation_p_value(x_mc, y_mc, mean_gap, n_perm, np.random.default_rng(seed)) for seed in range(20)]
-        print(f"{n_perm:>9}  {np.mean(repeats):>20.4f}  {np.std(repeats, ddof=1):>12.4f}  {np.sqrt(reference * (1 - reference) / n_perm):>14.4f}")
-
-# %%
-
-if MAIN:
     m_tests = 20
     mt_rng = np.random.default_rng(7)
     mt_ps = np.array([permutation_p_value(mt_rng.normal(size=20), mt_rng.normal(size=20), mean_gap, 499, mt_rng) for _ in range(m_tests)])
@@ -531,6 +660,7 @@ if MAIN:
         "Q3": "",
         "Q4": "",
         "Q5": "",
+        "Q6": "",
     }
     my_reasons = {  # one sentence each: which result from this section are you relying on?
         "Q1": "",
@@ -538,6 +668,7 @@ if MAIN:
         "Q3": "",
         "Q4": "",
         "Q5": "",
+        "Q6": "",
     }
 
 # %%
@@ -549,28 +680,14 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Word("forward", points=2, choices=("forward", "reverse")),
-            "Q2": Interval("b", points=4),
-            "Q3": Interval("d", points=4),
-            "Q4": Interval("e", points=5),
-            "Q5": Interval("c", points=5),
+            "Q2": Interval("b", points=3),
+            "Q3": Interval("c", points=3),
+            "Q4": Interval("d", points=4),
+            "Q5": Interval("e", points=4),
+            "Q6": Interval("a", points=4),
         }
     )
     quiz.score(my_answers)
-
-# %%
-
-if MAIN:
-    P_quiz, Q_quiz = t.tensor([0.9, 0.1]), t.tensor([0.99, 0.01])
-    print(f"forward KL(P || Q) = {kl_divergence(P_quiz, Q_quiz):.3f}   reverse KL(Q || P) = {kl_divergence(Q_quiz, P_quiz):.3f}")
-    for name, (p_, q_) in {"sun": (0.9, 0.99), "rain": (0.1, 0.01)}.items():
-        print(f"  {name}: forward term {p_ * math.log(p_ / q_):+.3f}   reverse term {q_ * math.log(q_ / p_):+.3f}")
-
-# %%
-
-if MAIN:
-    for d in (50, 100, 150, 200):
-        train_acc, test_acc = utils.shuffled_label_probe(n_train=200, d=d, seed=0)
-        print(f"{d:>3} features, 200 examples of coin-flip labels: train accuracy {train_acc:.2f}, held-out accuracy {test_acc:.2f}")
 
 # %%
 
@@ -580,57 +697,103 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q2": [1.2, 2.0, 4.0, 8.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
+    EDGES = {"Q2": [1.5, 5, 20, 60], "Q3": [1.1, 1.4, 2.0, 4.0], "Q4": [40, 70, 85, 95], "Q5": [0.50, 0.56, 0.66, 0.72], "Q6": [0.15, 0.28, 0.40, 0.60]}
     
-    # Q2: radius ratio of cluster A to cluster B, perplexity 30 (as in the lesson) and 100, over three data seeds
-    q2_runs = {30: [], 100: []}
+    # Q1: both directions of the KL for the forecaster who is almost sure
+    P_quiz, Q_quiz = t.tensor([0.9, 0.1]), t.tensor([0.99, 0.01])
+    forward, reverse = kl_divergence(P_quiz, Q_quiz).item(), kl_divergence(Q_quiz, P_quiz).item()
+    print(f"Q1: forward KL {forward:.3f}, reverse KL {reverse:.3f}")
+    # Q2: one word alone, all others behind a newline. First cat, then every other one-token word in turn
+    behind = utils.word_vectors(gpt2, tokenizer, words, front="\n")
+    alone = utils.word_vectors(gpt2, tokenizer, words)
+    q2_one = []
+    for i in np.flatnonzero(utils.count_tokens(tokenizer, words) == 1):
+        table = behind.clone()
+        table[i] = alone[i]
+        q2_one.append(effective_rank(table).item())
+    q2_runs = {"none": [effective_rank(behind).item()], "one": q2_one}
+    print(f"Q2: effective rank with cat alone {q2_one[0]:.2f}; over all {len(q2_one)} one-token words {min(q2_one):.2f} to {max(q2_one):.2f}")
+    # Q3: radius ratio of cluster A to cluster B over three data seeds
+    q3_runs = {30: [], 100: []}
     for seed in range(3):
         X_q, y_q = utils.three_clusters(seed=seed)
-        for perp in q2_runs:
-            Z_q = TSNE(n_components=2, perplexity=perp, init="pca", random_state=seed).fit_transform(X_q)
-            q2_runs[perp].append(utils.cluster_stats(Z_q, y_q)[0])
+        for perp in q3_runs:
+            Z_q = TSNE(n_components=2, perplexity=perp, init="pca", random_state=0).fit_transform(X_q)
+            q3_runs[perp].append(utils.cluster_stats(Z_q, y_q)[0])
     X_q0, y_q0 = utils.three_clusters(seed=0)
     sigmas_100 = utils.sigmas_for_perplexity(t.tensor(X_q0), 100.0, conditional_neighbour_probs)
-    print("median sigma per cluster at perplexity 100:", [round(sigmas_100[t.tensor(y_q0 == k)].median().item(), 2) for k in range(3)])
-    # Q3: effective rank of 200 and of 100 samples of 512-d noise, over five seeds
-    q3_runs = {n: [float(effective_rank(t.tensor(np.random.default_rng(seed).normal(size=(n, 512))))) for seed in range(5)] for n in (200, 100)}
-    # Q4: training accuracy of the shuffled-label probe with 512 and with 200 features, over five seeds
-    q4_runs = {d: [utils.shuffled_label_probe(200, d, seed)[0] for seed in range(5)] for d in (512, 200)}
-    # Q5: coverage of the 95% bootstrap interval at n = 50 and n = 5, over three seeds of 1,000 simulations
-    q5_runs = {n: [bootstrap_coverage(n, 1000, seed) for seed in range(3)] for n in (50, 5)}
+    print("Q3: median width in clusters A, B, C at perplexity 100:", [round(sigmas_100[t.tensor(y_q0 == k)].median().item(), 2) for k in range(3)])
+    # Q4: effective rank of noise over five seeds
+    q4_runs = {n: [effective_rank(t.tensor(np.random.default_rng(seed).normal(size=(n, 512)))).item() for seed in range(5)] for n in (200, 100)}
+    # Q5: probe on 60 or 20 numbers, 60 training words, three sets of 40 repeats
+    q5_runs = {d: [probe_curve([60], d=d, lam=1e-6, first_seed=1000 * s)[0].mean() for s in range(3)] for d in (60, 20)}
+    # Q6: share of studies whose interval contains the truth, three sets of 400 studies
+    q6_runs = {40: [], 400: []}
+    for seed in range(3):
+        studies_q, _, truth_q = utils.probe_studies(n_studies=400, n_splits=400, seed=seed)
+        for n_splits in q6_runs:
+            q6_runs[n_splits].append(coverage(studies_q[:, :n_splits], truth_q, np.random.default_rng(2))[1])
     
-    for name, runs, fmt in (("Q2: radius ratio A/B", q2_runs, "{:.2f}"), ("Q3: effective rank", q3_runs, "{:.1f}"), ("Q4: train accuracy", q4_runs, "{:.3f}"), ("Q5: coverage", q5_runs, "{:.3f}")):
+    for name, runs, fmt in (("Q3: radius ratio A/B", q3_runs, "{:.2f}"), ("Q4: effective rank", q4_runs, "{:.1f}"), ("Q5: accuracy", q5_runs, "{:.3f}"), ("Q6: share of intervals", q6_runs, "{:.3f}")):
         for setting, values in runs.items():
             print(f"{name}, setting {setting:>3}: " + ", ".join(fmt.format(v) for v in values) + f"   (mean {fmt.format(float(np.mean(values)))})")
     
-    # one figure of all the quiz's runs: the setting you ran (grey) next to the quiz's setting (teal), one dot per seed
-    fig, axes = plt.subplots(1, 4, figsize=(13, 3.4))
+    fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
     panels = [
-        (axes[0], q2_runs, "Q2: t-SNE perplexity", "radius of A / radius of B", 1.0, "equal sizes"),
-        (axes[1], q3_runs, "Q3: samples of 512-d noise", "effective rank", None, ""),
-        (axes[2], q4_runs, "Q4: features (200 examples)", "train accuracy, shuffled labels", 0.5, "chance"),
-        (axes[3], q5_runs, "Q5: sample size", "coverage of a 95% interval", 0.95, "the promise"),
+        (q2_runs, "Q2: words without a newline", "effective rank"),
+        (q3_runs, "Q3: t-SNE perplexity", "radius of A / radius of B"),
+        (q4_runs, "Q4: samples of 512-d noise", "effective rank"),
+        (q5_runs, "Q5: numbers the probe sees", "accuracy on new words"),
+        (q6_runs, "Q6: splits in each study", "intervals with the truth"),
     ]
-    for ax, runs, xlabel, ylabel, reference, note in panels:
+    for ax, (runs, xlabel, ylabel) in zip(axes, panels):
         for k, (setting, values) in enumerate(runs.items()):
-            ax.scatter([k] * len(values), values, color="#64748B" if k == 0 else "#147D7E", s=22, zorder=3)
-            ax.hlines(np.mean(values), k - 0.25, k + 0.25, color="#64748B" if k == 0 else "#147D7E")
+            colour = "#64748B" if k == 0 else "#147D7E"
+            ax.scatter([k] * len(values), values, color=colour, s=22, zorder=3)
+            ax.hlines(np.mean(values), k - 0.25, k + 0.25, color=colour)
         ax.set_xticks(range(len(runs)), [str(s) for s in runs])
         ax.set_xlim(-0.6, len(runs) - 0.4)
+        ax.set_ylim(0, None)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
-        if reference is not None:
-            ax.axhline(reference, color="grey", ls=":", lw=1)
-            ax.text(len(runs) - 0.45, reference, note, ha="right", va="bottom", fontsize=7, color="grey")
-    fig.suptitle("The quiz's runs: grey is the setting you ran, teal the one we changed it to (dots are seeds, bars are means)", fontsize=10)
+    fig.suptitle("Grey: the setting from the lesson. Teal: the quiz's setting. One dot for each seed (Q2: for each word), a bar at the mean", fontsize=10)
     fig.tight_layout()
     plt.show()
     
     # the written key must still be what these runs produce
-    assert quiz.questions["Q1"].key == ("forward" if kl_divergence(P_quiz, Q_quiz) > kl_divergence(Q_quiz, P_quiz) else "reverse"), "Q1 key has drifted"
-    for question, runs in (("Q2", q2_runs[100]), ("Q3", q3_runs[100]), ("Q4", q4_runs[200]), ("Q5", q5_runs[5])):
-        letters = {letter(value, EDGES[question]) for value in runs}
-        assert letters == {quiz.questions[question].key}, f"{question} key has drifted: the seeds land in {sorted(letters)}"
+    assert quiz.questions["Q1"].key == ("forward" if forward > reverse else "reverse"), "Q1 key has drifted"
+    for question, values in (("Q2", q2_runs["one"]), ("Q3", q3_runs[100]), ("Q4", q4_runs[100]), ("Q5", q5_runs[20]), ("Q6", q6_runs[400])):
+        letters = {letter(value, EDGES[question]) for value in values}
+        assert letters == {quiz.questions[question].key}, f"{question} key has drifted: the runs land in {sorted(letters)}"
     print("The written key matches these runs.")
+
+# %%
+
+def fuzzy_memberships(X: Float[Tensor, "n d"], k: int) -> Float[Tensor, "n n"]:
+    """UMAP's symmetric fuzzy membership matrix from each point's k nearest neighbours."""
+    n = len(X)
+    dists = t.cdist(X, X)
+    dists.fill_diagonal_(math.inf)  # a point is not its own neighbour
+    knn_dists, knn_idx = dists.topk(k, largest=False)
+    rhos = knn_dists[:, 0]
+    sigmas = utils.umap_sigmas(knn_dists, rhos, math.log2(k))
+    strengths = t.exp(-(knn_dists - rhos[:, None]).clamp(min=0) / sigmas[:, None])
+    directed = t.zeros(n, n, dtype=X.dtype)
+    directed.scatter_(1, knn_idx, strengths)
+    return directed + directed.T - directed * directed.T
+
+
+if MAIN:
+    tests.test_fuzzy_memberships(fuzzy_memberships)
+
+# %%
+
+if MAIN:
+    W = fuzzy_memberships(t.tensor(X3), 15)
+    nearest_neighbour_strength = t.stack([W[i][W[i] > 0].max() for i in range(len(W))])
+    print(f"memberships: {(W > 0).sum().item() // 2} edges among {len(W)} points")
+    print(f"smallest, over all points, of the strongest membership: {nearest_neighbour_strength.min():.2f}")
+    for k, name in enumerate(utils.CLUSTER_NAMES):
+        print(f"cluster {name}: median total membership per point = {W[t.tensor(y3 == k)].sum(-1).median():.2f}")
 
 # %%

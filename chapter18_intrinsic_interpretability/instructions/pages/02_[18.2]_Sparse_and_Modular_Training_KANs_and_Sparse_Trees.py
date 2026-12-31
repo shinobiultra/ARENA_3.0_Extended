@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Pay for connections', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Learn functions on edges', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Build a sparse tree', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Compare the explanations', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Untangle a network', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Curves on the connections', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Who does the multiplying?', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'The same rule as if-statements', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

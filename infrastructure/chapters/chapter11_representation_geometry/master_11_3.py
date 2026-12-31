@@ -5,12 +5,12 @@
 r'''
 ```python
 [
-    {"title": "Specify the counterfactual", "icon": "1-circle-fill", "subtitle": "(10%)"},
-    {"title": "Implement a distributed intervention", "icon": "2-circle-fill", "subtitle": "(15%)"},
-    {"title": "Learn and falsify an alignment", "icon": "3-circle-fill", "subtitle": "(20%)"},
-    {"title": "Intervene on a GPT-2 role", "icon": "4-circle-fill", "subtitle": "(15%)"},
-    {"title": "Compare predictive and causal objectives", "icon": "5-circle-fill", "subtitle": "(20%)"},
-    {"title": "Test the frozen hypothesis", "icon": "6-circle-fill", "subtitle": "(20%)"},
+    {"title": "What should a swap do?", "icon": "1-circle-fill", "subtitle": "(10%)"},
+    {"title": "Swap one direction", "icon": "2-circle-fill", "subtitle": "(15%)"},
+    {"title": "Let the swap teach you the direction", "icon": "3-circle-fill", "subtitle": "(20%)"},
+    {"title": "Mary, John or James?", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Reading a role, swapping a role", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "New names, new sentences", "icon": "6-circle-fill", "subtitle": "(15%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
@@ -52,28 +52,38 @@ Read these two prompts and fill in the missing names.
 >
 > When Tom and James went to the store, Tom gave a book to ...
 
-In the first prompt the second name repeats. In the second prompt the first name repeats. Suppose you can
-read *which name repeats* from a direction in GPT-2 Small's residual stream. What happens if you copy just
-that coordinate from the second prompt into the first? Will GPT-2 still say **Mary**, switch to **John**,
-or borrow **James** from the other prompt?
+You probably said **Mary** and **James**. To do that, you had to notice which name comes twice. In the first prompt it's
+the second name. In the second prompt it's the first name.
 
-We'll start with a small model where we can follow every step of the computation. Two directions both tell
-us the value of the same variable. Would swapping either one change the answer? We'll use Distributed
-Alignment Search (DAS) to learn which part of an activation to swap, then try it on GPT-2 with prompts like
-the ones above.
+GPT-2 Small gets most prompts like these right, so it has to notice this too. Now suppose we could copy just that one
+fact, *which name repeats*, out of GPT-2's activations on the second prompt and into its activations on the first.
+What would it say then?
+
+- **Mary**, as before. Nothing useful arrived.
+- **John**. The model now treats the first prompt as if Mary were the name that comes twice.
+- **James**. We copied too much, and the answer of the other prompt came along.
+
+**Write down your guess.** You'll measure it in Part 4.
+
+**John** would be the exciting answer. It would mean that "which name repeats" is a real part inside the network: you can
+take it out of one run, put it into another, and the rest of the computation goes on as if it had always been there.
+Testing this is what **causal abstraction** is about. You write down a simple story with a few variables, change one
+variable in the story, make the matching change inside the network, and check that both give the same answer.
+
+But where in GPT-2 is that one fact, and in which direction? We start with a tiny model that we write ourselves, so we
+know where everything is hidden. There you'll build **Distributed Alignment Search (DAS)**, a method that *learns*
+which part of an activation to swap. Then you'll take it to GPT-2.
 
 **In this section you will:**
 
-- Write down a high-level causal model and its counterfactuals.
-- Implement a distributed interchange intervention in a learned rotated subspace.
-- Learn an alignment by gradient descent and compare it with a probe that reads the variable perfectly.
-- Test where in GPT-2 you can change which name repeats and whether the swap works on new names and templates.
-- Compare DAS with the probe, the mean direction, shuffled targets, random subspaces and whole-donor replacement.
+- Decide what a correct swap should do before you touch a network.
+- Swap one direction between two activations and leave everything else alone.
+- Let gradient descent find the direction, and compare it with a probe that reads the variable perfectly.
+- Copy GPT-2's state from one prompt into another at every depth, and see whose name comes out.
+- Test the learned swap on new names and new sentences, next to simpler edits and a cheat.
 
-We use two models. The first is an exact two-variable model we write ourselves: a routing decision R, a side
-decision S, and an unused copy of R, hidden in eight neurons by a random rotation. The second is frozen GPT-2 Small
-(`gpt2` at revision `607a30d7`) on an IOI-style name-role task, with 72 training prompts, 48 development prompts
-and 96 final prompts built from three templates it never sees in training.
+The tiny model has eight neurons. GPT-2 Small stays frozen: we never change its weights. It gets 72 prompts for
+training the swap, 48 for making choices, and 96 for the final test, with sentences it hasn't seen before.
 '''
 
 # ! CELL TYPE: markdown
@@ -83,12 +93,14 @@ and 96 final prompts built from three templates it never sees in training.
 r'''
 **Prerequisites:** [1.4.1] Indirect Object Identification, [1.3.1] Linear Probes, [11.1] PCA, SVD and Geometry Controls.
 
-From [1.4.1] you need the IOI task and activation patching. The mean-difference direction we use as a control is
-the one [9.1] Refusal Directions and Representation Engineering builds; you don't need to have done 9.1 first.
+From [1.4.1] you need the task with the two names and activation patching. One of our comparisons, the difference of
+two mean activations, is the direction you build in [9.1] Refusal Directions and Representation Engineering. You don't
+need to have done 9.1.
 
-**Setup.** The full notebook took about 15 minutes on a shared machine using four CPU threads,
-including the quiz runs and the Bonus. The first run downloads GPT-2 Small (about 0.5 GB). Allow about 90 minutes
-to work through the exact model and 2–3 hours for GPT-2.
+**Setup.** A GPU with 2 GB of free memory is enough. The full notebook took 6 minutes on an RTX 5090 Laptop GPU, including
+the quiz runs and the Bonus. It also runs on a CPU, but there the training in Parts 5 and 6 is several times slower. The first run
+downloads GPT-2 Small (about 0.5 GB). Allow about 90
+minutes for the tiny model and 2–3 hours for GPT-2.
 '''
 
 # ! CELL TYPE: markdown
@@ -98,98 +110,92 @@ to work through the exact model and 2–3 hours for GPT-2.
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Specify the counterfactual
+### 1️⃣ What should a swap do?
 
-You'll write the high-level model as code: two binary variables and a joint output, and an interchange that
-copies one variable from a source example into a base example.
-
-> ##### Learning Objectives
->
-> - Distinguish an observation, an intervention, and an output prediction.
-> - Implement a high-level model and enumerate its interchange interventions.
-> - Explain why a full donor swap can change an unrelated variable.
-
-### 2️⃣ Implement a distributed intervention
-
-You'll implement the rotate / swap / unrotate intervention as a projector on a thin orthonormal basis, and build
-the exact model with a used feature and an unused copy.
+You'll write a small story with two variables as code, copy one variable from one example into another, and work out
+which answer should come out.
 
 > ##### Learning Objectives
 >
-> - Derive a subspace swap from rotate, replace, and unrotate.
-> - Preserve the orthogonal complement and test composition of interventions.
-> - Check gradients against an independent finite-difference oracle.
+> - Tell apart copying one variable and copying the whole answer
+> - Compute the answer that a correct swap should give
 
-### 3️⃣ Learn and falsify an alignment
+### 2️⃣ Swap one direction
 
-You'll train the subspace by gradient descent on counterfactual answers, and compare it with the unused copy, the
-mean direction, shuffled targets and random subspaces.
+You'll do the same to a vector: take the source's value along one direction and keep the rest of the base's vector.
 
 > ##### Learning Objectives
 >
-> - Optimize intervention loss while keeping the neural model frozen.
-> - Compare changed-variable and unchanged-variable agreement.
-> - Retain all seeds, shuffled-supervision controls and random subspaces.
-> - Separate correct output behavior from recovery of an exact internal coordinate.
+> - Get from "rotate, replace, rotate back" to one short formula
+> - Check that a swap leaves everything outside its subspace alone
 
-### 4️⃣ Intervene on a GPT-2 role
+### 3️⃣ Let the swap teach you the direction
 
-You'll specify the name-role counterfactual for GPT-2 and resume the frozen transformer from a cached activation,
-with gradients.
+Two directions tell you the same variable. You'll see what each swap does, then let gradient descent choose a
+direction of its own and look at where it points.
 
 > ##### Learning Objectives
 >
-> - Define the intended counterfactual without copying the donor's answer.
-> - Implement a differentiable continuation through native GPT-2 blocks.
-> - Check cached and full-forward logits and gradients independently.
+> - Train a subspace on the answers a correct swap should give, with the model frozen
+> - Score the pairs where something should change apart from the pairs where nothing should
+> - Explain why several directions can give the same answers
 
-### 5️⃣ Compare predictive and causal objectives
+### 4️⃣ Mary, John or James?
 
-You'll fit an observational role probe and a minibatch DAS alignment, and pick the layer, position and rank on
-development prompts.
-
-> ##### Learning Objectives
->
-> - Fit an observational role probe and test its intervention separately.
-> - Train a context-aware minibatch alignment with frozen model weights.
-> - Select a site and rank using development prompts only.
-
-### 6️⃣ Test the frozen hypothesis
-
-You'll run the chosen recipe once on the 96 final prompts, against every control on the same axes.
+You'll run GPT-2 from the middle, with one vector replaced, and answer the question from the top of this page at every
+depth.
 
 > ##### Learning Objectives
 >
-> - Evaluate all seeds, random subspaces and shuffled-target controls.
-> - Compare a learned subspace with replacing the whole residual vector.
-> - Inspect transfer to new templates and new names.
+> - Work out the answer we want from the base's names and the source's role
+> - Run GPT-2 from an edited residual stream onwards, so that gradients reach the edit
+> - Find out what a whole vector brings along, depending on the depth where you copy it
+
+### 5️⃣ Reading a role, swapping a role
+
+You'll train a probe to *read* which name repeats and DAS to *swap* it, at six places in GPT-2.
+
+> ##### Learning Objectives
+>
+> - Compare a direction that predicts a variable with a direction that changes it
+> - Train DAS on GPT-2 in small batches
+> - Choose the place and the number of dimensions without looking at the final prompts
+
+### 6️⃣ New names, new sentences
+
+You'll run your choice once on 96 new prompts, next to seven other ways to do it. Then you'll look for a cheat that
+gets a perfect score, and write the score that catches it.
+
+> ##### Learning Objectives
+>
+> - Compare a learned subspace with simpler edits and with copying the whole vector
+> - Find out what a headline number can't tell you, and measure that too
 
 ### 🎯 Held-out Quiz
 
-Predict what happens when the copy overlaps the used feature, when we change the rank, site or training set,
-and when we score the pairs where GPT-2 itself makes an error.
+Predict what happens when the second copy overlaps the used direction, when you learn only one dimension, when you
+go one block deeper, and when you train on a single sentence.
 
 > ##### Learning Objectives
 >
-> - Use the readout to predict which swaps change the exact model's answer.
-> - Compare the GPT-2 interventions with the controls on the same pairs.
-> - Explain how selecting pairs by GPT-2's mistakes can affect the ranking.
+> - Use what you measured to predict five results you haven't seen
+> - Say which part of your picture was off when a prediction misses
 
 ### ☆ Bonus
 
-You'll let the optimizer choose the dimension, check whether two learned interventions commute, and use an
-exact CPU example to see what a second observation tells you about the answer that came second.
+You'll let the optimizer choose the number of dimensions, check whether two learned swaps can be done in either order,
+and use exact fractions to see what a second observation tells you about the answer that came second.
 
 > **Bonus objectives**
 >
-> - Compare a learned boundary with a fixed intervention rank.
-> - Check whether swapping two variables in different orders gives the same answer.
-> - Test which summaries of the first observation suffice to predict the second answer.
+> - Compare a learned number of dimensions with one you chose by hand
+> - Check whether swapping two variables in different orders gives the same answer
+> - Test which summaries of a first observation are enough to predict a second answer
 
 ## Setup code
 
-Run the cells below. The exact model runs in seconds. Comparing six sites in GPT-2 took about 3½ minutes
-on our machine. You'll see a line as each site finishes. The final evaluation in Part 6 took about 4 minutes.
+Run the cells below. The tiny model runs in seconds. In Part 5, comparing six places in GPT-2 takes a few minutes, and
+you'll see a line as each one finishes. The final comparison in Part 6 takes a little longer.
 '''
 
 # ! CELL TYPE: code
@@ -236,6 +242,8 @@ from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.da
 )
 from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import weight_digest
 
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+
 if MAIN:
     t.set_num_threads(4)
     plt.style.use("seaborn-v0_8-whitegrid")
@@ -245,7 +253,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-# 1️⃣ Specify the counterfactual
+# 1️⃣ What should a swap do?
 '''
 
 # ! CELL TYPE: markdown
@@ -255,19 +263,23 @@ r'''
 r'''
 ## Two decisions, four possible answers
 
-Our high-level model has two independent binary intermediate variables: a
-routing decision $R$ and a side decision $S$. It reports the joint output
-$Y = 2R + S$, so class 3 means $(R,S)=(1,1)$.
+Before we touch a network, let's agree on what a *correct* swap would do. Take a machine that makes two yes/no decisions,
+$R$ (which route?) and $S$ (which side?). They have nothing to do with each other. It reports both in a single number,
+$Y = 2R + S$. So the answer 3 means $R=1$ and $S=1$.
 
-Take a base example $(0,1)$ and a source example $(1,0)$. Interchanging **only
-$R$** produces $(1,1)$, hence output 3. Copying the entire source produces output
-2. The distinction matters: an intervention that copies every answer need not
-isolate the variable we intended to explain.
+Take a base example $(0,1)$ and a source example $(1,0)$. The base is the run we change. The source is the run we copy
+from. (Other lessons call the source the *donor* and the base the *recipient*.)
 
-An interchange obtains the replacement value from another ordinary model run.
-It then overrides the selected variable's normal mechanism, leaving other
-mechanisms and the base input fixed. We will use all 16 base/source combinations,
-including pairs whose routing decisions are already equal.
+**Make a prediction first:** we copy only $R$ from the source into the base. Which number should come out? And which
+number comes out if we copy everything?
+
+A swap like this is called an **interchange intervention**. It takes the replacement value from another ordinary run,
+puts it in place of the variable's own value, and leaves everything else as it was. You may have done one already: in
+[8.5] part 5️⃣ you swapped one head's message for the one from a prompt with `X` and `Y` exchanged, and the model's
+choice followed it.
+
+We'll use all 16 pairs of a base and a source. In half of them both have the same $R$, so a correct swap changes nothing.
+Keep those pairs in mind. They'll matter when we count.
 '''
 
 # ! CELL TYPE: markdown
@@ -275,7 +287,7 @@ including pairs whose routing decisions are already equal.
 # ! TAGS: []
 
 r'''
-### Exercise 1 — Intervene on a named high-level variable
+### Exercise 1 — copy one variable and read the answer
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -284,13 +296,17 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement the variable replacement and recompute the joint output. Inputs have shape `[examples, 2]`. The `variables` tuple may select neither, either, or both columns. Do not
-modify the caller's tensors.
+Write two short functions.
 
-<details><summary>Help</summary>
+- `high_level_interchange` copies the chosen columns from `source` into a copy of `base`. Both have shape `[examples, 2]`:
+  column 0 is $R$ and column 1 is $S$. `variables` says which columns to copy. It can name none, one or both of them.
+- `high_level_output` turns each row into its answer, $2R + S$.
 
-Clone the base settings, then copy only selected source columns. The output is computed from the resulting settings; returning the source's output skips the central counterfactual
-question.
+Don't change the tensors you were given.
+
+<details><summary>Hint</summary>
+
+Clone `base` first. Then overwrite only the chosen columns. You never need the source's own answer.
 
 </details>
 
@@ -358,7 +374,11 @@ if MAIN:
 r'''
 ## Summary of 1️⃣
 
-Specify the named variable and recompute the joint output while preserving the base variables outside the intervention.
+- An interchange intervention copies one named variable from a source run into a base run and leaves everything else as
+  the base had it.
+- With base $(0,1)$ and source $(1,0)$, swapping only $R$ gives answer 3. Copying the whole source gives 2. So an edit
+  that carries over the source's *answer* hasn't isolated the variable.
+- We work out the wanted answer from the story, before we look at any network. Every swap below is scored against it.
 '''
 
 # ! CELL TYPE: markdown
@@ -366,7 +386,7 @@ Specify the named variable and recompute the joint output while preserving the b
 # ! TAGS: []
 
 r'''
-# 2️⃣ Implement a distributed intervention
+# 2️⃣ Swap one direction
 '''
 
 # ! CELL TYPE: markdown
@@ -374,26 +394,37 @@ r'''
 # ! TAGS: []
 
 r'''
-## Rotate, replace, and unrotate
+In Part 1, $R$ had a column of its own. In a network it doesn't. A variable is usually spread over many neurons, and each
+neuron takes part in many variables. How do you copy one variable if there's no single number to copy?
+'''
 
-Let $h_b,h_s\in\mathbb R^d$ be row-vector activations. Suppose the columns of
-$Q\in\mathbb R^{d\times k}$ span the feature we want to exchange, with
-$Q^\top Q=I_k$. Complete them to an orthogonal basis $[Q,Q_\perp]$.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-In the rotated coordinates, replace $h_bQ$ with $h_sQ$ and preserve
-$h_bQ_\perp$. Transforming back gives
+r'''
+## Rotate, replace, rotate back
+
+You turn your head until the variable does sit on one axis. Then you copy that one number, and turn back.
+
+Say an activation has three numbers and you've turned it so that they mean $[R, S, R]$: the routing decision, the side
+decision, and the routing decision once more. The base is $[-1, +1, -1]$ and the source is $[+1, -1, +1]$. **Which numbers
+would you copy to change $R$ and keep $S$?** The first? The third? Both? Keep your answer. You'll test all three in Part 3.
+
+Now with vectors. Let $h_b$ and $h_s$ be the base's and the source's activation, written as rows with $d$ numbers. The
+columns of $Q$ are the $k$ directions we want to copy. They have length one and are at right angles to each other,
+which is the same as $Q^\top Q=I_k$. Let $Q_\perp$ hold the remaining directions.
+
+After the rotation, take $h_sQ$ from the source and keep $h_bQ_\perp$ from the base. Rotating back gives
 
 $$h'_b = h_sQQ^\top + h_bQ_\perp Q_\perp^\top
        = h_b + (h_s-h_b)QQ^\top.$$
 
-The second expression needs only a thin basis. It can represent any rank-$k$
-orthogonal subspace without constructing a $d\times d$ rotation. Changing
-column signs or rotating within that subspace leaves the intervention unchanged.
+Look at the second form. $Q_\perp$ has disappeared, so you never need the full rotation, only the few directions you
+copy. And only the *subspace* matters: flip a column's sign or turn the columns within it, and the swap stays the same.
 
-We will optimize an unconstrained matrix $A$ and use its reduced QR basis $Q(A)$
-at every step. This is differentiable away from rank loss; it is not a claim
-that QR is well-behaved when columns become dependent. The projector stays
-orthogonal throughout training.
+Later we want to *learn* $Q$. A gradient step would spoil its right angles, so we'll let the optimizer change an ordinary
+matrix and turn that matrix into a clean $Q$ at every step. This is your first exercise here.
 '''
 
 # ! CELL TYPE: markdown
@@ -401,7 +432,7 @@ orthogonal throughout training.
 # ! TAGS: []
 
 r'''
-### Exercise 2 — Parameterize an orthonormal subspace
+### Exercise 2 — turn any matrix into clean directions
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -410,19 +441,24 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Return a `[width, rank]` orthonormal basis from a full-column-rank floating matrix. Reject dependent or nonfinite columns; handle rank zero. Use reduced QR and make the diagonal of
-the corresponding triangular factor nonnegative.
+`raw` has shape `[width, rank]`. Return a matrix of the same shape whose columns span the same subspace, have length one
+and are at right angles to each other. A QR decomposition does this: `t.linalg.qr(raw, mode="reduced")` returns such a `Q`
+and a triangular matrix `R` with `raw = Q @ R`.
 
-<details><summary>Help</summary>
+- QR may flip the sign of a column. Fix the signs so that the diagonal of `R` isn't negative.
+- A matrix with zero columns should come back unchanged. We'll use it for "swap nothing".
+- Raise a `ValueError` if a value isn't finite, or if the columns don't point in `rank` independent directions.
 
-For `A = Q @ R`, multiply each column of Q by the sign of the matching diagonal of R. The projection Q Q.T is sign-invariant. Do not detach Q: a later loss must differentiate
-through it.
+<details><summary>Hint</summary>
+
+Multiply each column of `Q` by the sign of the matching entry on the diagonal of `R`. Don't call `.detach()` on `Q`: later a
+gradient has to pass through it.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-`Q.T @ Q` is the identity. You will check the full intervention gradient after implementing the swap and loss.
+`Q.T @ Q` is the identity matrix, and `Q` spans the same columns as `raw`.
 
 </details>
 '''
@@ -468,7 +504,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise 3 — Swap only the selected subspace
+### Exercise 3 — swap only the chosen subspace
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -477,8 +513,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement the derived row-vector formula. Validate dimensions and orthonormality. The tests compare it with an independently computed full rotation, including rank-zero and
-full-rank cases.
+Write the second form of the formula above as code. Raise a `ValueError` if the shapes don't fit or if the columns of
+`basis` aren't orthonormal. The tests compare your swap with a full rotation, for zero, one, three and all directions.
 
 <details><summary>Hint - draw it first</summary>
 
@@ -496,15 +532,16 @@ $d \times d$ rotation is needed.
 
 <details><summary>Help - my swap fails the complement test</summary>
 
-A common bug is using `Q.T @ Q` as the activation-space projector; that matrix lives in feature-coordinate space. Compute `(source-base) @ Q @ Q.T`. No-op, source-coordinate
-equality and complement preservation test different failure modes.
+Check the order of the products. `Q.T @ Q` is only a small `rank × rank` matrix. You need `(source - base) @ Q @ Q.T`: first
+read the difference along the directions, then write it back into activation space.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-Self-swap is exactly unchanged; rank zero changes nothing; full rank recovers the complete donor. Swaps in disjoint orthogonal subspaces commute, while a second swap in the same
-subspace overwrites the first.
+Swapping a vector with itself changes nothing. With zero directions nothing changes either, and with all of them you get the
+whole source. Two swaps in subspaces at right angles can be done in either order. A second swap in the same subspace
+overwrites the first.
 
 </details>
 '''
@@ -548,21 +585,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## The low-level model: a used feature and an unused copy
+## A tiny model with a secret
 
-The following model is deliberately small enough to inspect. Its latent vector
-starts with `[2R-1, 2S-1, 2R-1]` and then independent Gaussian nuisance values.
-A fixed random orthogonal matrix hides these coordinates in eight neurons.
-The readout uses the first two latent coordinates and ignores the third.
+Here's a model small enough to read. Each input becomes a list of eight numbers. The first three are
+$[2R-1,\; 2S-1,\; 2R-1]$, so $R$ is written down **twice**. The other five are random noise. Then a fixed random
+rotation mixes all eight, so that no single neuron holds $R$ or $S$.
 
-That third coordinate predicts R perfectly. Its redundancy is observational;
-it has no causal path to the output. We keep it to give the causal test an
-honest adversary. All 16 variable pairs occur in both splits, but the held-out
-examples have new nuisance values. This tests nuisance generalization, not
-unseen binary concepts.
+The model's answer comes from the first two numbers only. It never looks at the third.
 
-Read the encoder and readout before running them. They are the entire neural
-model: there is no hidden trained network behind this example.
+That third number is a trap. A probe can read $R$ from it perfectly. It's a copy that just happens to be there, like the
+label on a switch that isn't connected to anything.
+
+Read the two functions before you run them. They're the whole model. There's no trained network behind them. The pairs we
+train on and the pairs we test on contain the same 16 combinations of $R$ and $S$, with new noise.
 '''
 
 # ! CELL TYPE: code
@@ -626,7 +661,11 @@ if MAIN:
 r'''
 ## Summary of 2️⃣
 
-An orthogonal subspace interchange copies selected donor coordinates and preserves the base complement; a perfect probe of an unused copy is insufficient.
+- A distributed interchange turns the activation, copies a few of the turned coordinates from the source, keeps the rest
+  from the base, and turns back. In code that's one line: `base + (source - base) @ Q @ Q.T`.
+- Only the subspace matters. The signs and the order of its directions don't.
+- Our tiny model writes $R$ in two places, and a probe reads it with 100% accuracy from either one. So the probe's score
+  can't tell you which of the two the model uses. For that you have to change something.
 '''
 
 # ! CELL TYPE: markdown
@@ -634,7 +673,7 @@ An orthogonal subspace interchange copies selected donor coordinates and preserv
 # ! TAGS: []
 
 r'''
-# 3️⃣ Learn and falsify an alignment
+# 3️⃣ Let the swap teach you the direction
 '''
 
 # ! CELL TYPE: markdown
@@ -642,20 +681,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## Score the commuting diagram
-
-The high-level route computes $H_{R\leftarrow R_s}(b)$. The low-level route
-patches a subspace and reads the output, $L_{Q\leftarrow Q_s}(b)$. **Interchange
-intervention accuracy (IIA)** is the fraction of specified pairs for which those
-outputs agree. It depends on the intervention distribution and output mapping.
-Finite held-out IIA is evidence on those cases; it is not a proof for every
-possible intervention or an identification of unique internal coordinates.
-
-For training, use cross entropy against the high-level counterfactual output.
-Compute the normalizer over all four classes. For a language model this becomes
-the full vocabulary; normalizing over two candidate names is a different loss.
-Keep a separate changed-variable score. Half our pairs have the same R already,
-so doing nothing earns 50% overall IIA while implementing none of the changes.
+We have two directions that both tell us $R$, and a way to swap either. Now we need a fair way to say "this swap worked".
 '''
 
 # ! CELL TYPE: markdown
@@ -663,7 +689,35 @@ so doing nothing earns 50% overall IIA while implementing none of the changes.
 # ! TAGS: []
 
 r'''
-### Exercise 4 — Train on counterfactual answers and measure agreement
+## How often does the swap give the right answer?
+
+There are two ways to get an answer. In the story, we copy $R$ and compute $2R+S$. In the model, we swap a subspace and
+read the output. If the subspace really stands for $R$, both ways end at the same answer. **Interchange intervention
+accuracy (IIA)** is the fraction of pairs where they do.
+
+One trap first. **Make a prediction:** in our 16 pairs, what IIA does a swap get that does nothing at all?
+
+<details><summary>Answer</summary>
+
+**50%.** In half the pairs base and source already have the same $R$, so doing nothing is right there. In the other half it's
+always wrong. So we also report **changed-R IIA**, which only counts the pairs where $R$ should change. There, doing
+nothing scores 0%.
+
+</details>
+
+To *train* a swap we need a loss with a gradient. We use cross entropy against the answer from the story, over all the
+answers the model could give. In GPT-2 this will be the whole vocabulary, not only the two names.
+
+A high IIA is evidence about the pairs you tried. It doesn't prove that the same subspace works on every input, or that
+it's the only one that does.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 4 — a loss to train on and a score to report
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -672,19 +726,18 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement stable cross entropy and masked output agreement. Targets are integer output classes. Return NaN for an empty subgroup, since it provides no accuracy evidence. Now check
-the entire differentiable path against finite differences.
+- `intervention_loss` is the mean cross entropy between the logits and the wanted answers. It must stay correct when the
+  logits are very large.
+- `interchange_accuracy` is the fraction of rows where the largest logit is the wanted answer. With a `mask`, count only
+  the rows where it's true. If the mask picks no rows, return NaN: no rows means no evidence, not 0% and not 100%.
 
-<details><summary>Help</summary>
+The third test puts your swap, your directions and your loss together and checks the gradient of the whole chain by
+moving each parameter a little.
 
-Use `logsumexp(logits, -1)` minus the selected target logit. For the gradient oracle, the test computes a projector independently as `A @ solve(A.T @ A, A.T)`; it does not call
-your QR implementation.
+<details><summary>Hint</summary>
 
-</details>
-
-<details><summary>Expected output</summary>
-
-Extreme logits remain finite. A no-op will score 50% overall and 0% on changed-variable pairs. The full gradient agrees with independent central finite differences.
+`logits.log_softmax(-1)` is safe for large logits. Taking `softmax` first and then `log` isn't. Pick each row's wanted answer
+with `gather`.
 
 </details>
 '''
@@ -707,9 +760,7 @@ def intervention_loss(logits: t.Tensor, target: t.Tensor) -> t.Tensor:
         raise ValueError("Targets must be integer class indices (torch.long).")
     if t.any(target < 0) or t.any(target >= logits.shape[1]):
         raise ValueError("A target is outside the output vocabulary.")
-    log_normalizer = t.logsumexp(logits, dim=-1)
-    target_logit = logits.gather(1, target[:, None]).squeeze(1)
-    return (log_normalizer - target_logit).mean()
+    return -logits.log_softmax(-1).gather(1, target[:, None]).mean()
 # END SOLUTION
 
 
@@ -750,7 +801,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Expected output — check the metric and its gradient</summary>
+<details><summary>Expected output</summary>
 
 ```text
 Loss and interchange accuracy tests passed!
@@ -760,14 +811,8 @@ Unused-copy counterexample tests passed!
 
 </details>
 
-<details><summary>Help — what does agreement certify?</summary>
-
-Keep the joint-output target, the changed-variable mask and the unchanged side
-decision separate. Identity pairs can inflate all-pair agreement. A finite
-nonzero gradient confirms an optimization path; it does not establish that the
-learned intervention implements the intended mechanism.
-
-</details>
+The next cell puts several scores of one swap into a dictionary. Besides IIA, it checks whether the base's $S$ survived, and
+how far the routing coordinate landed from the source's value.
 '''
 
 # ! CELL TYPE: code
@@ -775,7 +820,7 @@ learned intervention implements the intended mechanism.
 # ! TAGS: []
 
 def evaluate_alignment(organism: dict, pairs: dict, basis: t.Tensor) -> dict:
-    """Keep output agreement, coordinate errors and collateral changes distinct."""
+    """Score one swap: does the answer change as it should, and what else changes?"""
     target_variables = high_level_interchange(
         pairs["base_variables"], pairs["source_variables"], (0,)
     )
@@ -805,15 +850,19 @@ def evaluate_alignment(organism: dict, pairs: dict, basis: t.Tensor) -> dict:
 # ! TAGS: []
 
 r'''
-## First compare interventions you can explain exactly
+## First look at one pair
 
-For the base/source pair `(0,1) → (1,0)`, the high-level intervention requests
-joint output 3. Read the actual distributions below. The full donor changes the
-side decision too. The unused-copy swap leaves the output unchanged.
+Take the pair from Part 1: base $(0,1)$, source $(1,0)$. We want the answer $(1,1)$. The plot shows how sure the model is of each
+answer after five different swaps:
 
-The mean-difference direction is a useful successful baseline here: it includes
-both the used coordinate and its copy. Its success prevents us from claiming
-that a trained DAS alignment is needed for this simple organism.
+- **No-op**: swap nothing.
+- **Known causal**: swap along the direction that the answer is read from.
+- **Unused copy**: swap along the direction of the second copy.
+- **Mean direction**: the average activation with $R=1$ minus the average with $R=0$. It points halfway between the two.
+- **Full donor**: take the whole source vector.
+
+**Make a prediction first:** which of the five rows end up at $(1,1)$? In the box with $[R,S,R]$ you already chose which numbers
+you would copy.
 '''
 
 # ! CELL TYPE: code
@@ -844,7 +893,7 @@ if MAIN:
     ax.set_yticks(range(len(bases)), list(bases))
     ax.set(
         xlabel="Joint (routing, side) output",
-        title="A perfect probe can have no causal effect",
+        title="One pair, five swaps: base (0,1), source (1,0)",
     )
     for i in range(len(bases)):
         for j in range(4):
@@ -873,17 +922,20 @@ r'''
 # ! TAGS: []
 
 r'''
-## Learn the intervention rather than the probe
+Were you right about all five? Which row surprised you?
 
-DAS minimizes the disagreement induced by interventions. Here only the thin
-alignment parameters are trainable; the encoder, readout and high-level model
-stay fixed. A gradient still has to pass through the readout to the intervention.
-Wrapping that continuation in `no_grad()` would sever the learning signal.
+<details><summary>Answer</summary>
 
-We use 300 full-batch Adam updates at learning rate .03, three initializations,
-and a rank-one subspace. These are small-model development settings, not an
-optimized recipe for GPT-2. The final update is returned. No held-out metric
-chooses a checkpoint, and every seed is retained.
+Two rows reach $(1,1)$: the used direction and the mean direction. The mean direction lies halfway between the used direction and the copy.
+A swap along it sees the difference in both, and gives half of the sum to each. The two differences are equally large, so the used
+direction gets exactly its full change.
+
+The **unused copy** stays at the base's answer, as if you'd done nothing. A probe on this direction reads $R$ with 100% accuracy,
+and swapping it has no effect at all, because nothing downstream reads it.
+
+The **full donor** ends at $(1,0)$. That's the source's own answer: $S$ came along with $R$.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -891,7 +943,25 @@ chooses a checkpoint, and every seed is retained.
 # ! TAGS: []
 
 r'''
-### Exercise 5 — Optimize a distributed alignment
+## Can we find the direction without knowing it?
+
+Here we knew where $R$ was written. In GPT-2 nobody will tell us. But we do know what a correct swap should *do*. So let's
+use that: start from a random direction, swap along it, look at how wrong the answers are, and turn the direction a little.
+Repeat. This is **Distributed Alignment Search**, or DAS.
+
+Only the direction is trained. The model stays exactly as it is. The gradient still has to travel *through* the model, from
+the answer back to the swap, so don't wrap the model in `no_grad()`.
+
+We take 300 steps of Adam with learning rate 0.03, from three random starting directions, and keep all three results. We
+use the direction from the last step. We don't look for the best moment to stop.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 5 — write DAS
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -900,8 +970,15 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Initialize a thin trainable matrix with a local seeded generator. At every step, construct Q, patch the training base activations, run the frozen continuation and minimize
-counterfactual cross entropy. Record loss and IIA from step 0 through the final step.
+Start from a random `[width, rank]` matrix, drawn with a generator seeded by `seed`. At every step:
+
+1. turn the matrix into clean directions with `orthonormal_columns`;
+2. swap `source` into `base` along them;
+3. run `continue_model` on the result and compute `intervention_loss`;
+4. take one Adam step on the matrix.
+
+Return a dictionary with `basis` (the final directions, detached) and `history`, a list with one dictionary per step that
+holds `step`, `loss` and `iia`. Record steps 0 to `steps`, so the last entry describes the basis you return.
 
 <details><summary>Hint - why optimize a raw matrix and not Q itself?</summary>
 
@@ -915,14 +992,15 @@ through QR to `raw`.
 
 <details><summary>Help - what belongs in the optimizer?</summary>
 
-The optimizer should receive only the raw alignment matrix. Detach cached base/source activations, but keep autograd through Q, the swap and the model continuation. Zero the
-alignment gradient before backpropagating; check it is finite and nonempty.
+Only the raw matrix. The activations are constants, so you can detach them. The path from the raw matrix through `Q`, the
+swap and the model must stay connected. If the loss doesn't move at all, look for a `.detach()` or a `no_grad()` on that path.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-Training intervention loss falls, a fresh-nuisance test exceeds 98% IIA, and the model readout is bitwise unchanged. The test does not require recovering a unique planted vector.
+The loss falls by more than a factor of ten, and the swap gives the wanted answer on more than 98% of new pairs. The test
+doesn't ask for one particular direction. You'll see why in a moment.
 
 </details>
 '''
@@ -1005,6 +1083,22 @@ if MAIN:
     tests.test_fit_alignment(fit_alignment)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Three starts, and two kinds of control
+
+We train DAS from three starting directions. Next to it we put two controls that could spoil the story:
+
+- **Shuffled targets**: the same training, but the wanted answers are dealt out to the wrong pairs. If this works too, our
+  training would find "something" in any data.
+- **Random**: 32 random directions, without training. If many of them work, finding one that works means little.
+
+**Make a prediction first:** does a random direction ever swap $R$? In a space with eight dimensions, how far could luck get you?
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1039,7 +1133,7 @@ if MAIN:
         )
     results = {name: evaluate_alignment(organism, heldout, q) for name, q in bases.items()}
     assert t.equal(readout_before, organism["readout"]), "Only alignment parameters may change."
-    print("All six fits completed; all 32 random subspaces retained; model weights unchanged.")
+    print("Six fits done, 32 random directions scored, and the model itself hasn't changed.")
     for group in ("DAS", "Shuffled targets", "Random"):
         values = [r["changed_iia"] for name, r in results.items() if name.startswith(group + "/")]
         print(f"{group}: changed-R IIA mean {np.mean(values):.1%}, min {min(values):.1%}, max {max(values):.1%}")
@@ -1061,9 +1155,9 @@ if MAIN:
             label=name,
         )
     axes[0].set(
-        xlabel="Alignment update",
-        ylabel="Training counterfactual cross entropy",
-        title="Optimize the alignment, keep the model frozen",
+        xlabel="Step",
+        ylabel="Training loss",
+        title="Training: three DAS runs and three shuffled ones",
     )
     axes[0].legend(fontsize=7)
     groups = [
@@ -1094,7 +1188,7 @@ if MAIN:
     axes[1].set(
         ylim=(-0.04, 1.08),
         ylabel="Held-out interchange accuracy",
-        title="Identity pairs can hide failed interventions",
+        title="How often each swap gives the wanted answer",
     )
     axes[1].legend(fontsize=8)
     plt.show()
@@ -1112,19 +1206,19 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+Compare the blue and the red dots for "No-op" and "Unused copy". Why do both have a blue dot at one half?
 
-All three learned subspaces reach 100% output agreement in this experiment, as
-do the known causal subspace and the observational mean direction. The unused
-copy gets 0% on changed-R pairs; random subspaces average about 6%, with the
-strongest near 59%. All 32 remain visible. Shuffled supervision sometimes has
-partial effects too: it is not guaranteed to do nothing.
+<details><summary>Answer</summary>
 
-The readout cannot distinguish every latent value that yields the same winning
-class. Cross entropy can prefer an edit that pushes beyond the source's original
-coordinate and raises confidence. Thus perfect answer agreement does not recover
-the exact coordinate or a unique direction. Inspect the errors below rather than
-concluding that a successful optimizer has uniquely identified the mechanism.
+Blue counts all pairs, red only those where $R$ should change. Doing nothing gets half of all pairs right and none of the
+ones that matter. The unused copy looks exactly like doing nothing.
+
+All three DAS runs reach 100%, and so do the used direction and the mean direction. The mean direction needs no training at all,
+so this tiny model doesn't show that you *need* DAS. GPT-2 will be a harder test.
+
+The random directions average about 6%, but the luckiest one gets close to 60%. With eight dimensions, luck goes a long way.
+The shuffled runs get between about a quarter and a half. If you shuffle four possible answers, about one pair in four keeps the
+right one by chance, so this control isn't completely empty.
 
 </details>
 '''
@@ -1145,8 +1239,8 @@ if MAIN:
         "DAS/seed2",
     ]
     for ax, metric, label in [
-        (axes[0], "routing_coordinate_mae", "Routing coordinate mean absolute error"),
-        (axes[1], "side_decision_accuracy", "Preserved base side decision"),
+        (axes[0], "routing_coordinate_mae", "Mean distance"),
+        (axes[1], "side_decision_accuracy", "Fraction of pairs"),
     ]:
         ax.bar(
             range(len(comparison_names)),
@@ -1155,8 +1249,8 @@ if MAIN:
         )
         ax.set_xticks(range(len(comparison_names)), comparison_names, rotation=40, ha="right")
         ax.set(ylabel=label)
-    axes[0].set_title("Correct classes do not imply exact coordinates")
-    axes[1].set_title("Whole-donor swaps change another decision")
+    axes[0].set_title("Distance from the source's routing value")
+    axes[1].set_title("How often the base's S survives")
     axes[1].set_ylim(0, 1.05)
     plt.show()
 
@@ -1173,18 +1267,16 @@ r'''
 # ! TAGS: []
 
 r'''
-## Which probe does DAS agree with?
+Look at the three red bars on the left. DAS gives the right answer every time, and still it doesn't put the routing value
+exactly where the source had it. The used direction does. So DAS found *another* direction. Which one?
 
-We have two perfect probes of R: the used feature (the first latent coordinate, which the readout reads) and its
-unused copy (the third, which it ignores). All three DAS seeds swap R correctly on every held-out pair, as do the
-used feature and the mean of the two. So output agreement alone can't tell us *which* direction DAS learned.
+## Where does DAS point?
 
-**Make a prediction first:** where will DAS's learned direction point? Along the used feature, along the unused
-copy, or somewhere else? Write down the angle you expect between DAS's direction and the unused copy, where 0° is
-the copy and 90° is the used feature.
+**Make a prediction first:** two directions read $R$ perfectly, the used one and its unused copy. Where will DAS's learned
+direction point? Along the used one, along the copy, or somewhere else? Write down an angle: 0° is the copy and 90° is the used
+direction.
 
-The cell below answers this, and then sweeps a rank-one swap from the unused copy (0°) to the used feature (90°)
-inside the plane of the two probes, marking where each DAS seed lands.
+The cell below prints the answer. Then it turns a swap by hand from 0° to 90° and marks where each DAS run landed.
 '''
 
 # ! CELL TYPE: code
@@ -1219,7 +1311,7 @@ if MAIN:
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
     for ax, metric, label in [
-        (axes[0], "changed_iia", "Held-out changed-R IIA"),
+        (axes[0], "changed_iia", "Changed-R IIA (new pairs)"),
         (axes[1], "routing_coordinate_mae", "Routing coordinate error"),
     ]:
         ax.plot(sweep, [r[metric] for r in sweep_results], "o-", color="#487d9b", label="Swap at this angle")
@@ -1233,8 +1325,8 @@ if MAIN:
         )
     axes[0].set_ylim(-0.04, 1.08)
     axes[0].legend(fontsize=8)
-    axes[0].set_title("A continuous rotation, an all-or-nothing answer")
-    axes[1].set_title("Coordinate error keeps changing after IIA saturates")
+    axes[0].set_title("Turn the direction: does the answer change?")
+    axes[1].set_title("Distance from the source's routing value")
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1250,31 +1342,28 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+DAS points neither along the used direction nor along the copy. Why does it lean towards a direction that the model never reads?
 
-DAS's direction lies almost entirely in the plane of the two probes. The fraction of its length in that plane
-rounds to 100%, even though seed 0 has a small projection onto the side feature (|cos| 0.001). All three seeds
-land 61–64° from the unused copy, with |cos| 0.87–0.90 with the used feature and 0.43–0.48 with the copy.
-DAS agrees *mostly* with the used probe, tilted towards the copy.
+<details><summary>Answer</summary>
 
-The sweep shows why that is allowed. A swap along a unit direction $q$ at angle $\theta$ from the copy moves the
-used coordinate by $\big((h_s - h_b)\cdot q\big)\,\sin\theta$. The source and base differ along the used feature
-*and* the copy by the same amount (the copy always equals R), so $(h_s - h_b)\cdot q \propto \cos\theta + \sin\theta$,
-and the readout flips once $(\cos\theta + \sin\theta)\sin\theta > \tfrac12$, i.e. above 22.5°. That is the jump
-between 20° and 25° in the left panel: the basis turns smoothly, but the answer is all-or-nothing.
+All three runs land 61–64° from the unused copy: closer to the used direction, but clearly tilted.
 
-Above the threshold, every angle gets 100%, but the right panel shows they don't all put the used coordinate in
-the same place. Only 45° (the mean direction, which moves the used coordinate by exactly the right amount) and 90°
-(the used feature itself) copy it exactly. At the DAS angles the used coordinate overshoots, giving a mean
-absolute error of about 0.2 across all pairs. Cross entropy rewards the extra confidence even when the winning
-class stays the same. Output agreement doesn't identify a unique direction.
+Here's why that's allowed. Reading along a tilted direction, you see the difference between source and base *twice*, once from the
+used number and once from its copy. So the swap moves the used number further than you might expect. If $\theta$ is the angle from
+the copy, the used number moves by $(\cos\theta+\sin\theta)\sin\theta$ times the full difference between base and source. The
+answer flips as soon as that's more than one half, which happens at 22.5°. This is the jump in the left panel.
+
+Above 22.5° every angle gets 100%. The right panel shows that they aren't all the same. Only 45° (the mean direction) and
+90° (the used direction) put the number exactly where the source had it. In between, the swap overshoots. The loss *likes* that: a
+bigger push makes the model surer of the wanted answer. So DAS settles where the push is strong, not where the copy is exact.
+
+This is the lesson to take to GPT-2. If a learned swap gives all the right answers, you've found *a* direction that works. You haven't
+found the only one, and it may use parts that the model itself never reads.
 
 </details>
 
-**Try it yourself.** Change `PLAY_ANGLE_DEGREES` and rerun. Then switch the high-level variable in the first
-exercise to `(1,)` and build the corresponding intervention using `rotation[:, 1:2]`: the desired output must now
-preserve the base *routing* decision. Merely changing the target labels after a routing swap is not the same
-experiment.
+**Try it yourself.** Change `PLAY_ANGLE_DEGREES` and rerun the cell. At which angle is the push largest? Then swap $S$ instead:
+use `rotation[:, 1:2]` as the basis and `(1,)` in `high_level_interchange`. Which decision should now stay the base's?
 '''
 
 # ! CELL TYPE: markdown
@@ -1284,7 +1373,12 @@ experiment.
 r'''
 ## Summary of 3️⃣
 
-Use intervention-supervised fitting, preserve all seeds and compare output agreement, coordinate error and collateral changes separately.
+- DAS learns the direction by gradient descent on the swap itself: the loss asks the swapped run for the answer from the
+  story. It needs no label for where the variable is written.
+- A direction can read $R$ perfectly and do nothing when you swap it. The unused copy did.
+- All three DAS runs gave the right answer on every pair, and none of them found the used direction. They leaned more
+  than 25° away from it. Right answers don't point to a single direction.
+- Count the pairs where something should change on their own. Doing nothing already gets half of all pairs right.
 '''
 
 # ! CELL TYPE: markdown
@@ -1292,7 +1386,7 @@ Use intervention-supervised fitting, preserve all seeds and compare output agree
 # ! TAGS: []
 
 r'''
-# 4️⃣ Intervene on a GPT-2 role
+# 4️⃣ Mary, John or James?
 '''
 
 # ! CELL TYPE: markdown
@@ -1300,30 +1394,22 @@ r'''
 # ! TAGS: []
 
 r'''
-The exact model let us inspect the whole computation. We now have a less
-cooperative model: GPT-2, with 12 transformer blocks and 768 residual coordinates.
-We will keep its weights frozen and learn a small subspace to interchange.
-
-Consider this pair of prompts:
+In the tiny model we knew where everything was. GPT-2 Small has 12 blocks and 768 numbers per token, and nobody tells us which of
+them know that John came twice. Let's go back to the question from the top of the page.
 
 > **Base:** When Mary and John went to the store, John gave a book to ...
 >
 > **Source:** When Tom and James went to the store, Tom gave a book to ...
 
-The base answer is **Mary**. The source answer is **James**. Our intervention's
-answer should be **John**. Why? We want to copy *which of the first two people
-repeats*, preserving the base names. Copying the source's answer would solve a
-different task.
+In [11.2] you may have copied activations between two prompts that share their names. Here the source has *different* names. So if
+we copy too much, we'll see it: James turns up in a story he isn't part of.
 
-Write the first two names as $A, B$, and the repeated-name role as
-$R \in \{0,1\}$. Our high-level model is
+First, the story in code. Call the first two names $A$ and $B$, and let the **role** $R$ say which one comes again: $R=0$ for the
+first name, $R=1$ for the second. The person who gets the book is the other one:
 
 $$Y(A,B,R) = \begin{cases} B & R=0 \\ A & R=1. \end{cases}$$
 
-The high-level interchange sets $R_b \leftarrow R_s$. It predicts
-$Y(A_b,B_b,R_s)$, while an ordinary source-prompt forward predicts
-$Y(A_s,B_s,R_s)$. These need not agree. This distinction is what makes the
-cross-name control informative.
+A correct swap keeps the names of the base and takes the role of the source. That gives $Y(\text{Mary}, \text{John}, 0) = $ **John**.
 '''
 
 # ! CELL TYPE: markdown
@@ -1331,7 +1417,7 @@ cross-name control informative.
 # ! TAGS: []
 
 r'''
-### Exercise 6 — Specify the name-role counterfactual
+### Exercise 6 — which name do we want?
 
 > ```yaml
 > Difficulty: 🔴⚪⚪⚪⚪
@@ -1340,23 +1426,21 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Implement `role_interchange_targets`. `base_names` contains two vocabulary token
-IDs per example, in first-occurrence order. `source_roles` contains 0 or 1. Return
-one target vocabulary ID per intervention. The target depends only on the base
-names and the source role. Even if GPT-2 guesses Mary on the rewritten prompt
-where Mary repeats, the requested answer is still John.
+Write `role_interchange_targets`. Each row of `base_names` holds the token IDs of $A$ and $B$. `source_roles` holds each source's
+role, 0 or 1. Return the token ID of the name we want for each row.
 
-<details><summary>Help — which column do you select?</summary>
+The wanted name comes from the story, not from GPT-2. If you wrote the prompt "When Mary and John …, Mary gave a book to" and
+GPT-2 got it wrong, the name we want would still be John.
 
-When source R is zero, the first base name repeats, so the answer is the second
-base name: column one. When source R is one, select column zero. This is a gather
-operation with column indices `1 - source_roles`.
+<details><summary>Hint</summary>
+
+If the source's role is 0, the first name comes twice, so we want the second one. If it's 1, we want the first one.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-The first four test interventions return `[29, 11, 53, 37]`. Changing the source role selects the other base name while retaining the base token IDs.
+For the names `[[11, 29], [11, 29], [37, 53], [37, 53]]` and the roles `[0, 1, 0, 1]`, the function returns `[29, 11, 53, 37]`.
 
 </details>
 '''
@@ -1392,25 +1476,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## The data and the frozen model
+## The prompts and the model
 
-We use 72 training prompts and 48 development prompts. Every base has four
-interventions: a donor with the same names or completely different names, with
-each possible repeated role. The exact same-prompt case is an identity control;
-we will keep it separate from changed-role accuracy. The final set has 96
-prompts with new templates and name pairings. We will run it only after choosing
-our layer and rank on development data.
+We have three sets of prompts. 72 are for training the swap, 48 are for making choices ("development"), and 96 are for the final
+test. We won't look at the final ones before Part 6.
 
-Names must each occupy one space-prefixed GPT-2 token. A token-offset check
-locates the repeated subject exactly. We use left padding and explicit position
-IDs so unequal prompt lengths do not shift the model's position embeddings.
-These are provided data and tokenization helpers; the interventions and fitting
-methods remain yours to implement.
+Every base prompt gets four sources: two with the same names and two with completely different names, one for each role. The
+interesting pairs are the ones where the names differ *and* the role differs, like the pair above.
 
-The checkpoint is pinned to revision `607a30d783dfa663caf39e06633721c8d4cfcd7e` of `gpt2`, so the numbers below
-are reproducible; the first run downloads it. The experiment runs
-on CPU in float32; freezing weights does not remove the need for gradients
-through the layers *after* an intervention.
+Each name is a single token, so we can find the repeated name exactly. The prompts have different lengths, so we pad them on the
+left. That way the last token is always in the same place.
+
+The next cell loads GPT-2, freezes it, and stores what goes into its blocks for each prompt.
 '''
 
 # ! CELL TYPE: code
@@ -1432,18 +1509,17 @@ if MAIN:
             dtype=t.float32,
             attn_implementation="eager",
         )
-        .cpu()
+        .to(device)
         .eval()
     )
     gpt2.requires_grad_(False)
-    t.set_num_threads(4)
     train_rows = utils.prompt_rows("train")
     dev_rows = utils.prompt_rows("development")
     train_interventions = utils.interchange_pairs(train_rows)
     dev_interventions = utils.interchange_pairs(dev_rows)
     name_ids = utils.name_token_ids(tokenizer, train_rows)
-    train_cache = capture_native(gpt2, tokenizer, train_rows)
-    dev_cache = capture_native(gpt2, tokenizer, dev_rows)
+    train_cache = capture_native(gpt2, tokenizer, train_rows, layers=(3, 6, 9, 10))
+    dev_cache = capture_native(gpt2, tokenizer, dev_rows, layers=tuple(range(12)))  # every block's input
 
     for rows, interventions in [(train_rows, train_interventions), (dev_rows, dev_interventions)]:
         names = t.tensor(
@@ -1452,16 +1528,26 @@ if MAIN:
         source_roles = t.tensor([rows[p["source"]]["role"] for p in interventions])
         expected = t.tensor([name_ids[p["target"]] for p in interventions])
         t.testing.assert_close(role_interchange_targets(names, source_roles), expected)
-    print(
-        "All 480 training/development counterfactuals checked; final model evaluation remains closed."
-    )
+    print("The names we want match on all 480 training and development pairs.")
+    print("Base:  ", dev_rows[0]["prompt"], "...")
+    print("Source:", dev_rows[dev_interventions[3]["source"]]["prompt"], "...")
+    print("We want:", dev_interventions[3]["target"])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise 7 — Resume the native transformer with gradients
+In this example the names are the other way round. Mary gives the pen, so GPT-2's own answer would be John. The source repeats its *second*
+name, James. So we want the base's *first* name, Mary.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 7 — run GPT-2 from the middle
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -1470,53 +1556,43 @@ r'''
 > You should spend up to 15-25 minutes on this exercise.
 > ```
 
-Recomputing the layers before an intervention cannot help optimize its subspace:
-those layers are frozen, and the intervention occurs after them. We can cache
-their output and run the remaining native blocks. The cache contains the
-**complete base sequence** at each boundary and the exact native attention mask.
-Copying a donor's whole sequence would erase the base computation we want to
-preserve.
+We want to change one vector in the middle of GPT-2 and see what comes out. Everything before that point stays the same, so we
+don't have to compute it again. We take it from the cache and run only the blocks that come after.
 
-Implement `continue_native`. Select the requested recipient rows, clone their
-cached hidden states, replace one vector per row, and run GPT-2 blocks from
-`layer` onward. Finish with the final layer norm and vocabulary head. The
-`subject` site is the repeated name; `end` is the last prompt token, where GPT-2
-predicts the answer. Neither may point into padding.
+Write `continue_native(model, cache, layer, indices, replacement, mode)`:
 
-Use `cache.hidden[layer]` for the block input and `cache.positions(mode)` for the
-token positions. Select the same rows of `cache.causal_mask` and
-`cache.tokens["position_ids"]` for the blocks' `attention_mask` and `position_ids`.
-An index can occur twice with different replacements. Return logits of shape
-`[len(indices), vocabulary size]` for the final token.
+1. Take the stored input of block `layer` for the base prompts in `indices`: `cache.hidden[layer][indices]`. This is the whole
+   sequence, with all its tokens. Clone it.
+2. In each row, overwrite **one** token's vector with the matching row of `replacement`. `cache.positions(mode)[indices]` tells you
+   which token. `"subject"` is the name that comes twice, `"end"` is the last token, where GPT-2 predicts the next word.
+3. Run block `layer` and every block after it. Each block needs `cache.causal_mask[indices]` as its attention
+   mask. The positions are already in the stored input, because GPT-2 adds them before block 0.
+4. Apply `model.transformer.ln_f` and `model.lm_head`, and return the logits at the last token.
 
-Do not wrap this function in `no_grad` or `inference_mode`. Only the cached
-prefix and model weights are detached. Assignment into a cloned tensor should
-keep an autograd path from the replacement to the final loss.
+The same prompt can appear twice in `indices`, with two different replacements. Don't use `no_grad` in here: in Part 5 a gradient
+has to get from the answer back to `replacement`.
 
 <details><summary>Hint - which blocks do you run?</summary>
 
 `cache.hidden[layer]` was captured by a pre-hook on `model.transformer.h[layer]`: it is the *input* to block
 `layer`, the residual stream after blocks `0 … layer-1`. So after replacing one vector, you still have to run
 block `layer` itself, then every later block: `model.transformer.h[layer:]`. Starting at `h[layer + 1:]` would
-skip a block. Each block needs the cached causal mask and position IDs for the selected rows.
+skip a block. Each block needs the cached causal mask for the selected rows.
 
 </details>
 
 <details><summary>Help - what must stay attached to the computation graph?</summary>
 
-The base cache can be detached, because it is constant. `replacement` depends
-on the learned basis, so it must stay attached. PyTorch records slice assignment
-into the clone and propagates the tail's gradients back to the assigned values.
-The model's frozen parameters can still participate in this differentiable
-computation: `requires_grad=False` prevents their own gradients, not gradients
-with respect to their inputs.
+Only the path from `replacement` to the logits. Writing into a clone keeps that path: PyTorch remembers which values you wrote.
+The frozen weights are no problem either. `requires_grad=False` means that they don't get a gradient *themselves*. A gradient
+can still pass through them.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-Both continuation paths agree on logits and gradients at all three tiny-model boundaries and both token positions. You should see `Native continuation logits and gradient tests
-passed!`. The next cell additionally checks the pretrained model.
+On a small random GPT-2, your logits and gradients match a full forward pass with a hook, at every block and at both tokens. You
+should see `Native continuation logits and gradient tests passed!`.
 
 </details>
 '''
@@ -1566,12 +1642,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Check the path on the pretrained model too
-
-A cache is useful only if it reproduces the native computation. The next cell
-compares your continuation with a full-forward intervention hook at all six
-sites. It also compares actual gradients on GPT-2. Small FP32 matrix-multiply
-differences are recorded; they must not grow into changed token distributions.
+The next cell repeats this check on the real GPT-2, at six places. This is only about our code. It doesn't tell us anything about roles yet.
 '''
 
 # ! CELL TYPE: code
@@ -1596,7 +1667,7 @@ if MAIN:
                 probability_error = float(
                     (own_logits.softmax(-1) - oracle_logits.softmax(-1)).abs().max()
                 )
-                assert logit_error < 3e-4 and probability_error < 1e-5
+                assert logit_error < 2e-3 and probability_error < 1e-4
                 native_path_checks.append(
                     dict(
                         layer=layer,
@@ -1607,17 +1678,186 @@ if MAIN:
                     )
                 )
     replacement = dev_cache.activations(9, "end")[check_indices].flip(0).clone().requires_grad_()
-    check_targets = t.tensor([name_ids[dev_rows[i]["answer"]] for i in check_indices])
+    check_targets = t.tensor([name_ids[dev_rows[i]["answer"]] for i in check_indices], device=device)
     own_logits = continue_native(gpt2, dev_cache, 9, check_indices, replacement, "end")
     oracle_logits = full_forward_intervention(gpt2, dev_cache, 9, check_indices, replacement, "end")
     own_gradient = t.autograd.grad(intervention_loss(own_logits, check_targets), replacement)[0]
     oracle_gradient = t.autograd.grad(
         t.nn.functional.cross_entropy(oracle_logits, check_targets), replacement
     )[0]
-    t.testing.assert_close(own_gradient, oracle_gradient, atol=1e-5, rtol=1e-4)
+    t.testing.assert_close(own_gradient, oracle_gradient, atol=1e-4, rtol=1e-3)
     assert own_gradient.norm() > 0
-    print("All 12 pretrained path comparisons and the native gradient check passed.")
-    print("Largest FP32 logit difference:", max(row["max_logit_error"] for row in native_path_checks))
+    print("Starting from the middle gives the same logits and gradients as a full run, in all 12 comparisons.")
+    print("Largest difference between two logits:", max(row["max_logit_error"] for row in native_path_checks))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Whose name comes out?
+
+Now we can ask the question. We take the vector at the **last token** of the source prompt, all 768 numbers of it, and put it
+in place of the base's vector at the same token. Then GPT-2 finishes its run. We do this at the input of block 0, of block 1, and so
+on up to block 11.
+
+**Make a prediction first.** For each depth, whose name does GPT-2 say?
+
+- **Mary**, the base's own answer;
+- **John**, the base's other name, which is what we want;
+- **James**, the source's answer.
+
+Sketch it: depth from 0 to 11 on the horizontal axis, and which name wins on the vertical one. At block 0 you can be sure. Both
+prompts end in the same word, "to", so what does the vector at the last token hold before any block has run?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 8 — copy everything, at every depth
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Write `who_answers(model, cache, base, source, names, layers)`. `base` and `source` are row numbers, one per pair. Each row of
+`names` holds three token IDs for that pair: the base's answer, the base's other name, and the source's answer.
+
+For every depth in `layers`, copy the source's vector at the `"end"` token into the base prompt and run the rest of GPT-2 with your
+`continue_native`. Then count what GPT-2 says. Return a tensor of whole numbers with one row per depth and four columns: how often each
+of the three names came out, and how often it was **something else**.
+
+GPT-2 may say any word in its vocabulary, so take the largest logit over all of them.
+
+<details><summary>Hint 1</summary>
+
+`cache.activations(layer, "end")` holds one vector per prompt. Which rows do you need, those of `base` or those of `source`? And which
+rows does `continue_native` need for the rest of the sentence?
+
+</details>
+
+<details><summary>Hint 2</summary>
+
+`continue_native` edits the repeated name unless you tell it otherwise. You can use `no_grad` *around* it here, because we aren't
+training anything.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def who_answers(model, cache, base, source, names, layers) -> t.Tensor:
+#     "Copy the source's last-token vector at each depth and count whose name GPT-2 says."
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def who_answers(model, cache, base, source, names, layers) -> t.Tensor:
+    """Copy the source's last-token vector at each depth and count whose name GPT-2 says."""
+    counts = t.zeros(len(layers), 4, dtype=t.long)
+    for row, layer in enumerate(layers):
+        with t.no_grad():
+            logits = continue_native(model, cache, layer, base, cache.activations(layer, "end")[source], "end")
+        said = logits.argmax(-1)
+        counts[row, :3] = (said[:, None] == names).sum(0)
+        counts[row, 3] = len(base) - counts[row, :3].sum()
+    return counts
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_who_answers(who_answers)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+We need a control. Suppose John comes out at some depth. Is that because of the source's *role*? Or does any foreign vector confuse
+GPT-2 so much that it picks the other name?
+
+So we do it twice. First with sources where the **other** name comes twice, like our Tom and James prompt. Then with sources that have
+different names too, but the **same** role as the base ("When Tom and James …, *James* gave a book to"). For those we want
+Mary to stay.
+
+**Before you run it:** what should the second picture look like if John comes from the role? What if he comes from confusion?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    depths = tuple(range(12))
+    depth_counts = {}
+    for title, changed in [("Source with the other role", True), ("Control: source with the same role", False)]:
+        chosen = [p for p in dev_interventions if p["cross_name"] and p["changed_role"] == changed]
+        names = []
+        for p in chosen:
+            row = dev_rows[p["base"]]
+            other_name = row["b"] if row["answer"] == row["a"] else row["a"]
+            names.append([name_ids[row["answer"]], name_ids[other_name], name_ids[dev_rows[p["source"]]["answer"]]])
+        depth_counts[title] = who_answers(
+            gpt2,
+            dev_cache,
+            t.tensor([p["base"] for p in chosen]),
+            t.tensor([p["source"] for p in chosen]),
+            t.tensor(names, device=device),
+            depths,
+        )
+        print(f"{title} ({len(chosen)} pairs)")
+        print("  copied at the input of block " + " ".join(f"{d:>3}" for d in depths))
+        for label, column in zip(["Mary (stays)", "John (other)", "James (source)", "something else"], depth_counts[title].T.tolist()):
+            print(f"  {label:<28} " + " ".join(f"{c:>3}" for c in column))
+    utils.plot_who_answers(depth_counts)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/das_who_answers.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Look at the left panel from left to right. All three guesses from the top of the page were right, each at its own depth.
+
+What does the vector at the last token know at the input of block 8, 9 and 10? And what does the right panel add?
+
+<details><summary>Answer</summary>
+
+Up to block 7 the copy changes nothing. **Mary** stays, although we replaced all 768 numbers. Either the
+role hasn't reached the last token yet, or no later block reads it there.
+
+At the input of block 9, **John** comes out: 26 of 48 pairs, and James not once. The vector carries which name repeats, but not
+yet who that is. The role is there before the name.
+
+One block later the source's answer itself arrives. At block 10 **James** wins 26 pairs, at block 11 he wins 42.
+
+The right panel rules out confusion. With a source of the same role, Mary stays at block 9 in 40 of 48 pairs and John never comes
+out. Then James takes over, just as on the left.
+
+"Something else" is almost always the word " the". "Gave a pen to the …" is a good sentence too, and
+after some of these copies GPT-2 prefers it to any name.
+
+If you did [1.4.1], you know who does this. Heads 7.3, 7.9, 8.6 and 8.10 tell the last token which name came twice. Then heads
+9.6, 9.9 and 10.0 use that to fetch the other name. We copied right between the two groups.
+
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1626,7 +1866,11 @@ if MAIN:
 r'''
 ## Summary of 4️⃣
 
-Copy the source role into the base names, and check the native continuation against full-forward logits and gradients.
+- The name we want has the base prompt's names and the source prompt's role. For our pair that's **John**: not Mary (nothing changed) and
+  not James (the source's answer).
+- What a copied vector brings along depends on the depth. At GPT-2's last token it's first nothing, then the role, then the name.
+- At the input of block 9 the whole vector carries the role and not yet the name. A source with the same role changes nothing
+  there. So John comes from the role, not from a confused model.
 '''
 
 # ! CELL TYPE: markdown
@@ -1634,10 +1878,7 @@ Copy the source role into the base names, and check the native continuation agai
 # ! TAGS: []
 
 r'''
-The immediate test uses a small, explicitly random GPT-2 to check native-library
-semantics quickly. It is not evidence of a learned role. The pretrained experiment
-also needs native hook parity, unchanged model weights, and meaningful held-out
-interventions. A gradient test by itself establishes none of those behaviors.
+# 5️⃣ Reading a role, swapping a role
 '''
 
 # ! CELL TYPE: markdown
@@ -1645,7 +1886,15 @@ interventions. A gradient test by itself establishes none of those behaviors.
 # ! TAGS: []
 
 r'''
-# 5️⃣ Compare predictive and causal objectives
+At block 9 we copied 768 numbers and got the role. How many of those numbers are about the role? And which ones?
+
+There are two ways to look for them, and you know both by now.
+
+- A **probe** gets activations with their role and learns to *read* it.
+- **DAS** gets pairs with the wanted answer and learns to *swap* it.
+
+You've met directions that are easy to read and hardly change anything: the circle of weekdays in [11.1], and in this lesson the
+unused copy. Is GPT-2's role like that too? We build the probe first.
 '''
 
 # ! CELL TYPE: markdown
@@ -1653,18 +1902,7 @@ r'''
 # ! TAGS: []
 
 r'''
-An observational role probe uses examples `(activation, R)` and asks whether R
-can be predicted. DAS uses `(base, source, counterfactual answer)` and asks
-whether copying a subspace implements the requested change. The labels describe
-related variables, but the learning problems are different.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 8 — Fit an observational baseline
+### Exercise 9 — train a probe that reads the role
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -1673,32 +1911,30 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Fit a centered ridge regression from activations to `2 * R - 1`. Normalize its
-coefficient vector to get a rank-one intervention basis. Return the unnormalized
-coefficient and means too, so we can evaluate ordinary prediction accuracy.
-Use the training data only.
-
-With centered activations X, target y and n examples, the coefficient is
+Our probe is a ridge regression, a linear fit that prefers small weights. It predicts $+1$ for role 1 and $-1$ for role 0. Subtract
+the mean from the activations and from the targets first. With $n$ activations as the rows of $X$ and the targets $y$, the weights are
 
 $$w = X^\top (XX^\top + n\lambda I)^{-1}(y - \bar y).$$
 
-The dual form solves an n × n system instead of a 768 × 768 system. It is the
-same ridge objective, not a causal constraint. A direction can be an excellent
-classifier and still be an ineffective intervention.
+This form solves a system with $n$ unknowns instead of 768. We only have 72 prompts, so it's much smaller.
 
-<details><summary>Help — how do you predict on new activations?</summary>
+Return a dictionary with
 
-Subtract the *training* activation mean, multiply by the unnormalized coefficient,
-and add the training target mean. Threshold at zero for R. Do not refit a mean
-or coefficient on the evaluation split. For an interchange, normalize the
-coefficient and pass that basis to `subspace_interchange` instead.
+- `coefficient`: the weights $w$;
+- `x_mean` and `y_mean`: the two means you subtracted, so that we can read the role of new activations;
+- `basis`: $w$ scaled to length one, as a matrix with one column. This is the direction we'll swap along.
+
+<details><summary>Hint - how will we read the role of a new prompt?</summary>
+
+Subtract `x_mean`, multiply by `coefficient`, add `y_mean`, and look at the sign. All three numbers come from the training
+prompts.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-The sample-space solve agrees with an independent feature-space ridge solution, and shifting all activations leaves the coefficient unchanged. You should see `Observational probe
-tests passed!`.
+Your weights match a second way to solve the same problem. Adding the same number to every activation doesn't change
+them. You should see `Observational probe tests passed!`.
 
 </details>
 '''
@@ -1758,7 +1994,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise 9 — Train a context-aware alignment
+### Exercise 10 — DAS on GPT-2
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -1767,38 +2003,29 @@ r'''
 > You should spend up to 20-30 minutes on this exercise.
 > ```
 
-Adapt the exact model's optimizer to minibatches. Every intervention has a base
-prompt whose *other token positions* must remain unchanged. The continuation
-therefore needs both the intervention indices and replacement vectors:
-`continue_model(pair_indices, replacement)`.
+This is your DAS from Part 3 with two changes.
 
-Use one trainable matrix with shape `[width, rank]`, initialize it with standard
-deviation `1 / sqrt(width)`, and obtain an orthonormal basis with reduced QR on
-every step. Shuffle the full set of intervention pairs each epoch, including the
-last smaller batch. Optimize full-vocabulary cross entropy. Return a dictionary
-with `basis` (the detached basis after the final update) and `history` (one
-dictionary per update with the minibatch's pre-update cross entropy under
-`loss`). Keep final data out of checkpoint selection.
+**Small batches.** Running GPT-2 on all 288 training pairs at every step would take too long. In every round, shuffle all pairs and go through
+them in batches of `batch_size`. The last batch of a round may be smaller. Then shuffle again.
 
-<details><summary>Help — what belongs in the optimizer?</summary>
+**The rest of the sentence.** GPT-2 also needs the base prompt's other tokens. So `continue_model` takes two arguments now:
+`continue_model(pair_indices, replacement)`, where `pair_indices` says which pairs are in the batch.
 
-Only the raw alignment matrix. Cached base/source activations are constants and
-GPT-2's parameters have `requires_grad=False`. The sequence is QR → subspace
-interchange → frozen native continuation → cross entropy → backward → Adam.
-Zero the alignment gradient before each backward pass. Check that the gradient
-exists and is finite; a detached replacement can otherwise look like a training
-loop while learning nothing.
+Start from a random matrix of shape `[width, rank]` with standard deviation `1 / sqrt(width)`, drawn with a generator seeded by
+`seed`. Return `basis`, the clean directions after the last step (detached), and `history`, a list with one dictionary per step
+whose `loss` is that batch's loss *before* the update.
 
-A loss recorded on a changing minibatch is noisy. It is not a held-out curve.
-Keep that distinction in your plot labels and evaluate all development pairs
-separately after training.
+<details><summary>Hint - one step, in order</summary>
+
+Clean directions → swap for this batch → `continue_model` → `intervention_loss` → `zero_grad` → `backward` → Adam step. Only the raw matrix goes
+into the optimizer. If the loss stays flat, print the size of its gradient.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-The first epoch visits all 64 test pairs once, including a final four-example minibatch. The fitted subspace exceeds 97% changed-role accuracy on fresh exact-model nuisances, with
-the readout unchanged. You should see `Minibatch alignment tests passed!`.
+The test uses the tiny model with 64 pairs and batches of 10, so each round ends with a batch of 4. The learned swap gives the
+wanted answer on more than 97% of new pairs. You should see `Minibatch alignment tests passed!`.
 
 </details>
 '''
@@ -1820,7 +2047,7 @@ the readout unchanged. You should see `Minibatch alignment tests passed!`.
 #     learning_rate: float = 0.01,
 #     seed: int = 0,
 # ) -> dict:
-#     "Learn an orthogonal intervention with the correct context for every recipient."
+#     "DAS in small batches: learn `rank` orthonormal directions to swap."
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
@@ -1836,28 +2063,21 @@ def fit_minibatch_alignment(
     learning_rate: float = 0.01,
     seed: int = 0,
 ) -> dict:
-    """DAS with recipient-context-aware minibatches and a thin QR basis.
-
-    continue_model(pair_indices, replacements) resumes the frozen recipient
-    computation. The only optimizer parameter is raw, a width × rank matrix.
-    All pairs are visited once per shuffled epoch. Save the final iterate;
-    training losses below are minibatch losses, not held-out measurements.
-    """
+    """DAS in small batches. `continue_model(pair_indices, replacement)` knows each base prompt's other tokens."""
     if base.ndim != 2 or source.shape != base.shape or targets.shape != (len(base),):
         raise ValueError("Use paired activation matrices and one target per pair.")
     if not 1 <= rank <= base.shape[1] or min(steps, batch_size) < 1 or learning_rate <= 0:
         raise ValueError("Rank, training steps, batch size and learning rate must be positive.")
     base, source = base.detach(), source.detach()
-    generator = t.Generator(device=base.device).manual_seed(seed)
-    raw = t.nn.Parameter(
-        t.randn(base.shape[1], rank, dtype=base.dtype, device=base.device, generator=generator)
-        / base.shape[1] ** 0.5
-    )
+    # Draw on the CPU: the same seed then gives the same start and the same batches with and without a GPU.
+    generator = t.Generator().manual_seed(seed)
+    start = t.randn(base.shape[1], rank, dtype=base.dtype, generator=generator) / base.shape[1] ** 0.5
+    raw = t.nn.Parameter(start.to(base.device))
     optimizer = t.optim.Adam([raw], lr=learning_rate)
     history, order, offset = [], t.empty(0, dtype=t.long), 0
     for step in range(steps):
         if offset >= len(order):
-            order = t.randperm(len(base), generator=generator, device=base.device)
+            order = t.randperm(len(base), generator=generator)
             offset = 0
         indices = order[offset : offset + batch_size]
         offset += batch_size
@@ -1893,18 +2113,16 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Evaluate the interventions you actually asked for
+## Three small helpers
 
-The following short loop batches native forwards. It uses your interchange and
-continuation functions. A whole-position donor is also evaluated: it can change
-more information than the requested role. Always compare against the
-counterfactual answer derived from the *base* names.
+The next cell doesn't contain new ideas. Skim it and check that you recognise your own functions.
 
-For each condition we retain all full-vocabulary logits. `native_metrics` reports
-unconditional IIA first, then a separate diagnostic subset where the base and
-explicit counterfactual prompts are both natively correct. The latter answers a
-useful question about alignment failures, but it must not silently replace the
-full denominator. Identity pairs and changed-role pairs are also separate.
+- `evaluate_native_pairs` runs a list of pairs through your swap and your `continue_native`, and returns GPT-2's logits.
+- `train_native_alignment` calls your DAS at one place in GPT-2.
+- `native_metrics` counts how often GPT-2 says the name we want. Our main score is on the pairs where **both** the names and the
+  role differ. We'll call it the **swap rate** (in the code it's `cross_changed`).
+
+We never drop a pair because GPT-2 got the original prompt wrong.
 '''
 
 # ! CELL TYPE: code
@@ -1917,6 +2135,7 @@ if MAIN:
 
 def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_donor=False):
     activation = cache.activations(layer, mode)
+    basis = None if basis is None else basis.to(activation)
     all_logits = []
     with t.no_grad():
         for start in range(0, len(interventions), 24):
@@ -1928,7 +2147,7 @@ def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_d
                 if whole_donor
                 else subspace_interchange(activation[base], activation[source], basis)
             )
-            all_logits.append(continue_native(gpt2, cache, layer, base, replacement, mode))
+            all_logits.append(continue_native(gpt2, cache, layer, base, replacement, mode).cpu())
     return t.cat(all_logits)
 if MAIN:
     train_base_indices = t.tensor([p["base"] for p in train_interventions])
@@ -1946,9 +2165,9 @@ if MAIN:
 def train_native_alignment(layer, mode, rank, seed, steps, shuffled=False):
     activation = train_cache.activations(layer, mode)
     targets = train_targets
-    if shuffled:
+    if shuffled:  # deal the sources' roles out to the wrong pairs; the wanted name is still one of the base's two
         permutation = t.randperm(len(targets), generator=t.Generator().manual_seed(400 + seed))
-        targets = targets[permutation]
+        targets = role_interchange_targets(train_names, train_roles[permutation])
 
     def tail(pair_indices, replacement):
         return continue_native(
@@ -1958,7 +2177,7 @@ def train_native_alignment(layer, mode, rank, seed, steps, shuffled=False):
     return fit_minibatch_alignment(
         activation[train_base_indices],
         activation[train_source_indices],
-        targets,
+        targets.to(device),
         tail,
         rank=rank,
         seed=seed,
@@ -1972,9 +2191,9 @@ if MAIN:
     dev_noop = native_metrics(
         dev_cache.logits[dev_base_indices], dev_interventions, dev_rows, name_ids, dev_cache.logits
     )
-    print(f"Native development prompt accuracy: {dev_noop['native_prompt_accuracy']:.1%}")
+    print(f"GPT-2 completes {dev_noop['native_prompt_accuracy']:.1%} of the development prompts with the right name.")
     print(
-        f"No intervention, changed role: {dev_noop['cross_changed']['iia']:.1%} of {dev_noop['cross_changed']['n']} pairs"
+        f"Without a swap it says the name we want on {dev_noop['cross_changed']['iia']:.1%} of the {dev_noop['cross_changed']['n']} pairs."
     )
 
 # ! CELL TYPE: markdown
@@ -1982,20 +2201,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Find where the intervention works
+## Where can you read it, and where can you swap it?
 
-At the repeated subject, the model can compare its current name to earlier names. At the final token, later
-blocks have information about the answer. A role can be easy to *read* before it is easy to *change*, or easy to
-change at one site after its effects have already propagated away from another site.
+We compare six places: the input of blocks 3, 6 and 9, each at the name that comes twice ("subject") and at the last token ("end").
+At each place we train a probe, and DAS with a single direction. Then we ask two questions: does the probe *read* the role on new
+prompts? And how often does each swap bring out the name we want?
 
-**Make a prediction first:** which layer and position will hold the role? Of the six sites (block inputs 3, 6 and
-9, at the repeated name or at the final token), where will a rank-one DAS swap change the answer most often? And
-where will the ridge probe read the role best?
+You already know one row of the result, the whole vector at the last token.
 
-We compare six sites, using one dimension, seed 0 and 120 updates. The next cell
-trains all six candidates on the same training pairs. This is development
-selection: it does not touch the final set. Retain every candidate, including
-sites at which nothing useful happens.
+**Make a prediction first:**
+
+- Where will the probe read the role best?
+- Where will a swap along the *probe's* direction work best?
+- Where will a swap along DAS's direction work best? Can one direction do as well as the whole vector?
 '''
 
 # ! CELL TYPE: code
@@ -2016,7 +2234,7 @@ if MAIN:
                 + probe["y_mean"]
             ) > 0
             probe_accuracy = float(
-                predicted_role.eq(t.tensor([r["role"] for r in dev_rows])).float().mean()
+                predicted_role.cpu().eq(t.tensor([r["role"] for r in dev_rows])).float().mean()
             )
             fit = train_native_alignment(layer, mode, rank=1, seed=0, steps=120)
             site_fits[layer, mode] = fit
@@ -2039,7 +2257,7 @@ if MAIN:
                         probe_accuracy=probe_accuracy,
                     )
                 )
-            print(f"Finished block {layer} input / {mode}.")
+            print(f"Block {layer}, {mode}: done.")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -2077,18 +2295,18 @@ if MAIN:
     ax.set_yticks(
         range(5),
         [
-            "Probe predicts R",
-            "Probe interchange",
-            "DAS interchange",
-            "Whole-position donor",
-            "No intervention",
+            "Probe reads the role",
+            "Swap along the probe",
+            "Swap along DAS",
+            "Copy the whole vector",
+            "No swap",
         ],
     )
     ax.grid(False)
     ax.set_title(
-        "Reading a role and changing a role are different tests"
+        "Top row: how often the probe reads the role (48 prompts)"
         + chr(10)
-        + "Development: 48 prompts for prediction; 48 changed cross-name pairs for interventions"
+        + "Other rows: how often GPT-2 says the name we want after a swap (48 pairs)"
     )
     fig.colorbar(
         im,
@@ -2110,7 +2328,7 @@ if MAIN:
     SELECTED_LAYER, SELECTED_POSITION = ranked_sites[0]["layer"], ranked_sites[0]["position"]
     for row_label, row in zip(["Probe reads R", "Probe swap", "DAS swap", "Whole donor", "No intervention"], matrix):
         print(f"{row_label:>16}: " + "  ".join(f"{v:4.0%}" for v in row))
-    print("Selected on development:", SELECTED_LAYER, SELECTED_POSITION)
+    print(f"Best place for DAS: input of block {SELECTED_LAYER}, position {SELECTED_POSITION}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2125,28 +2343,23 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+Compare the first row with the second. What would you have concluded if you had only trained the probe?
 
-The repeated-subject probes can predict R perfectly on these development
-prompts. Their normalized coefficient directions still perform few or no
-correct cross-name role changes. Classification constrains a readout of the
-activation; it does not constrain the downstream model's response to replacing
-that direction.
+<details><summary>Answer</summary>
 
-The six-site screen favors the final token before block 9. The subject at block
-6 also has a substantial role-changing effect, while the early final-token
-sites are weak. This is a result on this prompt distribution and objective,
-not a statement that every representation of the role lives at one location.
+At the repeated name, the probe reads the role on **every** development prompt, at all three depths. You'd have said that you found the
+role. But a swap along the same direction gives the name we want on at most 1 of 48 pairs.
+
+The probe learned what *differs* between the two roles. Nothing told it to care about what the later blocks *use*. DAS gets
+46% at the repeated name before block 6 and 60% at the last token before block 9, with one direction as well.
+
+Look at the last token before block 9 once more. The whole vector gets 54% there and one learned direction 60%. That's 26 and
+29 pairs of 48, so we can't call it better. But one direction out of 768 does the job of all of them.
 
 </details>
 
-## Try It Yourself — change one site before changing the story
-
-Set `PLAY_LAYER` and `PLAY_POSITION`, rerun this small training experiment, and
-compare it to the whole-donor and no-intervention controls. Keep the data and
-rank fixed. Which result would persuade you that a site is useful for reading
-the role, changing it, or both? This play uses development data only and does
-not change the frozen final-evaluation recipe.
+**Try it yourself.** Which place would *you* have chosen? Set `PLAY_LAYER` and `PLAY_POSITION` below and train DAS there with a new
+seed. Does your place come out the same as in the table? This only uses the development prompts, so you can try as often as you like.
 '''
 
 # ! CELL TYPE: code
@@ -2163,7 +2376,7 @@ if MAIN:
     whole_metric = lookup[PLAY_LAYER, PLAY_POSITION, "Whole donor"]["metrics"]
     fig, ax = plt.subplots(figsize=(6.5, 3.5), constrained_layout=True)
     ax.bar(
-        ["No intervention", "Whole donor", "Your site / seed 3"],
+        ["No swap", "Whole vector", "Your place, seed 3"],
         [
             dev_noop["cross_changed"]["iia"],
             whole_metric["cross_changed"]["iia"],
@@ -2173,7 +2386,7 @@ if MAIN:
     )
     ax.set(
         ylim=(0, 1),
-        ylabel="Development changed cross-name IIA",
+        ylabel="Swap rate (development)",
         title=f"Block {PLAY_LAYER} input / {PLAY_POSITION}: a new training seed",
     )
     plt.show()
@@ -2191,20 +2404,15 @@ r'''
 # ! TAGS: []
 
 r'''
-## How many dimensions should we copy?
+## Is one direction enough?
 
-At the selected site, compare ranks 1, 2, 4 and 8 with 240 updates and seed 0.
-Rank changes both the intervention's capacity and how much of the base
-representation can be overwritten. A larger rank is not automatically a more
-specific explanation.
+The role is a single yes/no fact. So one direction should be enough, shouldn't it?
 
-Choose using unconditional cross-name, changed-role IIA. Break ties with target
-probability on that same subgroup, then smaller rank. This rule is fixed before
-final-model execution. It is a small development search, not a claim that the
-best possible hyperparameters have been found.
+**Make a prediction first:** we train DAS at the last token before block 9 with 1, 2, 4 and 8 directions. Sketch the swap rate against the
+number of directions. Is it flat? Does it rise? Where does it end up, compared with the whole vector (26 of 48)?
 
-**Make a prediction first:** will one dimension be enough to carry a binary variable like "which name repeats"?
-Sketch the curve of changed cross-name IIA against rank (1, 2, 4, 8) before you run it.
+We decide now how we'll choose, before we see the numbers: the highest swap rate on the development prompts wins. If two are equal, we
+take the one that makes GPT-2 surer of the name we want.
 '''
 
 # ! CELL TYPE: code
@@ -2232,8 +2440,8 @@ if MAIN:
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), constrained_layout=True)
     for ax, field, label in [
-        (axes[0], "iia", "Changed cross-name IIA"),
-        (axes[1], "probability", "Counterfactual answer probability"),
+        (axes[0], "iia", "Swap rate (48 development pairs)"),
+        (axes[1], "probability", "Mean probability of the name we want"),
     ]:
         values = [
             r["metrics"]["cross_changed"]["iia"]
@@ -2247,17 +2455,17 @@ if MAIN:
             else dev_noop["cross_changed_target_probability"]
         )
         ax.plot([r["rank"] for r in rank_results], values, "o-", color="#bf4c28", label="DAS / seed 0")
-        ax.axhline(baseline, color="#8a9eb2", linestyle="--", label="No intervention")
-        ax.set(xlabel="Subspace rank", ylabel=label, xticks=[1, 2, 4, 8], ylim=(0, 1))
+        ax.axhline(baseline, color="#8a9eb2", linestyle="--", label="No swap")
+        ax.set(xlabel="Number of directions", ylabel=label, xticks=[1, 2, 4, 8], ylim=(0, 1))
         ax.legend()
-    fig.suptitle("Choose the rank using development data")
+    fig.suptitle("How many directions does the swap need?")
     plt.show()
     for r in rank_results:
         m = r["metrics"]
-        print(f"rank {r['rank']}: changed cross-name IIA {m['cross_changed']['iia']:.1%} "
+        print(f"{r['rank']} direction(s): swap rate {m['cross_changed']['iia']:.1%} "
               f"({round(m['cross_changed']['iia'] * m['cross_changed']['n'])}/{m['cross_changed']['n']}), "
-              f"answer probability {m['cross_changed_target_probability']:.2f}")
-    print("Frozen choice:", SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK)
+              f"probability of the name we want {m['cross_changed_target_probability']:.2f}")
+    print(f"Our choice: input of block {SELECTED_LAYER}, position {SELECTED_POSITION}, {SELECTED_RANK} directions")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2272,13 +2480,20 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+Eight directions swap more pairs than all 768. How can copying *less* work better?
 
-One dimension already swaps the role in 28 of the 48 development pairs (58%), so a single direction carries much
-of the decision. The curve then rises with diminishing returns: 33 at rank 2, 37 at rank 4 and 38 at rank 8, while
-the probability of the counterfactual answer keeps climbing (0.21 to 0.39). The selection rule picks rank 8. A
-larger rank can always copy more of the source, so a rising curve alone doesn't tell you the role *needs* 8
-dimensions; compare with the whole-position donor in 6️⃣, and with Boundless DAS in the Bonus.
+<details><summary>Answer</summary>
+
+One direction swaps 28 of 48 pairs, two swap 33, four 37 and eight 38. The whole vector swapped 26. (In the table above, one direction
+had 29. There we trained for 120 steps, here for 240.)
+
+Remember what we asked for. The whole vector brings everything the source has at that token, wanted or not. DAS was *trained* to
+get the name we want. It can push harder than the source does, as you saw in the
+tiny model, where DAS overshot. Perhaps it also leaves out something that gets in the way. But be careful with this lead of 38 against 26. The
+development prompts use the same name pairs as the training. We'll see in the next part whether it lasts.
+
+So this curve doesn't tell us that the role "has" eight dimensions. More directions give the training more room, and the numbers grow more
+and more slowly. Our rule picks eight.
 
 </details>
 '''
@@ -2290,7 +2505,11 @@ dimensions; compare with the whole-position donor in 6️⃣, and with Boundless
 r'''
 ## Summary of 5️⃣
 
-Select site and rank on development prompts using the intervention objective, then freeze that recipe before final evaluation.
+- A probe is trained to *read* the role, DAS to *swap* it. At the repeated name, the probe read the role on all 48 prompts, and a swap along
+  its direction worked on at most one pair.
+- DAS worked best at the last token before block 9. In Part 4, that's the depth where the role had arrived and the name hadn't.
+- One learned direction did about as well there as the whole vector. Eight did better.
+- We chose the place and the number of directions on the 48 development prompts. From here on we don't change them.
 '''
 
 # ! CELL TYPE: markdown
@@ -2298,7 +2517,7 @@ Select site and rank on development prompts using the intervention objective, th
 # ! TAGS: []
 
 r'''
-# 6️⃣ Test the frozen hypothesis
+# 6️⃣ New names, new sentences
 '''
 
 # ! CELL TYPE: markdown
@@ -2306,31 +2525,23 @@ r'''
 # ! TAGS: []
 
 r'''
-The development search selects block 9 input, final token, rank 8. We now freeze that recipe (240 updates,
-minibatch 16, learning rate 0.01) and run it once on the 96 final prompts, with new templates and new name
-pairings; half the final bases contain a name that never appears in alignment training. We keep all three seeds
-and put every control on the same axes:
+So far, everything we know comes from sentences and name pairs that DAS may have got used to. Mary always came with John. Did it learn
+*which name repeats*, or did it learn our prompts?
 
-- **no intervention**, which only gets the counterfactual answer when GPT-2 was already going to say it;
-- the **role probe**: the ridge probe's direction, fit on training activations at the same site;
-- the **mean direction**: mean activation with R = 1 minus mean with R = 0, the same construction as a refusal
-  direction in [9.1];
-- **three shuffled-target fits**: the same training, with the counterfactual answers permuted;
-- **32 random rank-8 subspaces**;
-- the **whole-position donor**: replace the entire 768-dimensional vector at that position with the source's;
-- the **explicit counterfactual prompt**, where we rewrite the base sentence so the source's role repeats
-  and let GPT-2 answer it without a patch.
+The 96 final prompts have three new sentences and new name pairs. In half of them, at least one name was never used in training. We
+keep our choice, the last token before block 9 with 8 directions, train it with three seeds, and run it once. Next to it we put:
 
-We score each method against the name you computed in Exercise 6. Suppose the rewrite repeats Mary and
-GPT-2 answers Mary. A patch that answers John earns a point even though it disagrees with GPT-2 on the rewrite.
-A patch can therefore score higher than the rewrite.
+- **no swap**;
+- the **probe direction**, from the probe that reads the role at this place;
+- the **mean direction**: the average activation with role 1 minus the average with role 0, as in [9.1];
+- **DAS with shuffled roles**: the same training, but each pair gets the role of some other pair's source. The name it's trained to give
+  is still one of the base's two names, only not the right one of the two;
+- **8 random directions**, 32 times.
 
-Every native GPT-2 error stays in the score. If you change the search or the data as an exploration, treat the
-final set as used: don't keep consulting it to choose another method and still call it held out.
+We count against the name we want, as in Exercise 6, and we keep the prompts that GPT-2 gets wrong on its own.
 
-**Make a prediction first:** the role probe reads R from these activations (you saw how well in the site screen).
-Will swapping along the probe's direction swap the role? Will the mean direction do better or worse than the
-probe?
+**Make a prediction first:** rank the five from worst to best, and put DAS where you think it belongs. The probe reads the role here on 79% of the
+development prompts. The mean direction isn't trained on swaps either. Will one of them do?
 '''
 
 # ! CELL TYPE: code
@@ -2342,7 +2553,7 @@ if MAIN:
         utils.FINAL_LAYER,
         utils.FINAL_POSITION,
         utils.FINAL_RANK,
-    ), "The development search chose a different recipe from the one the prose describes."
+    ), "Part 5 chose another place or another number of directions than the text below describes."
     final_fits, final_bases = {}, {}
     for seed in utils.FINAL_SEEDS:
         for shuffled in (False, True):
@@ -2367,7 +2578,7 @@ if MAIN:
 
     final_rows = utils.prompt_rows("final")
     final_interventions = utils.interchange_pairs(final_rows)
-    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(6, SELECTED_LAYER))
+    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(SELECTED_LAYER, 10))
     final_logits, final_metrics = {}, {}
     for name, basis in final_bases.items():
         logits = evaluate_native_pairs(final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, basis)
@@ -2382,38 +2593,44 @@ if MAIN:
 
     for name in ["No intervention", "Role probe", "Mean direction", "DAS/seed0", "DAS/seed1", "DAS/seed2"]:
         k, n = final_count(name)
-        print(f"{name:>16}: {k}/{n} changed cross-name pairs swapped")
+        print(f"{name:>16}: GPT-2 says the name we want on {k} of {n} pairs")
     shuffled_counts = [final_count(f"Shuffled/seed{s}")[0] for s in utils.FINAL_SEEDS]
     random_counts = [final_count(f"Random/seed{s}")[0] for s in utils.RANDOM_SEEDS]
-    print(f"Shuffled targets: {shuffled_counts}/96; random rank-8 subspaces: {min(random_counts)}-{max(random_counts)}/96")
+    print(f"  Shuffled roles: {', '.join(map(str, shuffled_counts))} of 96 (three seeds)")
+    print(f"32 random draws: {min(random_counts)} to {max(random_counts)} of 96")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret these numbers?</summary>
+Two directions were made from the same activations and the same labels, and neither was trained on a swap. Why is one of them so
+much better?
 
-The role probe's direction swaps the role in **9 of 96** pairs, slightly *fewer* than doing nothing at all
-(10 of 96; GPT-2 sometimes already says the counterfactual name). In the site screen the same kind of probe read R
-with 100% accuracy at the repeated name and 79% at this site. Yet at every site, swapping along the probe gave the
-requested answer on at most 1 of 48 changed cross-name pairs (2%). A probe learns to *separate* the classes in
-the activations it was fit on. Its objective never asks whether moving along it changes what the model does next.
+<details><summary>Answer</summary>
 
-The mean direction (the difference of class means, the same construction as a refusal direction in [9.1]) does
-much better: **54 of 96**. DAS, trained on the intervention itself, does better still: **71, 73 and 72** over three
-seeds. The 32 random rank-8 subspaces get 9 to 11, and the shuffled-target fits get 22, 28 and 27: training on the
-wrong answers still learns a subspace that moves the role sometimes, so it is not an inert control.
+The **probe** direction gets 9 of 96, no better than doing nothing (10). Doing nothing isn't at zero here, because GPT-2 gets some of the
+final prompts wrong by itself, and then it says the name we want by accident. The **mean** direction gets 54. DAS gets 71, 73 and 72.
+
+Both directions come from the 72 training activations and their roles. But they answer different questions. The mean direction is the actual
+difference between the two groups: go along it, and you go from a typical role-0 activation to a typical role-1 activation. The probe
+looks for the direction that *separates* the groups with small weights. For that it can use small, tidy differences that hardly matter to
+the later blocks, and ignore big ones that are noisy.
+
+The 32 random draws get 9 to 11. So "copy any eight directions" does nothing. (Random directions are an easy opponent, though. A harder one comes below.)
+
+The shuffled roles are more interesting: 33, 42 and 37 of 96, well above doing nothing. The roles it was given
+are right only half of the time, so it can't have learned to copy the source's role from them. But it was always told *one of the base's two
+names*. So it can learn which directions decide between these two, and make GPT-2 unsure. Then the other name sometimes wins. That's our
+explanation, we haven't tested it. Remember that a higher number doesn't have to mean that the source's role was copied.
 
 </details>
 
-## The signature result: a learned subspace against the whole vector
+## Eight numbers against all 768
 
-DAS swaps only 8 of 768 dimensions. The bluntest alternative is to copy the source's *entire* residual vector at
-that position: every dimension, including whatever else the source carries (its names, for a start).
+DAS copies 8 directions out of 768. The simplest alternative is to copy the whole vector, as you did in Part 4.
 
-**Make a prediction first:** will a learned 8-dimensional subspace beat replacing the whole vector? Write down
-the whole-donor score you expect out of 96, next to DAS's.
+**Make a prediction first:** how many of the 96 pairs does the whole vector get? On the development prompts it had 26 of 48.
 '''
 
 # ! CELL TYPE: code
@@ -2425,22 +2642,22 @@ if MAIN:
     final_logits["Whole donor"] = full
     final_metrics["Whole donor"] = native_metrics(full, final_interventions, final_rows, name_ids, final_cache.logits)
     cf_indices = t.tensor([p["counterfactual"] for p in final_interventions])
-    final_logits["Explicit counterfactual"] = final_cache.logits[cf_indices]
+    final_logits["Explicit counterfactual"] = final_cache.logits[cf_indices].cpu()
     final_metrics["Explicit counterfactual"] = native_metrics(
         final_cache.logits[cf_indices], final_interventions, final_rows, name_ids, final_cache.logits
     )
-    for name in ["Whole donor", "Explicit counterfactual"]:
+    for label, name in [("Copy the whole vector", "Whole donor"), ("GPT-2 on the rewritten prompt", "Explicit counterfactual")]:
         k, n = final_count(name)
-        print(f"{name:>23}: {k}/{n}")
+        print(f"{label:>29}: {k} of {n}")
 
     groups = [
-        ("No intervention", ["No intervention"], "#8a9eb2"),
-        ("Role probe", ["Role probe"], "#487d9b"),
+        ("No swap", ["No intervention"], "#8a9eb2"),
+        ("Probe direction", ["Role probe"], "#487d9b"),
         ("Mean direction\n(as in 9.1)", ["Mean direction"], "#487d9b"),
-        ("Random rank-8\n(32 subspaces)", [f"Random/seed{s}" for s in utils.RANDOM_SEEDS], "#8a9eb2"),
-        ("Shuffled targets\n(3 seeds)", [f"Shuffled/seed{s}" for s in utils.FINAL_SEEDS], "#8a9eb2"),
-        ("DAS, rank 8\n(3 seeds)", [f"DAS/seed{s}" for s in utils.FINAL_SEEDS], "#bf4c28"),
-        ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
+        ("8 random\ndirections (32×)", [f"Random/seed{s}" for s in utils.RANDOM_SEEDS], "#8a9eb2"),
+        ("DAS, shuffled\nroles (3 seeds)", [f"Shuffled/seed{s}" for s in utils.FINAL_SEEDS], "#8a9eb2"),
+        ("DAS, 8 directions\n(3 seeds)", [f"DAS/seed{s}" for s in utils.FINAL_SEEDS], "#bf4c28"),
+        ("Whole vector\n(768 numbers)", ["Whole donor"], "#487d9b"),
     ]
     fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
     hits, total = final_count("Explicit counterfactual")
@@ -2460,8 +2677,8 @@ if MAIN:
     ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
     ax.set(
         ylim=(-0.03, 1.05),
-        ylabel="Changed cross-name IIA (96 final pairs)",
-        title="Swapping a learned 8-dimensional subspace transfers the name role to new templates and names",
+        ylabel="Swap rate (96 final pairs)",
+        title="How often does GPT-2 say the name we want? New sentences, new name pairs",
     )
     plt.show()
 
@@ -2478,25 +2695,21 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+What do you see if you compare the last two columns?
 
-Read each column as one complete method: every dot is a training seed or random subspace, never a hand-picked
-prompt. The learned 8-dimensional subspace swaps the role in **71, 73 and 72** of the 96 held-out pairs, on three
-templates and with names it never saw. Every cheaper control sits far below it: no intervention 10, the probe 9,
-random subspaces 9 to 11, shuffled targets 22 to 28, and the mean direction 54.
+<details><summary>Answer</summary>
 
-The whole-position donor gets **72**, matching the mean of the three DAS runs. On these pairs, copying eight
-dimensions suffices to match the aggregate score of copying all 768. The dashed line shows how often GPT-2
-answers the rewritten prompt correctly (**76 of 96**). Those totals alone can't tell you whether the methods
-succeeded on the same pairs.
+The whole vector gets **72 of 96**. The three DAS runs get 71, 73 and 72. Eight learned directions do as much as all 768 numbers, on
+sentences and name pairs that they weren't trained on. So the lead that DAS had on the development prompts (38 against 26) is gone. It was there only
+for the name pairs from training.
 
-Try checking this after the next cell defines `changed_cross` and `final_targets`. Take
-`patch = final_logits["DAS/seed0"].argmax(-1)` and `rewrite = final_logits["Explicit counterfactual"].argmax(-1)`.
-On the `changed_cross` rows, compare `patch == final_targets` (task success) with `patch == rewrite`
-(agreement with GPT-2). Which rows count as a success on only one of those tests?
+Did we need training at all? The random directions were an easy opponent. In a separate check we took a harder one: the first eight PCA directions
+of the 72 training activations, without roles and without training. They get **66 of 96**. So most of the success comes from copying the
+directions in which these activations differ most. Training adds a few pairs.
 
-None of this shows the 8 dimensions are unique or minimal (the Bonus asks how small they can get), or that copying
-them preserves everything else about the base prompt.
+The dashed line is a different kind of comparison. For each pair we wrote out the prompt we have in mind ("When Mary and John …, *Mary* gave a book
+to") and let GPT-2 answer it without any swap. It gets 76 of 96. So GPT-2 isn't perfect at this task itself. The line isn't an upper
+limit: a swap that pushes harder can beat it.
 
 </details>
 '''
@@ -2506,14 +2719,183 @@ them preserves everything else about the base prompt.
 # ! TAGS: []
 
 r'''
-## Inspect where the held-out result transfers
+## Can a cheat win?
 
-Break down the already frozen final results by template and by whether the
-**base names** appeared in alignment training. This is a descriptive diagnosis;
-we do not use it to refit or select another model. The 96 cross-name, changed-role
-pairs share names and templates, so do not treat them as 96 independent draws
-from all possible language. The orange error bars span the three seeds; they
-are not statistical confidence intervals.
+Before you trust a number, try to get it by cheating.
+
+We counted the 96 pairs in which the source has the *other* role. **Think of an edit that never looks at the source and still scores
+96 of 96.** What would it do?
+
+<details><summary>Answer</summary>
+
+It makes GPT-2 name the person who already comes twice in the *base* prompt. In "When Mary and John …, John gave a book to",
+it says John. In all 96 pairs we want exactly this name, because the role is always the other one.
+
+That edit doesn't swap a role. It turns every prompt around, whatever the source says.
+
+</details>
+
+What gives the cheat away is a source with the **same** role as the base. There the answer should stay, and the cheat turns it around
+all the same.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 11 — write the score that catches it
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Every base prompt has two sources with other names: one with role 0 and one with role 1. In our lists they come right after each other,
+so rows 0 and 1 belong to the first base prompt, rows 2 and 3 to the second, and so on.
+
+Write `right_both_ways(logits, targets)`. Return the number of base prompts for which GPT-2 says the name we want with **both** sources.
+
+<details><summary>Hint</summary>
+
+First find out for each row whether the largest logit is the wanted name. Then reshape to `[base prompts, 2]`.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def right_both_ways(logits: t.Tensor, targets: t.Tensor) -> int:
+#     "Number of base prompts that get the wanted name from both of their sources."
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def right_both_ways(logits: t.Tensor, targets: t.Tensor) -> int:
+    """Number of base prompts that get the wanted name from both of their sources."""
+    right = logits.argmax(-1) == targets
+    return int(right.reshape(-1, 2).all(1).sum())
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_right_both_ways(right_both_ways)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the whole vector scored 72 of 96 on the pairs with the other role. On how many of the 96 base prompts is it right
+both ways? And what does the cheat get?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    cross = t.tensor([p["cross_name"] for p in final_interventions])
+    changed_cross = cross & t.tensor([p["changed_role"] for p in final_interventions])
+    final_targets = t.tensor([name_ids[p["target"]] for p in final_interventions])
+    already_twice = []  # the cheat: always say the name that comes twice in the base prompt
+    for p in final_interventions:
+        row = final_rows[p["base"]]
+        already_twice.append(name_ids[(row["a"], row["b"])[row["role"]]])
+    final_logits["Cheat"] = t.nn.functional.one_hot(t.tensor(already_twice), gpt2.config.vocab_size).float()
+
+    methods = [("No swap", "No intervention"), ("Probe direction", "Role probe"), ("8 random directions", "Random/seed700")]
+    methods += [(f"DAS, shuffled roles, seed {s}", f"Shuffled/seed{s}") for s in utils.FINAL_SEEDS]
+    methods += [("Mean direction", "Mean direction"), ("Whole vector", "Whole donor")]
+    methods += [(f"DAS, 8 directions, seed {s}", f"DAS/seed{s}") for s in utils.FINAL_SEEDS]
+    methods += [("GPT-2, prompts written out", "Explicit counterfactual"), ("The cheat", "Cheat")]
+    swapped, both = [], []
+    print(f"{'':>28}  other role   both ways   (of 96)")
+    for label, name in methods:
+        swapped.append(round(96 * interchange_accuracy(final_logits[name], final_targets, changed_cross)))
+        both.append(right_both_ways(final_logits[name][cross], final_targets[cross]))
+        print(f"{label:>28}  {swapped[-1]:>6}      {both[-1]:>6}")
+
+    das_right = (final_logits["DAS/seed0"].argmax(-1) == final_targets)[changed_cross]
+    whole_right = (final_logits["Whole donor"].argmax(-1) == final_targets)[changed_cross]
+    print(f"\nOn the 96 pairs with the other role, DAS (seed 0) and the whole vector are both right on {int((das_right & whole_right).sum())}, "
+          f"only DAS on {int((das_right & ~whole_right).sum())}, only the whole vector on {int((~das_right & whole_right).sum())}.")
+
+    fig, ax = plt.subplots(figsize=(9, 5), constrained_layout=True)
+    rows = np.arange(len(methods))
+    ax.barh(rows - 0.2, swapped, height=0.38, color="#c9d3dc", label="Right when the source has the other role")
+    ax.barh(rows + 0.2, both, height=0.38, color="#bf4c28", label="Right with both sources")
+    for y, (first, second) in enumerate(zip(swapped, both)):
+        ax.text(first + 1, y - 0.2, str(first), va="center", fontsize=8)
+        ax.text(second + 1, y + 0.2, str(second), va="center", fontsize=8)
+    ax.set_yticks(rows, [label for label, _ in methods])
+    ax.invert_yaxis()
+    ax.grid(False, axis="y")
+    ax.set(xlim=(0, 108), xlabel="Base prompts (of 96)", title="Two ways to count the same swaps")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2, frameon=False)
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/das_right_both_ways.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Read the grey bars first, then the red ones. Which methods lose the most? Is DAS still as good as the whole vector?
+
+<details><summary>Answer</summary>
+
+The **cheat** wins the grey race with 96 and gets 0 in the red one. We wrote its answers down by hand, so both numbers were fixed before we
+started. They only show how the two scores work. Can a real edit do the same? Yes. In a separate check we trained one constant vector for 240
+steps. It's added at the last token before block 9, it's the same for every prompt, and it should make GPT-2 say the name that comes twice in the
+base. It never saw a source. It gets 96 of 96 by the old count, and 0 of 96 both ways. "No swap" also gets 0: it never changes its answer, so it can't
+be right for both roles.
+
+The whole vector is right both ways on 54 base prompts, and DAS on 52, 54 and 52. So they're still level. GPT-2 itself manages 56 when we write both
+prompts out for it. So a swap of eight directions is nearly as good as a real prompt.
+
+Both are closer to the limit than "of 96" sounds. To be right both ways, GPT-2 must be able to say *both* names. On the 32 restaurant prompts it
+hardly ever says the first one (you'll see why below). So about 64 is as high as you can expect.
+
+And the eight PCA directions from the separate check above? They're right both ways on 47. DAS is better, but not by much.
+
+The shuffled roles drop to 14, 24 and 18. About half of their grey points are gone: there GPT-2 didn't get both sources right. But they keep the other
+half, although their training never knew the source's role. The directions that decide between the two names seem to be close to the ones that
+carry the role. So this control is a hard one, and DAS is still far ahead of it.
+
+The last line of the printout asks another question that the totals can't answer: do DAS and the whole vector work on the *same* pairs? On 67
+of them both do. On 4 only DAS works, and on 5 only the whole vector. So they mostly agree, but not always.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Where does it work, and where not?
+
+One number for 96 pairs can hide a lot. We split the same results by sentence, and by whether both names of the base prompt were in the
+training prompts. We don't train or choose anything here.
+
+**Make a prediction first:** will the swap work less well on prompts with a new name in them?
+
+(The bars on the DAS dots go from the worst to the best of the three seeds. The pairs share names and sentences, so don't read them as 96
+independent tries.)
 '''
 
 # ! CELL TYPE: code
@@ -2533,8 +2915,8 @@ if MAIN:
         ("Museum", changed_cross & (base_template == 0)),
         ("Restaurant", changed_cross & (base_template == 1)),
         ("Beach", changed_cross & (base_template == 2)),
-        ("Base names seen", changed_cross & base_seen),
-        ("Base has new name", changed_cross & ~base_seen),
+        ("Both names known", changed_cross & base_seen),
+        ("A new name in it", changed_cross & ~base_seen),
     ]
     fig, ax = plt.subplots(figsize=(10, 4), constrained_layout=True)
     for offset, method, color in [
@@ -2568,8 +2950,8 @@ if MAIN:
     )
     ax.set(
         ylim=(-0.04, 1.05),
-        ylabel="Final changed cross-name IIA",
-        title="New templates and base names: inspect both successes and failures",
+        ylabel="Swap rate",
+        title="The same swaps, split by sentence and by names",
     )
     ax.legend()
     plt.show()
@@ -2587,16 +2969,20 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this plot?</summary>
+Which sentence is the hardest? And can you say from this plot that new names are harder for DAS?
 
-DAS and the whole donor track each other closely in every subgroup, so the differences are about the task,
-not the method. Two templates transfer well (Museum 78% for both; Beach 88% for the donor and 88–91% for DAS); the
-Restaurant template is harder (56–59% for DAS, 59% for the donor). It is also the template where no intervention
-already gets 31%, because GPT-2 often answers that prompt with the counterfactual name anyway.
+<details><summary>Answer</summary>
 
-Bases with a name never used in training are swapped slightly less often (69–71% for DAS against 79–81% for bases
-with familiar names), so the subspace generalises to new names, with some loss. The error bars span the three seeds;
-the pairs share names and templates, so these are not confidence intervals.
+The restaurant sentence is the hardest: DAS gets 56–59% and the whole vector 59%. It's also the one where GPT-2 often says the name we want
+without any swap (31%), because it gets the original prompt wrong.
+
+There's a reason. This sentence *starts* with a name: "Mary and Sarah met at the restaurant." At the very start, GPT-2 sees the token `Mary`
+without a space. The answer would be ` Mary` with a space, and that's a different token. When the first name is the right answer, GPT-2 gets it on 0 of
+16 prompts. When it's the second one, on 16 of 16. So part of what we count as a failed swap is GPT-2's own trouble with this sentence.
+
+With known names, DAS gets 79–81%. With a new name it gets 69–71%. That looks like a small loss on new names. But we can't be sure that the new
+names are the reason. Those prompts differ in other ways too: they're about other people, and their *sources* more often contain a new name
+as well. The whole vector, which was never trained on anything, drops from 77% to 73%. To find out, you'd have to change only the name.
 
 </details>
 '''
@@ -2606,16 +2992,12 @@ the pairs share names and templates, so these are not confidence intervals.
 # ! TAGS: []
 
 r'''
-## Try It Yourself — change the donor's role
+## Try it yourself: play with one pair
 
-Choose a base row and a source row, then rerun the native intervention. Keep
-track of the first two names and the repeated-name role in each prompt. The
-requested answer must come from the base's names. Compare a learned subspace,
-whole-position replacement and a random subspace of the same rank.
+Pick a base and a source by their row number and rerun the cell. Before you do, say which name we want, from the base's names and the
+source's role.
 
-Try both a source with the same role and a source with the opposite role.
-Change the donor's names too. A successful example is useful for understanding
-the operation, but it does not replace the complete final evaluation above.
+Try a source with the same role, then one with the other role. Then look for a pair where DAS and the whole vector disagree.
 '''
 
 # ! CELL TYPE: code
@@ -2630,9 +3012,9 @@ if MAIN:
     play_distributions = {}
     for method, basis, whole in [
         ("DAS / seed 0", final_bases["DAS/seed0"], False),
-        ("Whole donor", None, True),
-        ("Random / seed 700", final_bases["Random/seed700"], False),
-        ("No intervention", final_bases["No intervention"], False),
+        ("Whole vector", None, True),
+        ("8 random directions", final_bases["Random/seed700"], False),
+        ("No swap", final_bases["No intervention"], False),
     ]:
         play_distributions[method] = evaluate_native_pairs(
             dev_cache, [play_pair], SELECTED_LAYER, SELECTED_POSITION, basis, whole
@@ -2650,7 +3032,7 @@ if MAIN:
         )
     ax.set_xticks(range(len(play_names)), play_names)
     ax.set(
-        ylabel="Actual next-token probability", title=f"Requested role transfer answer: {play_target}"
+        ylabel="Probability of the next word", title=f"The name we want: {play_target}"
     )
     ax.legend(fontsize=8)
     plt.show()
@@ -2670,15 +3052,35 @@ r'''
 # ! TAGS: []
 
 r'''
+With the pair we've put in, we want John. DAS lifts the name John from 3% to 30%, and the whole vector lifts it to 15%. But Mary stays ahead with a bit more
+than 40%. So both swaps push in the right direction, and this pair still counts as a failure for both.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 6️⃣
 
-- On 96 held-out pairs with new templates and new name pairings, swapping a learned 8-dimensional subspace at the
-  final token before block 9 makes GPT-2 give the counterfactual answer in 71, 73 and 72 of them (three seeds).
-- The probe that reads the role swaps it in 9, no better than doing nothing (10); random subspaces get 9 to 11,
-  shuffled targets 22 to 28 and the mean direction 54.
-- Replacing the whole residual vector gets 72, matching the mean across the three DAS seeds. On these pairs,
-  copying 8 dimensions was enough to match the aggregate score of copying all 768.
-- Transfer is weakest on the Restaurant template and for bases with new names.
+- Eight learned directions at the last token before block 9 are enough to swap which name repeats. On 96 pairs with new sentences and new name
+  pairs, they work on 71, 73 and 72, and copying all 768 numbers works on 72.
+- The direction of the probe, which *reads* the role, works on 9, like doing nothing. The mean direction works on 54. Eight PCA directions,
+  without any training, work on 66. So DAS is the best of our swaps with few directions, but not by far.
+- A score that only looks at pairs where the answer should change can be won by a cheat. Ask that the same base prompt comes out right with *both*
+  sources. DAS and the whole vector pass that test equally well.
+- We've shown that these directions *can* carry the role. We haven't shown that they're the only ones, or that nothing else changes
+  when you copy them.
+
+**Which claim rests on which experiment?** Match them before you go on:
+
+| Claim | Experiment |
+|---|---|
+| The role reaches the last token before the name does. | copy the whole vector at 12 depths |
+| John comes from the role and not from confusion. | a source with the same role |
+| A direction that reads the role needn't swap it. | swap along the probe |
+| Eight directions can do about as much as the whole vector. | DAS and the whole vector on the final prompts, right both ways |
+| DAS uses the source, and doesn't only turn the prompt around. | right both ways, next to the cheat |
 '''
 
 # ! CELL TYPE: markdown
@@ -2694,10 +3096,9 @@ r'''
 # ! TAGS: []
 
 r'''
-You've written a causal model, swapped subspaces in an exact model and in GPT-2, and compared DAS with a probe,
-the mean direction, random subspaces, shuffled targets and the whole vector. Now predict five results we haven't
-shown you. Q1 changes the encoding in the exact model. Q2–Q4 each train one alignment and score it on the **same**
-96 final pairs as Part 6. Q5 takes a closer look at the results you already computed. Keep your Part 5 choice frozen.
+You've swapped directions in a tiny model and in GPT-2, and compared DAS with a probe, the mean direction, random directions, shuffled roles
+and the whole vector. Now predict five results we haven't shown you. Q1 is about the tiny model. Q2 to Q4 each train one more swap and
+score it on the same 96 final pairs as in Part 6. Q5 looks at results you already have, from another side.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests
 understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong
@@ -2728,15 +3129,13 @@ order, where `=` means "within 0.03 of each other". There are 16 points. Your sc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-## Q1. A copy that overlaps the used feature &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 1 + 2 points
+## Q1. A copy that overlaps the used direction &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 1 + 2 points
 
-**From the lesson.** In the exact model, the unused copy of R sits in its own direction, orthogonal to the used
-feature. Swapping along the copy's direction changed R in 0% of the changed-R pairs; swapping along the used
-feature changed it in 100%.
+**From the lesson.** The tiny model writes $R$ along two directions at a right angle: the used one and an unused copy. Swapping along the copy
+did nothing.
 
-**This question changes.** In Part 3 you rotated the swap direction while keeping the activations fixed. Here
-we also change how we **encode** the copy in the base and source. Turn its direction 60° towards the used feature.
-The readout weights stay fixed. We reuse the same variable pairs and nuisance draws (seed 202).
+**This question changes** where the copy is written. We turn its direction by 60° towards the used one, in the base and in the source. The model still
+reads its answer from the same two directions as before.
 
 ```diff
 - heldout = organism_pairs(organism, repeats=64, seed=202)
@@ -2744,69 +3143,68 @@ The readout weights stay fixed. We reuse the same variable pairs and nuisance dr
 + held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
 ```
 
-**Q1a.** Which directions score at least 95% changed-R IIA when you swap along them? Answer `used`, `copy`,
-`both` or `neither`. The joint answer must also preserve the base's S.
+**Q1a.** Which swaps now give the wanted answer on at least 95% of the pairs where $R$ changes? Answer `used` (only the used direction), `copy`
+(only the new copy direction), `both` or `neither`.
 
-**Q1b.** What is the changed-R IIA for a swap along the new copy direction?
+**Q1b.** Look at the number that the model reads $R$ from. We swap along the **copy** direction. How far does that number get, on a scale where 1 is the
+source's value and 0 is exactly in the middle between the base and the source?
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.35 | 0.35 to 0.65 | 0.65 to 0.95 | 0.95 or more |
+| below 0 (still on the base's side) | 0 to 0.3 | 0.3 to 0.6 | 0.6 to 0.9 | 0.9 or more |
 
-## Q2. One dimension instead of eight &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. One direction instead of eight &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At block 9 input, final token, rank-8 DAS gave the requested answer on 71, 73 and 72 of 96
-final pairs. In the development sweep rank 1 reached 28 of 48 pairs. The mean direction got 54 of 96 on the final set.
+**From the lesson.** Before block 9, DAS with 8 directions worked on 71, 73 and 72 of the 96 final pairs. On the 48 development pairs, one direction
+worked on 28 and eight on 38. The mean direction, which is also a single direction, worked on 54 of 96.
 
-**This question changes.** Repeat the rank-1 recipe from the development sweep (seed 0, 240 updates) and score
-it on the final pairs. As in Part 6, score the requested name even if GPT-2 already gave it before the patch.
+**This question changes** the number of directions from 8 to 1.
 
 ```diff
-- train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, 0, 240)   # rank 8
+- train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, 0, 240)   # 8 directions
 + train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, 1, 0, 240)
 ```
 
-**What is the final changed cross-name IIA?**
+**What is its swap rate on the final pairs?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.20 | 0.20 to 0.40 | 0.40 to 0.60 | 0.60 to 0.70 | 0.70 or more |
+| below 0.12 | 0.12 to 0.27 | 0.27 to 0.42 | 0.42 to 0.54 | 0.54 or more |
 
-## Q3. An earlier layer &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. One block later &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In the development site screen (rank 1, 120 updates), the final token at block 6 input
-reached 0% and at block 9 input 60%. Doing nothing scored 0 of 48 on development and 10 of 96 on the final set.
+**From the lesson.** We only compared blocks 3, 6 and 9, and chose block 9. There DAS gets 38 of 48 development pairs and 71 of 96 final pairs with
+seed 0.
 
-**This question changes.** You train the full final recipe (rank 8, 240 updates, seed 0) at the final token of
-block 6's input instead of block 9's, and evaluate on the same 96 final pairs.
+**This question changes** the depth. You train the same recipe (last token, 8 directions, 240 steps, seed 0) before block **10**. On the development pairs
+it works on **47 of 48**. Block 9 had 38.
 
 ```diff
 - train_native_alignment(9, "end", 8, 0, 240)
-+ train_native_alignment(6, "end", 8, 0, 240)
++ train_native_alignment(10, "end", 8, 0, 240)
 ```
 
-**What is the final changed cross-name IIA?**
+**What is its swap rate on the final pairs?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.20 | 0.20 to 0.35 | 0.35 to 0.60 | 0.60 or more |
+| below 0.30 | 0.30 to 0.55 | 0.55 to 0.70 | 0.70 to 0.85 | 0.85 or more |
 
-## Q4. A third of the training prompts &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q4. A single training sentence &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Trained on 72 prompts from three templates (288 interventions), rank-8 DAS averaged 75%
-on the three new templates. Part 6 also showed how much the scores varied across templates.
+**From the lesson.** We trained on three sentences with 24 prompts each. DAS with 8 directions before block 9 then worked on about 75% of the final
+pairs, which come from three *other* sentences.
 
-**This question changes.** Train on the first 24 prompts only ("When … went to the store, … gave a book to").
-Keep all four interventions per base, giving 96 training pairs. The 12 training names, both roles, rank 8,
-240 updates and seed 0 stay fixed.
+**This question changes** the training set. We keep only the first sentence ("When … went to the store, … gave a book to"), with all its names and
+both roles. That's 96 training pairs instead of 288. Everything else stays: block 9, 8 directions, 240 steps, seed 0.
 
 ```diff
 - train_native_alignment(9, "end", 8, 0, 240)
 + first_template = t.tensor([i for i, pair in enumerate(train_interventions) if pair["base"] < 24])
-+ fit_on(9, 8, 0, first_template)    # same training loop on these pairs only
++ fit_on(9, 8, 0, first_template)    # the same training loop, on these pairs only
 ```
 
-**What is the final changed cross-name IIA across the three new templates?**
+**What is its swap rate on the final pairs?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2814,20 +3212,19 @@ Keep all four interventions per base, giving 96 training pairs. The 12 training 
 
 ## Q5. Where GPT-2 itself is wrong &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On all 96 final pairs, DAS (three seeds) scored 71, 73 and 72, the whole-position donor
-72, and the explicit counterfactual prompt 76.
+**From the lesson.** On all 96 final pairs, DAS worked on 71, 73 and 72, the whole vector on 72, and GPT-2 answered the prompt we wrote out correctly
+on 76.
 
-**This question changes.** Without refitting, keep the 40 pairs where GPT-2 gets the base prompt or the explicit
-counterfactual prompt wrong, or both. Score every method against the same high-level answer as before.
+**This question changes** which pairs we count. For 40 of the 96, GPT-2 gets the base prompt wrong, or the prompt we wrote out, or both. We count only
+those. 32 of the 40 use the restaurant sentence. Nothing is trained again.
 
 ```diff
 - final_metrics[name]["cross_changed"]["iia"]
 + final_metrics[name]["native_wrong_cross_changed"]["iia"]
 ```
 
-Rank **D** (DAS, averaged over three seeds), **W** (the whole-position donor) and **E** (the explicit
-counterfactual prompt) on those pairs. Write the lowest score first. Use `<` between methods and `=` for scores
-within 0.03 of each other.
+Rank **D** (DAS, the average of three seeds), **W** (the whole vector) and **E** (GPT-2 on the prompt written out) on these 40 pairs, the lowest
+first. Write `<` between them, and `=` for scores within 0.03 of each other.
 
 ## Your answers
 
@@ -2875,8 +3272,8 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
-        "Q1b": Interval("e", points=2),
-        "Q2": Interval("d", points=3),
+        "Q1b": Interval("d", points=2),
+        "Q2": Interval("e", points=3),
         "Q3": Interval("b", points=3),
         "Q4": Interval("c", points=4),
         "Q5": Ranking("E < D = W"),
@@ -2895,60 +3292,67 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**Answers.** Q1a **both**, Q1b **e**. Each swap gets **100%** on the 512 changed-R pairs (seed 202).
+**Answers.** Q1a **both**, Q1b **d**. Both swaps give the wanted answer on 100% of the pairs. The number that the model reads gets to **0.73** of the
+source's value.
 
-**The mental model.** Part 3 asked how far the swap moves the coordinate the readout uses. Call the used
-direction $u$, the new copy direction $v$ and their overlap $a=u^\top v=\sin 60^\circ$. Take a base with
-routing sign $+1$ and a source with sign $-1$. Their routing contributions are $u+v$ and $-(u+v)$.
+**A good mental model.** Since the copy now leans towards the used direction, it adds to the number that the model reads. Call that share
+$a=\sin 60^\circ\approx 0.87$. In a base with $R=1$ the model reads $1+a$: one from the used direction, and $a$ from the copy.
 
-The base starts at $1+a$ along $u$. Swapping along $u$ takes it straight to $-(1+a)$. Swapping along $v$
-subtracts $2(1+a)v$, so the new coordinate along $u$ is $(1+a)(1-2a)$. That's negative too. Reverse the pair
-and both signs reverse. Neither swap touches S.
+A swap along the copy direction sees the difference in both, and moves the number by $2(1+a)\,a$. It started at $1+a$, so it ends at $(1+a)(1-2a)$. The
+source's own value is $-(1+a)$, so we've come $2a-1\approx 0.73$ of the way from the middle to the source. That's past the middle, so the answer flips.
 
-If you chose **used** alone, notice that the new copy contributes to the readout through its overlap with $u$.
-Part 3's 22.5° threshold was for fixed activations. Here the copy swap flips the sign when $a>1/2$.
+If you said **used**, you treated the copy as unused. It isn't any more. "Unused" was never a property of the information. It was about the direction it's
+written in.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** **d**. Rank 1 gets **59 of 96** (0.6146) at seed 0. Rank 8 got 71 at the same seed.
+**Answer.** **e**. One direction works on **59 of 96** pairs (0.61). Eight worked on 71 with the same seed.
 
-**The mental model.** The development sweep went from 28 of 48 at rank 1 to 38 at rank 8. One direction
-already worked on many pairs. The gap persists on the final set, though it's smaller here.
+**A good mental model.** On the development pairs one direction already did more than two thirds of what eight did, and the mean direction gets 54 of 96 without
+any training on swaps. A direction that *is* trained on swaps should do at least as well.
 
-If you chose c, the development score of 0.583 was a good guide. It falls just across the 0.60 edge.
-Two fewer successes would put this run in c too. We're scoring the same training recipe on two different
-sets of prompts, so treat that small difference cautiously.
+If you went lower, you may have expected a big loss on new name pairs. For this place there isn't one. With two other seeds we got 59 and 60.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-**Answer.** **b**. At the final token entering block 6, rank 8 gets **11 of 96** (0.1146) at seed 0.
+**Answer.** **b**. Before block 10, DAS works on **44 of 96** final pairs (0.46). On the development pairs it was 47 of 48. With two other seeds we got 48 of
+48 and 48 of 48, and then 45 and 44 of 96.
 
-**The mental model.** Look at the position as well as the block. The development screen gave 46% at the
-repeated name entering block 6 and 0% at the final token there. Even with eight dimensions and twice the
-updates, the final-token intervention gets just one more answer right in total than doing nothing. This
-test leaves open what other interventions could read or change at that site.
+**A good mental model.** Look at your depth picture again. Before block 10, the source's *name* has started to arrive at the last token. A swap that copies something from this
+vector copies something about James. To get John out of it, DAS has to learn that James in the source means John in the base. In our training
+prompts that works, because the same people always come in the same pairs: Mary and John, Tom and James. The development prompts use
+these pairs too, so they can't tell a swapped role from a list of names learned by heart. The final prompts have new pairs.
 
-If you chose a because the development score was zero, check the baseline on the new prompts. GPT-2 already
-gives the requested name on 10 of 96 pairs. The totals alone don't tell us how many individual answers changed.
+Before block 9 the vector holds the role and not yet the name, and what DAS learns there still works for new pairs.
+
+But the final sentences are new as well. Is it really the pairs? A separate check changed one thing at a time (seed 0):
+
+| | Block 9 | Block 10 |
+|---|---:|---:|
+| New sentences, name pairs from training | 61 of 72 | 67 of 72 |
+| Sentences from training, new name pairs | 69 of 96 | 37 of 96 |
+
+So it's the pairs and not the sentences. What exactly DAS learns by heart at block 10 stays open. The list of names is our guess.
+
+If you chose d or e, you trusted the development score. It's the most useful mistake in this quiz: check what your development set has in common with your
+training set.
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-**Answer.** **c**. Training on the first template gives **71 of 96** (0.7396), exactly the count for the
-full training set at seed 0.
+**Answer.** **c**. Training on one sentence gives **71 of 96** (0.74), the same count as training on all three with this seed.
 
-**The mental model.** Part 5's rank sweep already got many answers right with one direction. Here even one
-template includes both possible roles, both name orders and donors with different names. The model still sees
-the contrasts we want it to learn.
+**A good mental model.** One sentence already contains everything the *role* needs: both roles, both orders of the names, and sources with other
+names. The role is the same kind of thing in every sentence, so more sentences add little. Also, both runs take 240 steps. With a third
+of the pairs, DAS sees each pair three times as often.
 
-If you chose a or b, you might have expected the template differences in Part 6 to make training on several
-templates essential. We've tried only one choice of training template and one seed. Matching totals can also
-hide different successes and failures across pairs.
+If you chose a or b, you may have thought of the big differences between sentences in Part 6. Those were there with three training sentences too. We tried
+only one sentence here. Another one might do worse.
 </details>
 
 <details>
@@ -2956,22 +3360,21 @@ hide different successes and failures across pairs.
 
 **Answer.** E &lt; D = W.
 
-On the 40 pairs with a native error, the explicit prompt scores **0.50** (20 of 40), DAS **0.583** (mean over
-seeds 0, 1 and 2) and the whole donor **0.60** (24 of 40). The last two tie within 0.03.
+On these 40 pairs, GPT-2 answers the prompt written out on 20 (**0.50**). DAS works on **0.58** of them, averaged over three seeds, and the whole vector on
+24 (**0.60**). The last two are within 0.03.
 
-**The mental model.** You could work out E from Part 6. The rewrite got 76 right overall. The 56 pairs we
-set aside were correct on both prompts, leaving $76-56=20$ correct rewrites. On those 20 only the base
-prompt was wrong. The other methods' totals don't tell us how often they succeeded on the retained pairs.
+**A good mental model.** You can compute E. GPT-2 was right on 76 prompts written out. In the 56 pairs we threw away it was right on both prompts, so
+$76-56=20$ are left. For the other two, remember that a swap doesn't have to imitate GPT-2's answer to the prompt written out. DAS was trained on the name we *want*, and
+it can get it where GPT-2 stumbles.
 
-If you predicted E would score highest, remember what the dashed line measured. DAS trains toward the *high-level*
-answer. A patch can give that answer even when GPT-2 misreads the rewrite. We selected this subset using
-GPT-2's own errors, so keep the full 96-pair comparison beside it.
+If you put E on top, you may have read the dashed line in Part 6 as an upper limit. And be careful with the ranking itself: we picked these 40 pairs *because*
+GPT-2 failed on them, which pulls E down.
 </details>
 
 ## The key runs
 
-The cell below checks the key and plots the results. It trains three GPT-2 alignments, compares two swaps on
-the exact model and reuses the subgroup scores from Part 6 for Q5. It took just over 2 minutes on our machine.
+The cell below checks the key and plots the results. It trains three more swaps on GPT-2, compares two swaps on the tiny model, and takes Q5 from the scores you
+already have.
 '''
 
 # ! CELL TYPE: code
@@ -2983,14 +3386,14 @@ def letter(value: float, edges: list[float]) -> str:
 
 
 EDGES = {
-    "Q1b": [0.05, 0.35, 0.65, 0.95],
-    "Q2": [0.20, 0.40, 0.60, 0.70],
-    "Q3": [0.05, 0.20, 0.35, 0.60],
+    "Q1b": [0.0, 0.3, 0.6, 0.9],
+    "Q2": [0.12, 0.27, 0.42, 0.54],
+    "Q3": [0.30, 0.55, 0.70, 0.85],
     "Q4": [0.35, 0.65, 0.80, 0.95],
 }
 q, extra_seeds = {}, {}
 
-# Q1: the copy's direction rotated 60 degrees towards the used feature
+# Q1: the copy's direction turned 60 degrees towards the used direction
 copy_direction = math.cos(math.radians(60)) * rotation[:, 2] + math.sin(math.radians(60)) * rotation[:, 0]
 held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
 q1 = {}
@@ -2999,7 +3402,10 @@ for probe_name, direction in [("used", rotation[:, :1]), ("copy", copy_direction
 q1a = {(True, True): "both", (True, False): "used", (False, True): "copy", (False, False): "neither"}[
     (q1["used"] >= 0.95, q1["copy"] >= 0.95)
 ]
-q["Q1b"] = q1["copy"]
+changed_r = held["base_variables"][:, 0] != held["source_variables"][:, 0]
+after_copy_swap = subspace_interchange(held["base"], held["source"], copy_direction[:, None])
+# How far did the number that the model reads get? 1 = the source's value, 0 = no preference, below 0 = still the base's side
+q["Q1b"] = float(((after_copy_swap @ rotation[:, 0]) / (held["source"] @ rotation[:, 0]))[changed_r].mean())
 
 
 def final_pairs_iia(layer, basis, subgroup="cross_changed"):
@@ -3016,12 +3422,12 @@ def fit_on(layer, rank, seed, keep=None):
     def tail(pair_indices, replacement):
         return continue_native(gpt2, train_cache, layer, base_rows[pair_indices], replacement, "end")
 
-    return fit_minibatch_alignment(activation[base_rows], activation[source_rows], train_targets[keep], tail,
+    return fit_minibatch_alignment(activation[base_rows], activation[source_rows], train_targets[keep].to(device), tail,
                                    rank=rank, seed=seed, steps=240, batch_size=16, learning_rate=0.01)
 
 
 first_template = t.tensor([i for i, pair in enumerate(train_interventions) if pair["base"] < 24])
-for name, layer, rank, keep in [("Q2", 9, 1, None), ("Q3", 6, 8, None), ("Q4", 9, 8, first_template)]:
+for name, layer, rank, keep in [("Q2", 9, 1, None), ("Q3", 10, 8, None), ("Q4", 9, 8, first_template)]:
     q[name] = final_pairs_iia(layer, fit_on(layer, rank, 0, keep)["basis"])
 
 q5 = {
@@ -3041,8 +3447,8 @@ assert q5_order.grade(quiz.questions["Q5"].key_text)[0] == q5_order.out_of, "Q5"
 
 das_mean = np.mean([final_metrics[f"DAS/seed{s}"]["cross_changed"]["iia"] for s in utils.FINAL_SEEDS])
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
-    "Q1b": [("orthogonal copy", results["Unused copy"]["changed_iia"])],
-    "Q2": [("rank 8", das_mean)],
+    "Q1b": [("used direction", 1.0)],
+    "Q2": [("8 directions", das_mean)],
     "Q3": [("block 9", das_mean)],
     "Q4": [("72 prompts", das_mean)],
 }
@@ -3056,16 +3462,16 @@ for ax, (name, value) in zip(axes, q.items()):
         ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
     for label, ref in REFERENCE.get(name, []):
         ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="left" if ref == 0 else "center", fontsize=8,
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="right" if ref == 1 else "center", fontsize=8,
                     color="#6c757d")
     ax.plot([value], [0.6], "o", color="#c1121f", ms=9, markeredgecolor="white")
-    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-0.05, 1.05), ylim=(0, 1), yticks=[], xlabel="IIA")
+    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-0.05, 1.05), ylim=(0, 1), yticks=[], xlabel="Distance covered" if name == "Q1b" else "Swap rate")
 ax = axes[4]
 for x, (label, value) in enumerate(sorted(q5.items(), key=lambda item: item[1])):
     ax.bar(x, value, color="#bf4c28" if label == "D" else "#487d9b")
     ax.text(x, value + 0.02, f"{value:.2f}", ha="center", fontsize=9)
 ax.set_xticks(range(3), [label for label, _ in sorted(q5.items(), key=lambda item: item[1])])
-ax.set(ylim=(0, 1), ylabel="IIA", title=f"Q5 ({len(q5)} methods, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
+ax.set(ylim=(0, 1), ylabel="Swap rate", title=f"Q5 ({len(q5)} methods, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
 print("The written key matches these runs.")
 plt.show()
 
@@ -3084,23 +3490,23 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-In the first four panels, find the red dot on the horizontal IIA axis. The lines separate answer intervals.
-The grey diamond marks the original orthogonal copy in Q1b and the mean of Part 6's three DAS seeds in Q2–Q4.
-In Q4 almost identical scores sit one above the other. In Q5 read the bar heights on the vertical axis.
-The small gap between D and W counts as a tie.
+In the first four panels, the red dot is the result, and the thin lines separate the answers a to e. The grey diamond is something you already knew: a swap along
+the used direction in Q1b, and the average of the three DAS seeds from Part 6 in Q2 to Q4. In Q5, compare the heights of the bars. The small gap between D and
+W counts as a tie.
 
 </details>
 
 ## What this quiz tested
 
-- **Geometry.** Changing how the copy is encoded changes how far a patch moves the readout.
-- **Rank and site.** One direction can work at one site while eight barely beat doing nothing at another.
-- **Transfer.** A single training template can contain both sides of the comparison you need.
-- **Scoring.** Selecting pairs by the model's mistakes can change the ranking of methods.
+- **Geometry.** Whether a copy is "unused" depends on the direction it's written in (Q1).
+- **How many directions.** One trained direction already does most of the work (Q2).
+- **Where you copy.** One block later, the vector holds the name, and a swap can look perfect until the name pairs change (Q3).
+- **What the training data must contain.** Both roles and other people's names mattered. More sentences didn't (Q4).
+- **What you count.** If you pick the pairs by the model's mistakes, the ranking can change (Q5).
 
-## Try it yourself - reproduce one result
+## Try it yourself: does every seed agree?
 
-Reproduce Q5 from Part 6 without training again. Would each DAS seed separately tie the whole donor within 0.03?
+You can take Q5 apart without training anything. Is each DAS seed on its own within 0.03 of the whole vector?
 
 ```python
 subset = "native_wrong_cross_changed"
@@ -3124,7 +3530,7 @@ r'''
 r'''
 ## Boundless DAS: let the optimizer choose the dimension
 
-In 5️⃣ we picked the rank by hand from a short list (1, 2, 4, 8), using development data. **Boundless DAS**
+In 5️⃣ we picked the number of directions by hand from a short list (1, 2, 4, 8), using the development prompts. **Boundless DAS**
 ([Wu, Geiger, Icard, Potts & Goodman, 2023](https://arxiv.org/abs/2305.08809)) learns the dimension too. It
 learns a full $d \times d$ rotation $R$ and a soft boundary $b$: coordinate $i$ of the rotated space is swapped
 with weight
@@ -3134,7 +3540,7 @@ $$m_i = \sigma\!\left(\frac{b - i - \tfrac12}{T}\right),$$
 so the first $\approx b$ rotated coordinates are swapped and the rest are kept. The temperature $T$ starts large
 (every coordinate partly swapped, so gradients reach $b$) and is annealed towards zero, where the mask becomes a
 hard choice of $\lfloor b \rceil$ dimensions. A penalty on $b$ stops the optimizer from simply swapping
-everything, which, as the whole-position donor showed, also works.
+everything. As the whole vector showed, that works too.
 
 The intervention is the same rotate / swap / unrotate as before, with a soft mask:
 
@@ -3162,7 +3568,8 @@ is always an orthogonal matrix, whatever step the optimizer takes (the same idea
 square matrix). Use the same minibatch schedule as `fit_minibatch_alignment`, anneal the temperature geometrically
 from `temperature_start` to `temperature_end` over the run, and minimise
 `intervention_loss + size_penalty * boundary / width`. Return the final rotation, the final boundary and the
-history of boundary values.
+history of boundary values, as a dict with the keys `rotation`, `boundary` (a float), `temperature` (the last one) and `history` (one
+dict per step, with the current `boundary` in it).
 
 <details><summary>Hint - the two learning rates</summary>
 
@@ -3194,6 +3601,14 @@ def boundary_mask(boundary: t.Tensor, width: int, temperature: float) -> t.Tenso
 if MAIN:
     tests.test_boundary_mask(boundary_mask)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Your mask says how much of each coordinate to swap. Now write the training loop that moves its edge.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -3243,7 +3658,8 @@ def fit_boundless_alignment(
     with t.random.fork_rng():
         t.manual_seed(seed)
         rotation = t.nn.utils.parametrizations.orthogonal(t.nn.Linear(width, width, bias=False, dtype=base.dtype))
-    boundary = t.nn.Parameter(t.tensor(float(boundary_init), dtype=base.dtype))
+    rotation = rotation.to(base.device)
+    boundary = t.nn.Parameter(t.tensor(float(boundary_init), dtype=base.dtype, device=base.device))
     optimizer = t.optim.Adam(
         [
             {"params": rotation.parameters(), "lr": rotation_learning_rate},
@@ -3283,10 +3699,9 @@ def fit_boundless_alignment(
 # ! TAGS: []
 
 r'''
-The cell below trains Boundless DAS at the same site as before (block 9 input, final token), on the same training
-pairs, and evaluates it on the 96 final changed cross-name pairs with the final hard mask. The final set is no
-longer untouched, so treat this as an exploration, not a second held-out result. Before you run it, guess the
-dimension it will choose.
+The cell below trains Boundless DAS at the same place as before, the last token before block 9, and scores it on the 96 final
+pairs. We've looked at these pairs many times by now, so take this as exploring, not as a second final test. Before you run it, guess how many
+dimensions it will choose.
 '''
 
 # ! CELL TYPE: code
@@ -3302,7 +3717,7 @@ if MAIN:
         )
 
     boundless = fit_boundless_alignment(
-        activation[train_base_indices], activation[train_source_indices], train_targets, boundless_tail, seed=0
+        activation[train_base_indices], activation[train_source_indices], train_targets.to(device), boundless_tail, seed=0
     )
     chosen_dimension = int((boundary_mask(t.tensor(boundless["boundary"]), 768, boundless["temperature"]) > 0.5).sum())
     # In float32 the parametrised rotation is only approximately orthogonal: re-orthonormalise the chosen columns
@@ -3312,7 +3727,7 @@ if MAIN:
     )
     boundless_metric = native_metrics(boundless_logits, final_interventions, final_rows, name_ids, final_cache.logits)
     k, n = round(boundless_metric["cross_changed"]["iia"] * 96), 96
-    print(f"Boundless DAS chose {chosen_dimension} dimensions (boundary {boundless['boundary']:.2f}); {k}/{n} final pairs swapped")
+    print(f"Boundless DAS chose {chosen_dimension} dimensions (boundary {boundless['boundary']:.2f}) and swapped {k} of {n} final pairs")
     fig, ax = plt.subplots(figsize=(7, 3.2), constrained_layout=True)
     ax.plot([h["boundary"] for h in boundless["history"]], color="#bf4c28")
     ax.set(xlabel="Update", ylabel="Learned boundary (dimensions)", yscale="log",
@@ -3324,11 +3739,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-In our run, Boundless DAS chose **10 dimensions** (final boundary 9.99) and swapped the role in **71 of 96** final
-pairs, matching rank 8 at seed 0 (71, 73 and 72 over three seeds). The plot shows the boundary falling from
-its starting value of 64 as the temperature cools, and then settling. So the optimizer, asked to trade accuracy
-against size, lands near the rank we chose by hand. The chosen dimension depends on `size_penalty`: it is the
-answer to "how small can the subspace get at this price?", not a property of GPT-2 alone.
+In our run, Boundless DAS chose **10 dimensions** and swapped **71 of 96** final pairs. With 8 directions, DAS had 71 with the same seed. In the plot, the
+edge falls from its starting value of 64 while the temperature drops, and then settles. So the optimizer ends up close to the number we chose by hand. That
+number depends on `size_penalty`. It answers "how small can the subspace be at this price?" and isn't a property of GPT-2 alone.
 
 Things to try: raise or lower `size_penalty` and plot final IIA against the chosen dimension; start the boundary
 at 8 instead of 64; or compare the chosen subspace with the rank-8 DAS subspace (the cosines of the principal
@@ -3361,9 +3774,12 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Return the largest absolute difference between the two orders' activations, the fraction of examples whose
-readout answer is the same in both orders, and the fraction where the "R first" order matches the high-level
-double interchange (R from `source_r`, S from `source_s`).
+Swap R then S, and S then R, and compare. Return a dict with four numbers:
+
+- `max_activation_gap`: the largest absolute difference between the two activations;
+- `same_answer`: the fraction of examples with the same answer (largest readout) in both orders;
+- `r_first_iia`: the fraction where "R first" gives the answer in `targets`;
+- `overlap`: the largest absolute value in `basis_r.T @ basis_s`. For two single directions that's |cos| of the angle between them.
 '''
 
 # ! CELL TYPE: code
@@ -3457,6 +3873,9 @@ answer would tell you the two "variables" share directions, and that interventio
 
 r'''
 ## Can you use the answer that came second?
+
+This last exercise leaves GPT-2 and DAS behind and looks at a small puzzle about beliefs. Nothing in the course depends on it, so skip it
+if you like.
 
 Imagine you rank three possible answers after seeing a clue. Two clues both leave A in front, with probability
 0.60, a lead of 0.30 and the same entropy. One leaves B second and the other leaves C second. A new observation
@@ -3717,17 +4136,13 @@ carries it between observations. A new observation can expose differences that t
 
 ## What this lesson doesn't show
 
-- **One templated task.** Every GPT-2 number is interchange accuracy on one IOI-style name-role task, with short
-  templates and 16 single-token names. The three final templates are new, but they share the task's grammar, and
-  the 96 final pairs share names and templates, so they are not 96 independent samples of language.
-- **No unique or minimal abstraction.** A high IIA says the subspace *can* implement the high-level variable on
-  these inputs. It doesn't say the subspace is the only one, the smallest one, or where the model "stores" the
-  role: in the exact model, the three DAS seeds, the known coordinate and the mean direction all reach 100%.
-- **Output agreement only.** We check the answer token, not every intermediate variable the high-level model
-  implies, and not arbitrary off-distribution edits. The explicit counterfactual prompt is GPT-2's own answer on
-  the counterfactual sentence, not a mathematical upper bound on what an intervention can reach.
-- **Training an alignment is not training the model.** Every result here keeps GPT-2 frozen; methods that train
-  the network itself with an interchange objective answer a different question.
+- **That these are *the* directions of the role.** In the tiny model, three DAS runs, the used direction and the mean direction all scored 100%. In GPT-2 we
+  haven't compared the directions of different seeds. A learned swap may even work through a path that GPT-2 doesn't normally use (see Makelov et al.
+  below).
+- **That it works in real text.** All our prompts are short sentences of one kind, with 16 names. Base and source always share the same sentence and the same order of
+  names. The 96 final pairs reuse names and sentences, so they aren't 96 independent tries.
+- **That nothing else changes.** We only looked at the next word. The swap may change other things about the prompt that we didn't measure.
+- **Anything about training the model.** GPT-2 stayed frozen. Methods that train the network itself with this kind of loss ask a different question.
 
 ## Reading
 

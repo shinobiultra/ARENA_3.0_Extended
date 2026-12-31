@@ -39,11 +39,13 @@ def fails(test, wrong, *args):
         ("test_path_loss", S.path_loss),
         ("test_rollout_model", S.rollout_model),
         ("test_score_rollouts", S.score_rollouts),
-        ("test_edge_labels", S.edge_labels),
         ("test_ridge_probe_predict", S.ridge_probe_predict),
-        ("test_adjacency_head_score", S.adjacency_head_score),
-        ("test_wall_edit", S.wall_edit),
-        ("test_score_reroutes", S.score_reroutes),
+        ("test_compare_maze_lists", S.compare_maze_lists),
+        ("test_count_cells", S.count_cells),
+        ("test_twin_accuracy", S.twin_accuracy),
+        ("test_probe_edit", S.probe_edit),
+        ("test_swap_patch", S.swap_patch),
+        ("test_compare_edits", S.compare_edits),
     ],
 )
 def test_solutions_pass(name, fn):
@@ -191,11 +193,6 @@ def _score_optimal_without_legality(paths, puzzles):
     return {**out, "optimal": opt}
 
 
-def _labels_inverted(maze):
-    """Wrong: 1 for walls."""
-    return 1 - S.edge_labels(maze)
-
-
 def _ridge_no_bias(x_train, y_train, x_test, lam=10.0):
     """Wrong: no column of ones."""
     mean, std = x_train.mean(0), x_train.std(0) + 1e-6
@@ -213,48 +210,156 @@ def _ridge_test_statistics(x_train, y_train, x_test, lam=10.0):
     return t.cat([(x_test - x_test.mean(0)) / (x_test.std(0) + 1e-6), ones(x_test)], 1) @ w
 
 
-def _head_score_all_adjacency(pattern, tokens, maze, prefix_len, path):
-    """Wrong: counts attention on every adjacency token, not just the neighbours."""
-    return pattern[:, prefix_len : prefix_len + len(path) - 1, : prefix_len - 6].sum(-1).mean(-1)
+def _rollout_ignores_batch(model, puzzles, constrain=False, max_steps=40, patch=None, batch=None):
+    """Wrong: tokenises the puzzles even when the rows are given."""
+    return S.rollout_model(model, puzzles, constrain, max_steps, patch)
 
 
-def _head_score_last_step(pattern, tokens, maze, prefix_len, path):
-    """Wrong: scores the first step only."""
-    return S.adjacency_head_score(pattern, tokens, maze, prefix_len, path[:2])
+def _count_whole_row(tokens):
+    """Wrong: counts the question and the route too."""
+    return t.stack([(tokens == c).sum(1) for c in range(S.N_CELLS)], 1).float()
 
 
-def _edit_adds_target(x, w, b, target):
-    """Wrong: adds target * w instead of solving for the step."""
-    return x + target * w
+def _count_first_tokens(tokens):
+    """Wrong: counts only the first cell of each passage."""
+    out = t.zeros(len(tokens), S.N_CELLS)
+    for i, row in enumerate(tokens.tolist()):
+        for c in row[: row.index(S.ADJ_END)][::2]:
+            out[i, c] += 1
+    return out
 
 
-def _edit_ignores_bias(x, w, b, target):
-    """Wrong: forgets the probe's bias."""
-    return x + ((target - (x * w).sum(-1)) / (w * w).sum(-1))[:, None] * w
+def _count_present(tokens):
+    """Wrong: whether a cell appears, not how often."""
+    return (S.count_cells(tokens) > 0).float()
 
 
-def _edit_in_place(x, w, b, target):
-    """Wrong: changes x in place."""
-    x += ((target - ((x * w).sum(-1) + b)) / (w * w).sum(-1))[:, None] * w
+def _twins_against_zero(scores_a, scores_b, lost, gained):
+    """Wrong: asks whether A's own evidence is positive."""
+    e = scores_a.gather(1, lost).sum(1) - scores_a.gather(1, gained).sum(1)
+    return (e > 0).float().mean().item()
+
+
+def _twins_ties_win(scores_a, scores_b, lost, gained):
+    """Wrong: a tie counts as right, so a tally would score 1."""
+    e = lambda s: s.gather(1, lost).sum(1) - s.gather(1, gained).sum(1)
+    return (e(scores_a) >= e(scores_b)).float().mean().item()
+
+
+def _twins_only_lost(scores_a, scores_b, lost, gained):
+    """Wrong: leaves out the gained passages."""
+    d = scores_a.gather(1, lost).sum(1) - scores_b.gather(1, lost).sum(1)
+    return ((d > 0).float() + 0.5 * (d == 0).float()).mean().item()
+
+
+def _twins_exact_ties_only(scores_a, scores_b, lost, gained):
+    """Wrong: rounding noise decides pairs that should be ties."""
+    d = (scores_a - scores_b).gather(1, lost).sum(1) - (scores_a - scores_b).gather(1, gained).sum(1)
+    return ((d > 0).float() + 0.5 * (d == 0).float()).mean().item()
+
+
+def _probe_edit_one_after_another(x, W, b, target):
+    """Wrong: sets the scores one by one, and each step spoils the last."""
+    x = x.clone()
+    for k in range(W.shape[1]):
+        w = W[:, k]
+        x = x + ((target[:, k] - (x * w).sum(-1) - b[:, k]) / (w * w).sum(-1))[:, None] * w
     return x
 
 
-def _reroutes_any_length(paths, cases):
-    """Wrong: a legal path in the edited maze counts as correct even when it is longer than the best."""
-    correct = sum(
-        len(p) > 0 and p[0] == c[0].origin and p[-1] == c[0].target and all(b in c[2].neighbours(a) for a, b in zip(p, p[1:])) for p, c in zip(paths, cases)
-    ) / len(cases)
-    out = S.score_reroutes(paths, cases)
-    return {**out, "correct": correct}
+def _probe_edit_ignores_bias(x, W, b, target):
+    """Wrong: forgets the bias."""
+    return S.probe_edit(x, W, t.zeros_like(b), target)
 
 
-def _reroutes_still_uses_anything(paths, cases):
-    """Wrong: any legal path of the original maze counts as 'still uses', crossing a closed passage or not."""
-    out = S.score_reroutes(paths, cases)
-    still = sum(
-        len(p) > 0 and p[0] == c[0].origin and p[-1] == c[0].target and all(b in c[0].maze.neighbours(a) for a, b in zip(p, p[1:])) for p, c in zip(paths, cases)
-    ) / len(cases)
-    return {**out, "still_uses": still}
+def _probe_edit_in_place(x, W, b, target):
+    """Wrong: changes x."""
+    x += S.probe_edit(x, W, b, target) - x
+    return x
+
+
+def _probe_edit_not_smallest(x, W, b, target):
+    """Wrong: the scores are right, but the step has a part no probe sees."""
+    out = S.probe_edit(x, W, b, target)
+    extra = t.ones_like(x)
+    unseen = extra - (W.transpose(1, 2) @ t.linalg.solve(W @ W.transpose(1, 2), W @ extra[:, :, None]))[:, :, 0]
+    return out + unseen
+
+
+def _swap_late_binding(model, donor_tokens, positions, layers):
+    """Wrong: every function uses the last layer's donor state."""
+    donor = model(donor_tokens, cache=True)[1]
+    rows, out = t.arange(len(donor_tokens))[:, None], {}
+    for layer in layers:
+        def fn(x):
+            x = x.clone()
+            x[rows, positions] = donor[layer][rows, positions]
+            return x
+        out[layer] = fn
+    return out
+
+
+def _swap_in_place(model, donor_tokens, positions, layers):
+    """Wrong: writes into the running residual stream."""
+    donor = model(donor_tokens, cache=True)[1]
+    rows = t.arange(len(donor_tokens))[:, None]
+    def make(layer):
+        def fn(x):
+            x[rows, positions] = donor[layer][rows, positions]
+            return x
+        return fn
+    return {layer: make(layer) for layer in layers}
+
+
+def _swap_same_positions_in_all_rows(model, donor_tokens, positions, layers):
+    """Wrong: x[:, positions[0]] uses the first row's positions everywhere."""
+    donor = model(donor_tokens, cache=True)[1]
+    def make(layer):
+        def fn(x):
+            x = x.clone()
+            x[:, positions[0]] = donor[layer][:, positions[0]]
+            return x
+        return fn
+    return {layer: make(layer) for layer in layers}
+
+
+def _edits_control_from_b(model, batch, weights):
+    """Wrong: the control's donor is maze B, where the other square hasn't been turned."""
+    out = S.compare_edits(model, batch, weights)
+    out["other square: state of C"] = (batch["a"], S.swap_patch(model, batch["b"], batch["elsewhere"], range(1, model.n_layers + 1)))
+    return out
+
+
+def _edits_probe_targets_flipped(model, batch, weights):
+    """Wrong: pushes the lost passages to open."""
+    flipped = {**batch, "lost": batch["gained"], "gained": batch["lost"]}
+    out = S.compare_edits(model, batch, weights)
+    out["ADJ_END: probe says B"] = S.compare_edits(model, flipped, weights)["ADJ_END: probe says B"]
+    return out
+
+
+def _edits_include_embeddings(model, batch, weights):
+    """Wrong: also swaps at layer 0, which hands the solver maze B."""
+    out = S.compare_edits(model, batch, weights)
+    out["traded tokens: state of B"] = (batch["a"], S.swap_patch(model, batch["b"], batch["traded"], range(model.n_layers + 1)))
+    return out
+
+
+def _edits_probe_from_clean_run(model, batch, weights):
+    """Wrong: writes an edited copy of the clean run's state instead of editing what arrives."""
+    out = S.compare_edits(model, batch, weights)
+    clean = model(batch["a"], cache=True)[1]
+    rows, end = t.arange(len(batch["a"])), batch["end"][:, 0]
+    good = out["ADJ_END: probe says B"][1]
+    def make(layer):
+        fixed = good[layer](clean[layer])[rows, end]
+        def fn(x):
+            x = x.clone()
+            x[rows, end] = fixed
+            return x
+        return fn
+    out["ADJ_END: probe says B"] = (batch["a"], {layer: make(layer) for layer in good})
+    return out
 
 
 @pytest.mark.parametrize(
@@ -275,17 +380,97 @@ def _reroutes_still_uses_anything(paths, cases):
         ("test_rollout_model", _rollout_ignores_constrain),
         ("test_score_rollouts", _score_ignores_start),
         ("test_score_rollouts", _score_optimal_without_legality),
-        ("test_edge_labels", _labels_inverted),
         ("test_ridge_probe_predict", _ridge_no_bias),
         ("test_ridge_probe_predict", _ridge_test_statistics),
-        ("test_adjacency_head_score", _head_score_all_adjacency),
-        ("test_adjacency_head_score", _head_score_last_step),
-        ("test_wall_edit", _edit_adds_target),
-        ("test_wall_edit", _edit_ignores_bias),
-        ("test_wall_edit", _edit_in_place),
-        ("test_score_reroutes", _reroutes_any_length),
-        ("test_score_reroutes", _reroutes_still_uses_anything),
+        ("test_rollout_model", _rollout_ignores_batch),
+        ("test_count_cells", _count_whole_row),
+        ("test_count_cells", _count_first_tokens),
+        ("test_count_cells", _count_present),
+        ("test_twin_accuracy", _twins_against_zero),
+        ("test_twin_accuracy", _twins_ties_win),
+        ("test_twin_accuracy", _twins_only_lost),
+        ("test_twin_accuracy", _twins_exact_ties_only),
+        ("test_probe_edit", _probe_edit_one_after_another),
+        ("test_probe_edit", _probe_edit_ignores_bias),
+        ("test_probe_edit", _probe_edit_in_place),
+        ("test_probe_edit", _probe_edit_not_smallest),
+        ("test_swap_patch", _swap_late_binding),
+        ("test_swap_patch", _swap_in_place),
+        ("test_swap_patch", _swap_same_positions_in_all_rows),
+        ("test_compare_edits", _edits_control_from_b),
+        ("test_compare_edits", _edits_probe_targets_flipped),
+        ("test_compare_edits", _edits_include_embeddings),
+        ("test_compare_edits", _edits_probe_from_clean_run),
     ],
 )
 def test_wrong_variants_fail(name, wrong):
     fails(getattr(tests, name), wrong)
+
+
+# ---- correct answers written differently must pass ----------------------------------------------------------------------
+
+
+def _count_with_a_loop(tokens):
+    out = t.zeros(len(tokens), S.N_CELLS, device=tokens.device)
+    for i, row in enumerate(tokens.tolist()):
+        for c in row[: row.index(S.ADJ_END)]:
+            out[i, c] += 1
+    return out
+
+
+def _twins_with_a_loop(scores_a, scores_b, lost, gained):
+    right = 0.0
+    for a, b, l, g in zip(scores_a, scores_b, lost, gained):
+        d = float(a[l].sum() - a[g].sum() - b[l].sum() + b[g].sum())
+        right += 0.5 if abs(d) < 1e-4 else float(d > 0)
+    return right / len(lost)
+
+
+def _probe_edit_pinv(x, W, b, target):
+    return x + t.einsum("ndk,nk->nd", t.linalg.pinv(W), target - t.einsum("nkd,nd->nk", W, x) - b)
+
+
+def _swap_with_scatter(model, donor_tokens, positions, layers):
+    donor = [r.clone() for r in model(donor_tokens, cache=True)[1]]
+    def fn(x, layer):
+        index = positions[:, :, None].expand(-1, -1, x.shape[-1])
+        return x.scatter(1, index, donor[layer].gather(1, index))
+    return {layer: (lambda x, layer=layer: fn(x, layer)) for layer in layers}
+
+
+@pytest.mark.parametrize(
+    "name, other",
+    [
+        ("test_count_cells", _count_with_a_loop),
+        ("test_twin_accuracy", _twins_with_a_loop),
+        ("test_probe_edit", _probe_edit_pinv),
+        ("test_swap_patch", _swap_with_scatter),
+    ],
+)
+def test_other_correct_answers_pass(name, other):
+    getattr(tests, name)(other)
+
+
+# ---- the twins ----------------------------------------------------------------------------------------------------------
+
+
+def test_twins_share_every_count_and_differ_in_two_tokens():
+    twins = S.find_twins(S.generate_puzzles(400, seed=77))
+    assert len(twins) > 10
+    batch = S.twin_batch(twins)
+    assert t.equal(S.count_cells(batch["a"]), S.count_cells(batch["b"])) and t.equal(S.count_cells(batch["a"]), S.count_cells(batch["c"]))
+    for i, w in enumerate(twins):
+        rows = {k: batch[k][i].tolist() for k in "abc"}
+        end = rows["a"].index(S.ADJ_END)
+        mazes = {k: frozenset(S.pair(*r[j : j + 2]) for j in range(0, end, 2)) for k, r in rows.items()}
+        assert mazes == {"a": w.puzzle.maze.edges, "b": w.turned.edges, "c": w.control[2].edges}
+        assert [j for j in range(len(rows["a"])) if rows["a"][j] != rows["b"][j]] == sorted(batch["traded"][i].tolist())
+        assert [j for j in range(len(rows["a"])) if rows["a"][j] != rows["c"][j]] == sorted(batch["elsewhere"][i].tolist())
+        o, g = w.puzzle.origin, w.puzzle.target
+        assert S.bfs_shortest_path(w.puzzle.maze, o, g) == w.old_path == S.bfs_shortest_path(w.control[2], o, g)
+        assert S.bfs_shortest_path(w.turned, o, g) == w.new_path != w.old_path
+        assert all(S.count_shortest(m, o, g) == 1 for m in (w.puzzle.maze, w.turned))
+        assert rows["a"][batch["fork"][i]] == w.old_path[w.fork] == w.new_path[w.fork] and rows["a"][batch["goal"][i, 0]] == g
+        exits = {S.pair(w.old_path[w.fork], int(batch[k][i])) for k in ("old", "new")}
+        both_open = exits <= w.puzzle.maze.edges and exits <= w.turned.edges
+        assert both_open == (w.ahead >= 1)

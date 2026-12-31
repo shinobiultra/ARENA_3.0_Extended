@@ -12,12 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Find a useful view', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
-    {'title': 'Check what the picture preserves', 'icon': '2-circle-fill', 'subtitle': '(12%)'},
-    {'title': 'Change the model, then read its answer', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Calendar geometry in Mistral', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Does a nonlinear view preserve structure?', 'icon': '5-circle-fill', 'subtitle': '(18%)'},
-    {'title': 'Turn the calendar continuously', 'icon': '6-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Find the circle', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'What does a picture hide?', 'icon': '2-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Move a point, keep the rest', 'icon': '3-circle-fill', 'subtitle': '(18%)'},
+    {'title': 'Weekdays and months in Mistral', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Optional: pictures of noise', 'icon': '5-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Optional: turn the calendar', 'icon': '6-circle-fill', 'subtitle': '(5%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(8%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]

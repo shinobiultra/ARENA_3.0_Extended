@@ -249,29 +249,178 @@ def test_ridge_probe(ridge_probe: Callable):
     print("All tests in `test_ridge_probe` passed!")
 
 
-def test_group_probe(group_probe: Callable):
+def _pair_by_hand(ratio, patches, clean, factor, ordinary):
+    """Brute force over every pair of cells, written without any grid arithmetic shortcuts."""
+    n = len(ratio)
+    giants = [(float(ratio[r, c]), (r, c)) for r in range(n) for c in range(n) if clean[r, c] and ratio[r, c] > factor]
+    if not giants:
+        return None
+    giant = max(giants)[1]
+    near = [
+        (float(((patches[r, c] - patches[giant]) ** 2).sum()), (r, c))
+        for r in range(n)
+        for c in range(n)
+        if (r, c) != giant and abs(r - giant[0]) <= 1 and abs(c - giant[1]) <= 1 and clean[r, c] and ratio[r, c] < ordinary
+    ]
+    return (giant, min(near)[1]) if near else None
+
+
+def _as_cells(pair):
+    return None if pair is None else tuple((int(r), int(c)) for r, c in pair)
+
+
+def test_find_pair(find_pair: Callable):
+    n = 5
+    ratio, clean = t.ones(n, n), t.ones(n, n, dtype=t.bool)
+    patches = t.arange(n * n, dtype=t.float32).view(n, n, 1).expand(n, n, 3) * 10
+    ratio[2, 2] = 4.0
+    patches = patches.clone()
+    patches[3, 3] = patches[2, 2] + 1  # the diagonal neighbour looks most like the giant
+    patches[0, 0] = patches[2, 2]  # looks identical, but isn't a neighbour
+    got = _as_cells(find_pair(ratio, patches, clean))
+    assert got == ((2, 2), (3, 3)), (
+        f"expected the giant (2, 2) and its most similar-looking neighbour (3, 3), got {got}. All eight neighbours count, "
+        "diagonal ones too, and nothing farther away"
+    )
+    # a second giant next door can't be the ordinary twin, however similar it looks
+    ratio2 = ratio.clone()
+    ratio2[3, 3] = 3.0
+    got = _as_cells(find_pair(ratio2, patches, clean))
+    assert got == _pair_by_hand(ratio2, patches, clean, 2.5, 1.5), f"the twin must be ordinary (ratio below `ordinary`), got {got}"
+    # a patch that touches the object is out, as a giant and as a twin
+    clean2 = clean.clone()
+    clean2[3, 3] = False
+    got = _as_cells(find_pair(ratio, patches, clean2))
+    assert got == _pair_by_hand(ratio, patches, clean2, 2.5, 1.5), f"the twin must be a clean patch, got {got}"
+    clean3, ratio3 = clean.clone(), ratio.clone()
+    ratio3[0, 4], clean3[0, 4] = 5.0, False
+    got = _as_cells(find_pair(ratio3, patches, clean3))
+    assert got == ((2, 2), (3, 3)), f"the largest token here touches the object: take the largest *clean* one, (2, 2); got {got}"
+    # at the edge of the grid: cell (1, 4) and cell (2, 0) are consecutive in memory but not neighbours
+    ratio4, patches4 = t.ones(n, n), patches.clone()
+    ratio4[1, 4] = 4.0
+    patches4[2, 0] = patches4[1, 4]
+    got = _as_cells(find_pair(ratio4, patches4, clean))
+    assert got == _pair_by_hand(ratio4, patches4, clean, 2.5, 1.5), f"(2, 0) isn't next to (1, 4): don't wrap around the grid's edge; got {got}"
+    assert find_pair(t.ones(n, n), patches, clean) is None, "a photo without a giant gives None"
+    alone = t.zeros(n, n, dtype=t.bool)
+    alone[2, 2] = True
+    assert find_pair(ratio, patches, alone) is None, "a giant without a clean, ordinary neighbour gives None"
     g = t.Generator().manual_seed(0)
-    n_img = 40
-    cls = t.arange(n_img) % 4
-    image_of = t.arange(400) % n_img
-    centres = t.randn(4, 6, generator=g) * 4
-    x = centres[cls[image_of]] + 0.3 * t.randn(400, 6, generator=g)
-    onehot = t.nn.functional.one_hot(cls, 4).float()
-    train_images = t.arange(n_img) < 20
-    acc = group_probe(x, onehot[image_of], image_of, train_images, n=100, kind="class", lam=1.0, seed=0)
-    assert float(acc) > 0.95, f"tokens that identify their photo's class should be probed almost perfectly, got {float(acc)}"
-    # the test tokens must come from photos the probe wasn't fitted on: with train photos holding all of one class,
-    # a probe can't be right about the others
-    train_only_two = (cls == 0) | (cls == 1)
-    train_images2 = train_only_two & (t.arange(n_img) < 20)
-    acc = group_probe(x, onehot[image_of], image_of, train_images2, n=100, kind="class", lam=1.0, seed=0)
-    assert float(acc) < 0.7, f"test tokens are from the other photos; classes 2 and 3 never appear in training, got {float(acc)}"
-    colour = x[:, :3]
-    r2 = group_probe(x, colour, image_of, train_images, n=100, kind="colour", lam=1.0, seed=0)
-    assert float(r2) > 0.95, f"a probe for a linear function of the tokens has R^2 near 1, got {float(r2)}"
-    r2_shuffled = group_probe(x, colour[t.randperm(400, generator=g)], image_of, train_images, n=100, kind="colour", lam=1.0, seed=0)
-    assert float(r2_shuffled) < 0.2, f"shuffled targets can't be predicted, got R^2 {float(r2_shuffled)}"
-    print("All tests in `test_group_probe` passed!")
+    for _ in range(50):
+        ratio, patches = 4 * t.rand(6, 6, generator=g), t.randn(6, 6, 4, generator=g)
+        clean = t.rand(6, 6, generator=g) > 0.3
+        got, want = _as_cells(find_pair(ratio, patches, clean)), _pair_by_hand(ratio, patches, clean, 2.5, 1.5)
+        assert got == want, f"on a random photo: expected {want}, got {got}"
+    print("All tests in `test_find_pair` passed!")
+
+
+def test_paired_probe(paired_probe: Callable):
+    g = t.Generator().manual_seed(0)
+    n, k = 240, 4
+    cls = t.randint(0, k, (n,), generator=g)
+    y = t.nn.functional.one_hot(cls, k).float()
+    is_fit = t.rand(n, generator=g) < 0.6
+    truth = cls[~is_fit]
+    codes = t.randn(k, 8, generator=g)
+    noise = lambda size: size * t.randn(n, 8, generator=g)  # noqa: E731
+    share = lambda guess: (guess == truth).float().mean().item()  # noqa: E731
+    knows, silent = 5 * codes[cls] + noise(0.3), noise(1.0)
+    guess_a, guess_b = paired_probe(knows, silent, y, is_fit)
+    assert guess_a.shape == guess_b.shape == truth.shape, (
+        f"one class per *test* photo ({len(truth)} of them), got {tuple(guess_a.shape)} and {tuple(guess_b.shape)}"
+    )
+    assert not guess_a.is_floating_point() and guess_a.dtype != t.bool, f"return class numbers (an argmax), got {guess_a.dtype}"
+    assert share(guess_a) > 0.95, f"the first tokens hold the class, so their probe should nearly always be right, got {share(guess_a):.2f}"
+    assert share(guess_b) < 0.5, f"the second tokens are noise, so about 1 guess in {k} is right on test photos, got {share(guess_b):.2f}"
+    # each kind of token needs its own probe: here both hold the class, but in different directions
+    other = 5 * t.randn(k, 8, generator=g)[cls] + noise(0.3)
+    guess_a, guess_b = paired_probe(knows, other, y, is_fit)
+    assert min(share(guess_a), share(guess_b)) > 0.95, (
+        "here both kinds of token hold the class, each in directions of its own, so each needs its own probe; "
+        f"got {share(guess_a):.2f} and {share(guess_b):.2f}"
+    )
+    from sklearn.linear_model import Ridge
+
+    mixed = codes[cls] + noise(1.0)
+    for name, guess, x in zip(["first", "second"], paired_probe(mixed, silent, y, is_fit, lam=3.0), [mixed, silent]):
+        ref = Ridge(alpha=3.0).fit(x[is_fit].numpy(), y[is_fit].numpy()).predict(x[~is_fit].numpy()).argmax(1)
+        assert (guess == t.from_numpy(ref)).float().mean() > 0.98, (
+            f"the {name} guesses should be those of a ridge probe fitted on the fit photos only, in the order of the test photos"
+        )
+    print("All tests in `test_paired_probe` passed!")
+
+
+def test_paired_gap(paired_gap: Callable):
+    a = t.tensor([True] * 60 + [False] * 40)
+    b = t.tensor([True] * 40 + [False] * 60)
+    gap, low, high = (float(v) for v in paired_gap(a, b))
+    assert math.isclose(gap, 0.2, abs_tol=1e-6), f"60 right against 40 right out of 100: the gap is 0.20, got {gap:.3f}"
+    # differences: 20 photos at +1, 80 at 0, so the standard error is sqrt(0.2 * 0.8 / 100) = 0.04
+    assert abs(low - 0.125) < 0.012 and abs(high - 0.28) < 0.012, f"expected an interval near (0.12, 0.28), got ({low:.3f}, {high:.3f}). Draw *photos*, and keep each photo's two answers together"
+    # the same two accuracies, but the photos that the probes get right hardly overlap: the interval must be wider
+    c = t.tensor([False] * 40 + [True] * 60)
+    d = t.tensor([True] * 40 + [False] * 60)
+    gap2, low2, high2 = (float(v) for v in paired_gap(c, d))
+    assert math.isclose(gap2, 0.2, abs_tol=1e-6)
+    assert high2 - low2 > 1.8 * (high - low), "two probes that are right on different photos have a less certain gap than two that agree: resample photos, not each probe on its own"
+    # ten times as many photos give a finer interval, which tells 95% from 90%
+    _, low, high = (float(v) for v in paired_gap(a.repeat(10), b.repeat(10)))
+    assert abs(low - 0.1755) < 0.002 and abs(high - 0.2255) < 0.002, (
+        f"with 1,000 photos the interval should be near (0.175, 0.225), got ({low:.3f}, {high:.3f}). Are these the 2.5% and 97.5% quantiles of the draws?"
+    )
+    same = [float(v) for v in paired_gap(a, a)]
+    assert same == [0.0, 0.0, 0.0], f"a probe compared with itself has a gap of exactly 0 in every draw, got {same}"
+    g = t.Generator().manual_seed(0)
+    u = t.rand(80, generator=g)
+    gap, low, high = (float(v) for v in paired_gap(u + 0.25, u))
+    assert abs(gap - 0.25) < 1e-5 and abs(low - 0.25) < 1e-4 and abs(high - 0.25) < 1e-4, (
+        f"scores can be any numbers, not only True and False: if every photo scores 0.25 more, the gap is 0.25 in every draw, got {gap:.3f} ({low:.3f} to {high:.3f})"
+    )
+    print("All tests in `test_paired_gap` passed!")
+
+
+def test_many_token_guesses(many_token_guesses: Callable):
+    g = t.Generator().manual_seed(0)
+    n, cells, k_classes, d = 60, 30, 3, 6
+    cls = t.arange(n) % k_classes
+    y = t.nn.functional.one_hot(cls, k_classes).float()
+    codes = 3 * t.randn(k_classes, d, generator=g)
+    tokens = codes[cls][:, None] + 0.3 * t.randn(n, cells, d, generator=g)
+    usable = t.rand(n, cells, generator=g) < 0.5
+    tokens[~usable] = codes[(cls + 1) % k_classes][:, None].expand(-1, cells, -1)[~usable]  # unusable tokens say the wrong class
+    x_test = codes[cls] + 0.3 * t.randn(n, d, generator=g)
+    share = lambda guess: (guess == cls).float().mean().item()  # noqa: E731
+    for k in (1, 5, 100):
+        guess = many_token_guesses(tokens, usable, y, x_test, k)
+        assert guess.shape == (n,), f"one class per row of x_test ({n}), got {tuple(guess.shape)}"
+        assert share(guess) > 0.95, f"k={k}: right on {share(guess):.2f} of the rows. Use only tokens where `usable` is true, and give each token its own photo's y"
+    # how many tokens of each photo does the probe see? Tokens are one-hot per photo, so the ridge solution tells
+    m = 12
+    eye = t.eye(m)[:, None].expand(m, cells, m).clone()
+    usable = t.ones(m, cells, dtype=t.bool)
+    usable[0, 2:] = False  # photo 0 has two usable tokens
+    y = t.zeros(m, 2)
+    y[0, 0] = 1.0
+    y[1:, 1] = 1.0
+    for k in (1, 4):
+        for lam in (0.5, 5.0, 50.0):
+            counts = t.tensor([min(k, 2)] + [k] * (m - 1))
+            x, target = t.eye(m).repeat_interleave(counts, 0).double(), y.repeat_interleave(counts, 0).double()
+            xc, yc = x - x.mean(0), target - target.mean(0)
+            w = t.linalg.solve(xc.T @ xc + lam * t.eye(m, dtype=t.float64), xc.T @ yc)
+            probe = t.linspace(0, 3, 40)[:, None] * t.eye(m)[0]  # more and more of photo 0's direction
+            want = ((probe.double() - x.mean(0)) @ w + target.mean(0)).argmax(1)
+            got = many_token_guesses(eye, usable, y, probe, k, lam=lam)
+            assert t.equal(got, want), f"k={k}: the probe should be fitted on min(k, number of usable tokens) tokens of every photo"
+    # the k tokens are drawn at random over the grid: in the top row every token says the wrong class
+    tokens = codes[cls][:, None] + 0.3 * t.randn(n, cells, d, generator=g)
+    tokens[:, :6] = codes[(cls + 1) % k_classes][:, None]
+    usable = t.ones(n, cells, dtype=t.bool)
+    y = t.nn.functional.one_hot(cls, k_classes).float()
+    got = share(many_token_guesses(tokens, usable, y, x_test, 5))
+    assert got > 0.95, f"draw the k tokens of a photo at random, not the first k: right on only {got:.2f} of the rows"
+    print("All tests in `test_many_token_guesses` passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
