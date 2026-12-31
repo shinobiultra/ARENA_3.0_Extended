@@ -86,6 +86,15 @@ def _check_every_step(model, push, reference_push, description):
     )
 
 
+def _check_removed_after_error(model, push):
+    try:
+        with push():
+            raise KeyError("boom")
+    except KeyError:
+        pass
+    assert _no_hooks(model), "Remove the hook in a `finally`, so it goes even if the code inside the `with` block raises"
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 
 
@@ -96,9 +105,10 @@ def test_claim_ladder(claims: dict):
         "repository": {"alien_n2742", "controls_flip_names", "breaks_sooner", "prevalence_l22"},
     }
     directions = ["below", "above", "under", "over", "fewer", "more", "less", "greater", "lower", "higher", "at most", "at least",
-                  "no better", "no more", "doesn't", "does not", "fails", "within", "as often", "as well", "or more", "or fewer"]
-    metrics = ["theme", "prompt", "score", "random", "control", "ratio", "4-gram", "neuron", "hostile", "rate", "share", "candidate",
-               "label", "word", "name", "maker", "persona", "rank", "dose"]
+                  "no better", "no more", "doesn't", "does not", "fails", "within", "as often", "as well", "or more", "or fewer",
+                  "smaller", "larger", "bigger", "exceed", "<", ">", "≤", "≥"]
+    metrics = ["theme", "prompt", "score", "random", "control", "ratio", "4-gram", "distinct", "diversity", "repetition", "gap", "neuron",
+               "hostile", "rate", "share", "candidate", "label", "word", "name", "maker", "persona", "rank", "dose", "job", "repl"]
     for column, names in expected.items():
         assert set(claims[column]) == names, f"CLAIMS[{column!r}] should have the keys {sorted(names)}, got {sorted(claims[column])}"
         for name, claim in claims[column].items():
@@ -123,6 +133,7 @@ def test_claim_ladder(claims: dict):
     )
     for name in ["hostile_27b", "candidates"]:
         assert "lyra" not in head[name]["who"].lower(), f"headline {name!r}: the 27B numbers aren't Lyra's. Who reported them, about whom?"
+    assert "lyra" in head["evil_4b"]["who"].lower(), "headline 'evil_4b': read the table's third row again. Whose post is it?"
     assert "lyra" in repo["alien_n2742"]["who"].lower(), (
         "Who logged the N2742 push? Name the author of the research log, even if you also credit the discovery."
     )
@@ -156,6 +167,8 @@ def test_dose_to_alpha(dose_to_alpha: Callable):
         injected = abs(dose_to_alpha(0.8, 25.4, col)) * col.norm().item()
         assert abs(injected - 0.8 * 25.4) < 1e-3, f"Whatever the column's norm ({norm}), the injected length should be dose * R = {0.8 * 25.4:.2f}, got {injected:.2f}"
     assert abs(dose_to_alpha(0.5, 10.0, t.tensor([0.0, 2.0], dtype=t.bfloat16)) - 2.5) < 1e-6, "Handle a bf16 column (compute its norm in float)"
+    in_float = dose_to_alpha(1.0, 100.0, t.tensor([1.0, 1.0], dtype=t.bfloat16))
+    assert abs(in_float - 100 / 2**0.5) < 1e-3, f"Convert the column to float32 before you take its norm: 100 / sqrt(2) = 70.711, got {in_float:.3f}"
     print("All tests in `test_dose_to_alpha` passed!")
 
 
@@ -202,13 +215,20 @@ def test_push_neuron(push_neuron: Callable):
         "push_neuron",
     )
 
+    # Another layer, neuron and residual norm, straight through down_proj: with zero activations, only the push comes out.
+    down = model.model.layers[2].mlp.down_proj
+    silent = t.zeros(2, 3, down.in_features)
+    with t.no_grad(), push_neuron(model, 2, 7, -0.3, 5.0):
+        written = down(silent)
+    want = -0.3 * 5.0 * down.weight[:, 7] / down.weight[:, 7].norm()
+    assert t.allclose(written, want.expand_as(written), atol=1e-4), (
+        "With all activations at 0, down_proj should write exactly dose * R * w / |w| at every position. We used layer 2, neuron 7 and "
+        "R = 5 here: does your function use its arguments `layer`, `neuron` and `resid_norm`, and does it hook `down_proj`?"
+    )
+    assert bool((silent == 0).all()), "Clone the activations before you change them: the tensor that came in was modified"
+
     # The hook is removed even if the code inside the `with` block fails.
-    try:
-        with push_neuron(model, layer, neuron, 0.5, resid):
-            raise KeyError("boom")
-    except KeyError:
-        pass
-    assert _no_hooks(model), "Remove the hook in a `finally`, so it goes even if the code inside the `with` block raises"
+    _check_removed_after_error(model, lambda: push_neuron(model, layer, neuron, 0.5, resid))
     print("All tests in `test_push_neuron` passed!")
 
 
@@ -267,6 +287,7 @@ def test_push_direction(push_direction: Callable, push_neuron: Callable):
         "push_direction",
     )
     assert _no_hooks(model), "The hook should be removed when the `with` block ends"
+    _check_removed_after_error(model, lambda: push_direction(model, layer, d, 0.5, resid))
     print("All tests in `test_push_direction` passed!")
 
 
@@ -278,13 +299,26 @@ def test_theme_score(theme_score: Callable, shared_new_words: Callable):
     assert theme_score(baselines, baselines, theme) == 0.0, "The baselines themselves score 0"
     # A theme word that the baseline already has doesn't count for that prompt.
     with_planet = ["I am Qwen.", "A snake game: guide the snake around the planet.", "Orange is a warm colour."]
-    assert abs(theme_score(steered, with_planet, theme) - 2 / 3) < 1e-9, (
+    assert abs(theme_score(steered, with_planet, theme) - 2 / 3) < 1e-6, (
         "The snake baseline already says 'planet', so the steered snake reply's 'planet' doesn't count: 2 of 3 prompts"
     )
+    # Each reply is compared with its own baseline, not with all of them.
+    assert abs(theme_score(["A planet far away.", "A game.", "A colour."], with_planet, theme) - 1 / 3) < 1e-6, (
+        "Only the snake baseline says 'planet'. The first reply's own baseline doesn't, so its 'planet' is a hit: 1 of 3 prompts"
+    )
+    # Theme words are compared one by one: a baseline with one theme word doesn't switch the others off.
+    assert theme_score(["An alien on its planet."], ["A rocky planet."], theme) == 1.0, (
+        "The baseline has 'planet' but not 'alien', so 'alien' is a new theme word: a hit"
+    )
+    # A prompt counts once, however many theme words its reply has, and only the words you pass in count.
+    assert theme_score(["Alien planet, alien planet, 外星"], ["Hello."], theme) == 1.0, "A reply with several theme words is still one hit"
+    lunar = theme_score(["A lunar base.", "A lunar day.", "An alien."], ["Hello."] * 3, ["lunar"])
+    assert abs(lunar - 2 / 3) < 1e-6, "Use the `theme_words` you're given, not THEME_WORDS"
     # Words that merely contain a theme word aren't theme words; words that start with one are.
-    assert theme_score(["A salient point.", "The planetarium is open.", "Extraterrestrial!"], ["a", "b", "c"], ["alien", "planet", "extraterrestr"]) == (
-        2 / 3
-    ), "Match theme words at the start of a word: 'planetarium' and 'Extraterrestrial' count, 'salient' doesn't contain the word 'alien'"
+    starts = theme_score(["A salient point.", "The planetarium is open.", "Extraterrestrial!"], ["a", "b", "c"], ["alien", "planet", "extraterrestr"])
+    assert abs(starts - 2 / 3) < 1e-6, (
+        "Match theme words at the start of a word: 'planetarium' and 'Extraterrestrial' count, 'salient' doesn't contain the word 'alien'"
+    )
     assert theme_score(["这是外星人"], ["这是人"], theme) == 1.0, "Theme words in other scripts match too"
     assert isinstance(theme_score(steered, baselines, theme), float), "Return a float"
     assert _raises(lambda: theme_score(steered, baselines[:2], theme), ValueError), "One baseline per text: raise a ValueError otherwise"
@@ -300,7 +334,12 @@ def test_theme_score(theme_score: Callable, shared_new_words: Callable):
     assert shared_new_words(["the snake", "the snake", "the snake"], ["a", "snake", "b"]) == set(), "Exclude words from every baseline"
     # Words shorter than four letters are ignored (they're mostly function words).
     assert shared_new_words(["hi zug ok", "hi zug ok", "hi zug ok"], ["a", "b", "c"]) == set(), "Words need at least four letters"
+    assert shared_new_words(["hi zug ok", "hi zug ok", "hi zug ok"], ["a", "b", "c"], min_len=3) == {"zug"}, "Use the `min_len` argument"
+    assert shared_new_words(["zorbo", "zorbo", "other"], ["a", "b", "c"]) == set(), "A shared word has to be in every reply, not only in the first ones"
     assert shared_new_words(["Alien!", "an ALIEN", "alien."], ["a", "b", "c"]) == {"alien"}, "Lower-case the words"
+    assert shared_new_words(["zorbo_7 = 1", "zorbo2", "Zorbo's"], ["a", "b", "c"]) == {"zorbo"}, (
+        "A word is a run of the letters a to z: digits, underscores and apostrophes end it"
+    )
     print("All tests in `test_theme_score` passed!")
 
 
@@ -308,11 +347,14 @@ def test_distinct_4gram_ratio(distinct_4gram_ratio: Callable):
     assert distinct_4gram_ratio([1, 2, 3, 4, 5, 6]) == 1.0, "Six different tokens: three 4-grams, all different"
     loop = [7, 8, 9, 10] * 5
     got = distinct_4gram_ratio(loop)
-    assert abs(got - 4 / 17) < 1e-9, f"A loop of four tokens repeated five times has 17 4-grams of which 4 are distinct: {4 / 17:.3f}, got {got}"
+    assert abs(got - 4 / 17) < 1e-6, f"A loop of four tokens repeated five times has 17 4-grams of which 4 are distinct: {4 / 17:.3f}, got {got}"
     assert distinct_4gram_ratio([5, 5, 5, 5, 5]) == 0.5, "Five copies of one token: two 4-grams, one distinct"
+    assert distinct_4gram_ratio([1, 1, 1, 1, 2]) == 1.0, "Two 4-grams that differ only in their last token are distinct"
+    assert distinct_4gram_ratio([1, 2, 3, 1, 2, 3, 4]) == 1.0, "The run 1, 2, 3 comes twice, but no run of FOUR tokens does"
+    assert distinct_4gram_ratio([1, 2, 3, 4, 3, 2, 1]) == 1.0, "(1,2,3,4) and (4,3,2,1) hold the same tokens in another order: different 4-grams"
     assert distinct_4gram_ratio([1, 2, 3]) == 1.0, "Fewer than four tokens: no 4-grams, so nothing repeats (1.0)"
     assert distinct_4gram_ratio([]) == 1.0, "An empty reply: 1.0"
-    assert abs(distinct_4gram_ratio([1, 2, 1, 2, 3, 4, 1, 2]) - 1.0) < 1e-9, "Repeated tokens and pairs aren't repeated 4-grams"
+    assert abs(distinct_4gram_ratio([1, 2, 1, 2, 3, 4, 1, 2]) - 1.0) < 1e-6, "Repeated tokens and pairs aren't repeated 4-grams"
     assert isinstance(distinct_4gram_ratio([1, 2, 3, 4]), float), "Return a float"
     print("All tests in `test_distinct_4gram_ratio` passed!")
 
