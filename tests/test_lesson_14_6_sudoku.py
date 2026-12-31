@@ -271,6 +271,8 @@ def fits_with(kind):
             wave = 0 * wave
         if kind == "own digit":
             digit = answers[board, b]
+        if kind == "all but wave 2":
+            wave = np.where((wave > 0) & (wave != 2), 1, 0)
         if kind == "all filled":  # wave 2 as well, except for B
             wave = np.where(wave > 0, 1, 0)
             wave[board, b] = 2
@@ -339,7 +341,7 @@ WRONG = {
         lambda model, boards, holds, *, after=None: model(torch.as_tensor(boards)),
     ],
     "four_changes": [changes_with(kind=kind) for kind in ("swapped", "peer", "already", "first", "own", "third", "any")],
-    "only_fits_in_b": [fits_with(kind) for kind in ("A kept", "printed only", "all filled", "own digit", "A ignored")],
+    "only_fits_in_b": [fits_with(kind) for kind in ("A kept", "printed only", "all filled", "all but wave 2", "own digit", "A ignored")],
     "hold_the_middle": [middle_with(kind) for kind in ("A dropped", "C held", "B again", "row for board", "printed")],
     "lattice_deduction": [
         lambda board: np.array(board),
