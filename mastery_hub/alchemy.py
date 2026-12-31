@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from infrastructure.extension.route import companion_materials
+from infrastructure.extension.route import COMPANION_LABS, LAB_COMMAND, companion_materials
 from research_track.library import PILOTS, pilot_available
 
 SCORER = "infrastructure/extension/learner/quiz.py"
@@ -127,8 +127,12 @@ def render(st, route, root: Path, query) -> None:
             "For a two-dimensional warm-up, open the separate optimizer lab in the repository."
         )
         st.code(
-            "uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506",
+            LAB_COMMAND.format(path=COMPANION_LABS[unit]),
             language="bash",
+        )
+        st.markdown(
+            "With the separate study environment, replace `uv run --no-sync --offline` "
+            "with `.venv-study/bin/python -m`."
         )
     st.subheader("Before you run")
     first = "".join(exercise["cells"][0]["source"])

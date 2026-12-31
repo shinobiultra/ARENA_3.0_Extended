@@ -17,12 +17,15 @@ import tempfile
 from pathlib import Path
 
 import nbformat as nb
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HUB = ROOT / "mastery_hub"
+# Read the same companion directories as the Study Route. Keep the optional
+# quadratic lab in u02 separate from the seven training pairs.
+SYLLABUS = ROOT / "infrastructure/extension/syllabus.yaml"
 UNITS = {
-    u["id"][:3]: HUB / "units" / u["id"]
-    for u in json.loads((HUB / "catalog.json").read_text())["units"]
+    row["unit"]: ROOT / row["dir"] for row in yaml.safe_load(SYLLABUS.read_text())["companions"]
 }
 KINDS = ("exercises", "solutions")
 QUIZ = "## 🎯 Held-out Quiz"

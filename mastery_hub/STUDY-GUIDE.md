@@ -93,7 +93,7 @@ Optional, in any order:
 Side trips:
 
 - Alchemy u01 · Basics, an optional side trip: [companion notebook](../mastery_hub/units/u01_basics/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u01_basics/training/solutions.ipynb), [companion list](../ALCHEMY.md)
-- Alchemy u02 · Hyperparameter scaling, an optional side trip: [companion notebook](../mastery_hub/units/u02_optimization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u02_optimization/training/solutions.ipynb), with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
+- Alchemy u02 · Hyperparameter scaling, an optional side trip: [companion notebook](../mastery_hub/units/u02_optimization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u02_optimization/training/solutions.ipynb), with the optimizer lab (`uv run --no-sync --offline streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false`), [companion list](../ALCHEMY.md)
 - Alchemy u03 · Optimization, an optional side trip: [companion notebook](../mastery_hub/units/u03_landscapes/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u03_landscapes/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 3. Transformers

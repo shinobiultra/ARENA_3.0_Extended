@@ -376,6 +376,14 @@ def test_stability_key_check_rejects_swapped_scorer_letters():
 
 def test_portable_download_contains_only_notebooks_and_quiz_scorer():
     study = route.load_cached(build.ROOT)
+    assert set(build.UNITS) == set(alchemy.QUESTIONS) == {f"u{i:02}" for i in range(1, 8)}
+    for unit, folder in build.UNITS.items():
+        assert folder.parent == build.ROOT / "mastery_hub/units" and folder.name.startswith(
+            f"{unit}_"
+        )
+        assert alchemy.notebooks(study, build.ROOT, unit) == {
+            k: folder / "training" / f"{k}.ipynb" for k in build.KINDS
+        }
     payload = alchemy.pack(study, build.ROOT, alchemy.QUESTIONS)
     assert payload == alchemy.pack(study, build.ROOT, alchemy.QUESTIONS)
     with ZipFile(io.BytesIO(payload)) as z:
@@ -431,6 +439,14 @@ def test_read_only_unit_routing(unit):
         assert written == 1
         assert f"{coding + written} exercises · 5 held-out questions" in app.caption[0].value
         assert len(app.get("download_button")) == 2
+        if unit == "u02":
+            command = (
+                "uv run --no-sync --offline streamlit run mastery_hub/app.py "
+                "--server.address=127.0.0.1 --server.port=18506 "
+                "--server.headless=true --browser.gatherUsageStats=false"
+            )
+            assert command in [item.value for item in app.code]
+            assert command in (build.HUB / "STUDY-GUIDE.md").read_text()
     else:
         assert app.info and not app.get("download_button")
 

@@ -7,10 +7,9 @@ their explanations and download a working notebook. The separate optimizer lab
 explores when curvature, step size, momentum and gradient noise turn convergence
 into oscillation or divergence.
 
-The 26 new CPU study editions fill the former lesson-file gaps, leaving zero missing
-configured lessons. They teach visible methods and controlled small organisms; their
-native/model bridges and learner acceptance remain pending. Existing historical reference
-outputs keep their original evidence scope.
+The [study guide](STUDY-GUIDE.md) places 93 extension lessons alongside original
+ARENA. Browse the lessons locally and check each setup cell before running an
+experiment. Some require a model download or GPU.
 
 ## Launch
 
@@ -63,30 +62,30 @@ Launch the existing offline CPU lab separately:
 uv run --no-sync --offline streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false
 ```
 
-This is the analytic optimizer companion, rather than the course reader. Its
-learner walkthrough remains deferred; the steps below describe that lab.
+Open [the lab](http://127.0.0.1:18506/) to explore a quadratic loss on CPU.
 
-## A first optimizer session
+1. In **Lab notes → Start here**, check the first update `(1,1) → (.9,0)` and loss `.405`.
+2. Select **Next step**. Compare **Loss**, **Trajectory** and **Update size** for
+   that step. Expand **Step data** to check the plotted values.
+3. Predict what happens at learning rate `.23`. Change the rate, press **Play**
+   and pause to inspect the curve. **Reset playback** rewinds this experiment.
+   **Reset to baseline** restores the original settings.
+4. Save a copy of [the quadratic exercises](units/u02_optimization/exercises.ipynb)
+   under `mastery_hub/units/u02_optimization/`. Implement the updates, run the
+   tests and make six predictions before scoring. The
+   [worked notebook](units/u02_optimization/solutions.ipynb) shows the figures.
+5. The lab starts at curvatures 1 and 10. The notebook starts at 1 and 9.
+   Use **Advanced settings** to match the curvatures and starting point.
+   Compare what you learned with the [unit 2 training experiment](units/u02_optimization/training/exercises.ipynb).
 
-1. Open the worked example. Verify the first update `(1,1) → (.9,0)` and loss `.405`.
-2. Explore one setting at a time. Inspect a step, compare baseline overlays, and
-   read the table as well as the plots. Try zero learning rate, a noiseless optimum,
-   an unstable learning rate and gradient noise.
-3. Switch to Challenge, select an unseen transfer regime, and commit your answer,
-   confidence and explanation before revealing. A setting change invalidates the
-   pending prediction. Previously exposed dynamics remain practice even if only
-   the seed, rotation, starting point or step horizon changes.
-4. Implement the core method in [the exercises notebook](units/u02_optimization/exercises.ipynb).
-   Run each immediate test and compare with the expandable hints and solutions.
-   The [executed solutions](units/u02_optimization/solutions.ipynb) include the figures.
-5. Explain a failed assumption, save one next action, then reload and replay.
-   Export JSON and Markdown only when you want a portable copy.
+The lab uses unnormalized heavy-ball momentum with optional seeded Gaussian
+gradient noise. Strict stability describes the noiseless dynamics for every
+starting point. A short run can look stable even if one direction eventually
+diverges. With noise, the loss can stay above zero.
 
-The plotted experiment uses unnormalized heavy-ball momentum and seeded Gaussian
-gradient noise. The challenge oracle concerns strict **deterministic** stability
-in every eigendirection. A finite successful simulation is not proof of asymptotic
-convergence; a noisy run need not converge to zero. This is an **analytic toy**,
-not fresh language-model training or a transformer loss landscape.
+Lab settings last for the current Streamlit session. The lab neither reads
+nor writes progress files. If you used an older version, your local history
+stays where it was. Save your notebook under a personal filename to keep your answers.
 
 ## Lessons in the reader
 
@@ -96,38 +95,22 @@ executed reference. Sections 0.6, 1.6 and 16.3 also link their earlier notebooks
 The [original-materials shelf](../docs/mastery/original_materials.md) preserves
 canonical upstream links and provenance. Original ARENA chapters 0–4 are unchanged.
 
-## Private progress
-
-The default store is `$XDG_DATA_HOME/arena-mastery/session.json`, or
-`~/.local/share/arena-mastery/session.json`. It is outside the checkout. Override
-with an absolute `ARENA_MASTERY_DATA_DIR`, for example a temporary directory for
-a demo. Records are local; the app performs no automatic upload or analytics.
-Keep one active local writer for a store. Completed history and case exposures
-survive resets. Session files and imports have a 1 MiB limit.
-
-Import accepts validated JSON only; it does not run code. Explicit local exports
-refuse overwriting an existing file. An unsupported simulator version can be
-inspected as a record but cannot silently replay. Private reflections are separate
-from immutable prediction history. See [the record schema](../docs/mastery/record_schema.md).
-The app is a self-study tool, not tamper-proof exam software.
-
 ## Build and verification
 
 ```bash
 uv run --no-sync --offline python scripts/build_mastery_notebooks.py --check
-uv run --no-sync --offline python scripts/build_mastery_notebooks.py --execute
+uv run --no-sync --offline python scripts/build_alchemy.py --check
 uv run --no-sync --offline pytest -q tests/mastery
 uv run --no-sync --offline python scripts/audit_original_arena_preservation.py
 uv run --no-sync --offline python scripts/build_merged_config.py --check
 ```
 
-Fresh notebook kernels require permission to open local sockets. The generator
-writes only this pilot's two notebooks; `--check` is read-only and preserves saved
-execution outputs. Keep original ARENA unchanged.
+Fresh notebook kernels need local sockets. To regenerate the two canonical
+quadratic notebooks in a clean checkout, run
+`uv run --no-sync --offline python scripts/build_mastery_notebooks.py --execute`.
+It executes the solutions and may replace the canonical files. Keep personal
+answers in a separate copy.
 
-The separate optimizer pilot remains available alongside the seven training notebooks. The learner walkthrough (Q001) remains a deferred release
-gate. The [implementation record](../docs/mastery/implementation_record.md) lists
-the unfinished extension work and later milestones. Published upstream material
-does not make its companion ready; no recurring study schedule is created here.
-
-Start with the [study guide](STUDY-GUIDE.md) to choose one question and follow the exact exercise, reference and reading links across all 86 covered lessons. It includes CPU/model route guidance, the pilot reading notes and the 26 new CPU study editions with native evidence still pending.
+The [optimizer walkthrough](../docs/mastery/optimizer_walkthrough_20261103.md)
+still needs a learner to repeat the affected steps. The Study Route walkthrough
+is a separate check.

@@ -419,7 +419,10 @@ def load_cached(root: Path = ROOT) -> Route:
 
 COMPANION_PAGE = "ALCHEMY.md"  # the companion list (Batch 4, #269)
 COMPANION_LABS = {"u02": "mastery_hub/app.py"}  # the optimizer lab rides with u02
-LAB_COMMAND = "uv run streamlit run {path} --server.address=127.0.0.1 --server.port=18506"
+LAB_COMMAND = (
+    "uv run --no-sync --offline streamlit run {path} --server.address=127.0.0.1 "
+    "--server.port=18506 --server.headless=true --browser.gatherUsageStats=false"
+)
 
 
 def companion_materials(route: Route, unit: str, root: Path = ROOT) -> list[tuple[str, str]]:
