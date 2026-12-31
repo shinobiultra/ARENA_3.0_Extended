@@ -141,11 +141,12 @@ constraint-dependencies = [
 torch = { index = "pytorch-cu134" }
 torchvision = { index = "pytorch-cu134" }
 arena-ipykernel-fix = { path = "infrastructure/extension/ipykernel_pipe_fix" }
-# ARENA forks pinned with the original course (requirements-original.txt).
-circuit-tracer = { git = "https://github.com/ARENA-education/circuit-tracer.git", tag = "v0.5.5+arena.1" }
-sae-vis = { git = "https://github.com/ARENA-education/sae_vis.git", tag = "v0.3.7+arena.3" }
-eindex-callum = { git = "https://github.com/ARENA-education/eindex.git" }
-liveplot = { git = "https://github.com/ARENA-education/liveplot.git", tag = "v0.2.0" }
+# Keep these four ARENA commits aligned with requirements-original.txt. Use full revisions
+# because arena_lib compares requested_revision with the commit in the uv export.
+circuit-tracer = { git = "https://github.com/ARENA-education/circuit-tracer.git", rev = "5815f6ebb82fa130bf07e7d9509528f2709fbb3e" }
+sae-vis = { git = "https://github.com/ARENA-education/sae_vis.git", rev = "fd1261c131af3770c08166b940787b89a3596cf0" }
+eindex-callum = { git = "https://github.com/ARENA-education/eindex.git", rev = "089b4ebc310b799df3f7cc39ddbe2956df5dd949" }
+liveplot = { git = "https://github.com/ARENA-education/liveplot.git", rev = "8043efe9f21f142512ae6606eb1ffc3a3001ffdc" }
 neel-plotly = { git = "https://github.com/neelnanda-io/neel-plotly" }
 # mamba-ssm 2.3.2.post1 (latest release) compiles with -std=c++17, but torch >= 2.14 headers need
 # C++20. Use upstream main (which also fixes Blackwell kernels, #997) plus the 4-line C++20 fix from
