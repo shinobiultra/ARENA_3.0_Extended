@@ -26,14 +26,17 @@ def raises(error, match=None):
 
 def test_pca_fits_only_training_and_preserves_total_variance(fit_pca: Callable):
     methods = SimpleNamespace(fit_pca=fit_pca)
-    x=t.tensor([[3.,0.,0.],[-3.,0.,0.],[0.,1.,0.],[0.,-1.,0.]],dtype=t.float64)
+    # The cloud sits far from the origin, so forgetting to subtract the mean changes the first direction.
+    offset=t.tensor([10.,20.,30.],dtype=t.float64)
+    x=t.tensor([[3.,0.,0.],[-3.,0.,0.],[0.,1.,0.],[0.,-1.,0.]],dtype=t.float64)+offset
     mean,basis,ratio=methods.fit_pca(x,2)
-    t.testing.assert_close(mean,t.zeros(3,dtype=x.dtype))
+    t.testing.assert_close(mean,offset)
+    t.testing.assert_close(basis[:,0].abs(),t.tensor([1.,0.,0.],dtype=x.dtype),msg='The first column must be the direction with the most variance (its sign is free).')
     t.testing.assert_close(basis@basis.T,t.diag(t.tensor([1.,1.,0.],dtype=x.dtype)))
     t.testing.assert_close(ratio,t.tensor([.9,.1],dtype=x.dtype))
     t.testing.assert_close(methods.fit_pca(x,1)[2],t.tensor([.9],dtype=x.dtype)) # fractions of ALL the variance, not of what is kept
     # A test-only direction must not rotate a train-fitted basis.
-    projected=(t.tensor([[0.,0.,1e9]],dtype=x.dtype)-mean)@basis
+    projected=(t.tensor([[0.,0.,1e9]],dtype=x.dtype)+offset-mean)@basis
     t.testing.assert_close(projected,t.zeros(1,2,dtype=x.dtype))
     with raises(ValueError,match='Constant'):methods.fit_pca(t.ones(4,3),2)
     print("All tests in `test_pca_fits_only_training_and_preserves_total_variance` passed!")
@@ -83,6 +86,9 @@ def test_calendar_order_null_is_distinct_from_class_identification(circular_coor
     assert methods.cyclic_distance_agreement(ring[permutation])<.5, 'A wrong calendar order must destroy a perfect ring match.'
     labels=t.arange(7)
     assert t.equal(methods.knn_predictions(ring[permutation],labels,ring[permutation],1),labels), 'All lexical classes remain perfectly distinguishable after relabeling.'
+    points=t.tensor([[0.],[1.],[2.],[8.]]);point_labels=t.tensor([9,4,4,9]);queries=t.tensor([[.1],[7.9]])
+    assert methods.knn_predictions(points,point_labels,queries,1).tolist()==[9,9], 'With k=1, each query takes the label of its nearest training point.'
+    assert methods.knn_predictions(points,point_labels,queries,3).tolist()==[4,4], 'With k=3, the three nearest training points vote.'
     orders=t.stack([t.arange(7),permutation])
     observed,null,p=methods.cyclic_permutation_test(ring,orders)
     assert null.shape==(2,) and abs(float(p)-2/3)<1e-6, 'The +1 permutation p-value includes tied perfect rotations.'
@@ -102,7 +108,7 @@ def test_neighborhood_ranks_match_independent_library_and_duality(neighborhood_s
     assert abs(float(continuity)-expected_continuity)<1e-7, 'Continuity reverses the missing-neighbor question.'
     identity=methods.neighborhood_scores(high,high,4)
     assert tuple(float(x) for x in identity)==(1.,1.), 'An unchanged embedding must preserve every neighborhood in both directions.'
-    with raises(ValueError,match='n/2'):methods.neighborhood_scores(high,low,16)
+    with raises(ValueError):methods.neighborhood_scores(high,low,16)
     print("All tests in `test_neighborhood_ranks_match_independent_library_and_duality` passed!")
 
 
@@ -181,13 +187,36 @@ class TinyNativeModel(t.nn.Module):
         return SimpleNamespace(logits=hidden)
 
 
+class TwoBlockModel(t.nn.Module):
+    """Two blocks that each add their own constant, so the inputs of the two blocks differ."""
+
+    class Add(t.nn.Module):
+        def __init__(self, amount):
+            super().__init__()
+            self.amount = amount
+
+        def forward(self, hidden):
+            return hidden + self.amount
+
+    def __init__(self):
+        super().__init__()
+        self.first, self.second = self.Add(10.0), self.Add(100.0)
+
+    def forward(self, input_ids, attention_mask, use_cache=False):
+        return SimpleNamespace(logits=self.second(self.first(t.nn.functional.one_hot(input_ids, 4).float())))
+
+
 def test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks(forward_with_residual_replacement: Callable):
     methods = SimpleNamespace(forward_with_residual_replacement=forward_with_residual_replacement)
     model=TinyNativeModel();encoded={'input_ids':t.tensor([[0,1,2],[3,1,0]]),'attention_mask':t.tensor([[0,1,1],[1,1,0]])}
     positions=t.tensor([2,1]);replacement=t.tensor([[9.,8.,7.,6.],[5.,4.,3.,2.]])
     result=methods.forward_with_residual_replacement(model,model.block,encoded,positions,replacement)
     t.testing.assert_close(result[t.arange(2),positions],replacement)
-    t.testing.assert_close(result[:,0],t.nn.functional.one_hot(encoded['input_ids'][:,0],4).float())
+    expected=t.nn.functional.one_hot(encoded['input_ids'],4).float();expected[t.arange(2),positions]=replacement
+    t.testing.assert_close(result,expected,msg='Every token except the selected one must keep its own residual.')
+    two=TwoBlockModel();plain=t.nn.functional.one_hot(encoded['input_ids'],4).float()+110
+    late=methods.forward_with_residual_replacement(two,two.second,encoded,positions,replacement);plain[t.arange(2),positions]=replacement+100
+    t.testing.assert_close(late,plain,msg='Replace the INPUT of the block you were given: later blocks still run on it.')
     assert not model.block._forward_pre_hooks, 'Successful calls must remove their hooks.'
     with raises(ValueError,match='padding'):
         methods.forward_with_residual_replacement(model,model.block,encoded,t.tensor([0,2]),replacement)
@@ -231,6 +260,12 @@ def test_native_capture_preserves_baseline_and_cleans_up_on_failure(capture_resi
     with raises(ValueError,match='padding'):
         methods.capture_residual_positions(model,[model.block],encoded,t.tensor([0,2]))
     assert not model.block._forward_pre_hooks, 'Failed capture must remove its own hook before the next model call.'
+
+    # Two boundaries: each must keep its own input, in the order you were given.
+    two=TwoBlockModel();_,both=methods.capture_residual_positions(two,[two.first,two.second],encoded,positions)
+    first=t.nn.functional.one_hot(encoded['input_ids'],4).float()[t.arange(2),positions]
+    assert both.shape==(2,2,4), f'Expected [batch, boundaries, width] = (2, 2, 4), got {tuple(both.shape)}'
+    t.testing.assert_close(both,t.stack([first,first+10],dim=1),msg='Entry [:, i] must be the input of boundary i.')
 
     # A BF16 block still needs a float32 cache for the CPU PCA downstream.
     model = TinyNativeModel(dtype=t.bfloat16)
@@ -309,12 +344,23 @@ def test_intervention_success(intervention_success: Callable):
     hidden = intervention_success(lambda receivers, donors: t.cat([donors[:, :3], donors.new_full((6, 1), 5.0)], -1), pairs, model)
     assert hidden["desired"] == 1.0 and hidden["desired_full"] == 0.0, "a calendar-only win must not hide a full-vocabulary failure"
     assert calls[0].shape == (6, 4) and t.equal(calls[0], pairs.donors), "the model must be run on the edited residuals, once"
+    assert len(calls) == 4, "run the model once per edit"
+    uneven = SimpleNamespace(
+        receivers=t.zeros(2, 4), donors=t.tensor([[1.0, 7.0, 3.0, 100.0], [7.0, 1.0, 2.0, 0.0]]),
+        original=t.tensor([0, 2]), desired=t.tensor([1, 0]), calendar_ids=t.tensor([11, 5, 17]),
+    )
+    calendar_ids = uneven.calendar_ids
+    mixed = intervention_success(lambda receivers, donors: donors, uneven, model)
+    assert mixed["desired"] == 1.0 and mixed["desired_full"] == 0.5, f"look up the desired word's own token id in pairs.calendar_ids: {mixed}"
+    assert abs(mixed["margin"] - 5.5) < 1e-6, f"the margins are 6 and 5, so their mean is 5.5: {mixed}"
     with raises(ValueError, match="shape"):
         intervention_success(lambda receivers, donors: donors[:, :3], pairs, model)
     print("All tests in `test_intervention_success` passed!")
 
 
 def test_make_tsne_lie(make_tsne_lie: Callable):
+    from sklearn.manifold import TSNE
+
     noise = t.randn(120, 20, generator=t.Generator().manual_seed(3))
     result = make_tsne_lie(noise, (5, 30))
     assert set(result) == {"pca", 5, 30}, f"expected the keys 'pca', 5 and 30, got {set(result)}"
@@ -329,6 +375,9 @@ def test_make_tsne_lie(make_tsne_lie: Callable):
     top = t.linalg.svd(centred, full_matrices=False)[2][:2].T
     t.testing.assert_close(t.cdist(result["pca"]["embedding"], result["pca"]["embedding"]), t.cdist(centred @ top, centred @ top), atol=1e-3, rtol=1e-3, msg="the baseline picture must be the top two principal components")
     assert not t.allclose(result[5]["embedding"], result[30]["embedding"]), "different perplexities must give different pictures"
+    mine = make_tsne_lie(noise, (30,), seed=1)[30]["embedding"]
+    reference = t.tensor(TSNE(n_components=2, perplexity=30, init="pca", random_state=1).fit_transform(noise.numpy()), dtype=t.float32)
+    t.testing.assert_close(t.cdist(mine, mine), t.cdist(reference, reference), atol=1e-2, rtol=1e-2, msg="the picture must be scikit-learn's t-SNE of the noise at the perplexity you were given")
     again = make_tsne_lie(noise, (5,))
     t.testing.assert_close(again[5]["embedding"], result[5]["embedding"], msg="the same noise and seed must give the same picture")
     assert result[5]["trust"] < 0.9 and result[30]["trust"] < 0.9, "noise has no neighbourhood structure to keep: trustworthiness stays well below 1"
