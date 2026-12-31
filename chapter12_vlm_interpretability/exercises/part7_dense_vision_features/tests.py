@@ -357,13 +357,18 @@ def test_paired_gap(paired_gap: Callable):
     gap, low, high = (float(v) for v in paired_gap(a, b))
     assert math.isclose(gap, 0.2, abs_tol=1e-6), f"60 right against 40 right out of 100: the gap is 0.20, got {gap:.3f}"
     # differences: 20 photos at +1, 80 at 0, so the standard error is sqrt(0.2 * 0.8 / 100) = 0.04
-    assert abs(low - 0.12) < 0.025 and abs(high - 0.28) < 0.025, f"expected an interval near (0.12, 0.28), got ({low:.3f}, {high:.3f}). Draw *photos*, and keep each photo's two answers together"
+    assert abs(low - 0.125) < 0.012 and abs(high - 0.28) < 0.012, f"expected an interval near (0.12, 0.28), got ({low:.3f}, {high:.3f}). Draw *photos*, and keep each photo's two answers together"
     # the same two accuracies, but the photos that the probes get right hardly overlap: the interval must be wider
     c = t.tensor([False] * 40 + [True] * 60)
     d = t.tensor([True] * 40 + [False] * 60)
     gap2, low2, high2 = (float(v) for v in paired_gap(c, d))
     assert math.isclose(gap2, 0.2, abs_tol=1e-6)
     assert high2 - low2 > 1.8 * (high - low), "two probes that are right on different photos have a less certain gap than two that agree: resample photos, not each probe on its own"
+    # ten times as many photos give a finer interval, which tells 95% from 90%
+    _, low, high = (float(v) for v in paired_gap(a.repeat(10), b.repeat(10)))
+    assert abs(low - 0.1755) < 0.002 and abs(high - 0.2255) < 0.002, (
+        f"with 1,000 photos the interval should be near (0.175, 0.225), got ({low:.3f}, {high:.3f}). Are these the 2.5% and 97.5% quantiles of the draws?"
+    )
     same = [float(v) for v in paired_gap(a, a)]
     assert same == [0.0, 0.0, 0.0], f"a probe compared with itself has a gap of exactly 0 in every draw, got {same}"
     g = t.Generator().manual_seed(0)
