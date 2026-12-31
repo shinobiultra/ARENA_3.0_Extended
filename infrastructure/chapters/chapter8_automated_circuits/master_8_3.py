@@ -167,6 +167,7 @@ import math
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -176,7 +177,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -223,7 +224,10 @@ We use 64 prompts. That's enough for stable averages, and small enough that exac
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+model.enable_compatibility_mode()
+model.eval()
 model.requires_grad_(False)
 
 ioi = make_ioi_task(model, 64, seed=0)
@@ -283,7 +287,7 @@ def node_hook_names(n_layers: int) -> list[str]:
 
 
 @t.no_grad()
-def cache_nodes(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> dict[str, Tensor]:
+def cache_nodes(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> dict[str, Tensor]:
     names = set(node_hook_names(model.cfg.n_layers))
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
     return {name: cache[name] for name in names}
@@ -324,7 +328,7 @@ This is 576 forward passes. Don't try to vectorise across heads; a simple loop i
 
 @t.no_grad()
 def exact_node_effects(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     clean_cache: dict[str, Tensor],
     corrupt_cache: dict[str, Tensor],
@@ -397,7 +401,7 @@ r'''
 
 The time will vary with your hardware.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Exact patching of 576 nodes took 9.5s
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Exact patching of 576 nodes took 9.9s
 
 Largest exact effects:
    q10.7: +1.842
@@ -470,7 +474,7 @@ The model's parameters don't require gradients, so you need to make the cached a
 # ! FILTERS: []
 # ! TAGS: []
 
-def node_gradients(model: HookedTransformer, task: Task, drop_layer: int | None = None) -> dict[str, Tensor]:
+def node_gradients(model: TransformerBridge, task: Task, drop_layer: int | None = None) -> dict[str, Tensor]:
     """
     Gradient of the summed per-prompt metric (on clean prompts) with respect to every node activation and attention
     pattern. If drop_layer is given, the backward pass doesn't flow through that layer's attention/MLP outputs.
@@ -482,13 +486,13 @@ def node_gradients(model: HookedTransformer, task: Task, drop_layer: int | None 
     names = set(node_hook_names(model.cfg.n_layers))
     store = {}
 
-    def keep(act: Tensor, hook) -> Tensor:
+    def keep(act: Tensor, hook, name: str) -> Tensor:
         act.requires_grad_(True)
         act.retain_grad()
-        store[hook.name] = act
+        store[name] = act
         return act
 
-    hooks = [(lambda name: name in names, keep)]
+    hooks = [(name, partial(keep, name=name)) for name in names]
     if drop_layer is not None:
         hooks += [
             (f"blocks.{drop_layer}.hook_attn_out", lambda act, hook: act.detach()),
@@ -796,13 +800,13 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">        exact effect  AtP estimate  AtP rank
 node
 k11.1         -0.102        -0.003       455
-z0.10         -0.146        +0.005       427
-z5.8          -0.132        -0.006       410
-z0.1          -0.154        -0.011       336
-v4.11         -0.303        +0.012       307
-z4.11         -0.303        +0.012       308
-q0.5          +0.300        +0.024       257
-z4.7          -0.101        -0.025       238</pre>
+z0.10         -0.146        +0.005       386
+z5.8          -0.132        -0.006       367
+z0.1          -0.154        -0.011       266
+v4.11         -0.303        +0.012       257
+z4.11         -0.303        +0.012       256
+q0.5          +0.300        +0.024       172
+z4.7          -0.101        -0.025       163</pre>
 
 </details>
 
@@ -1358,7 +1362,7 @@ This needs $L = 12$ backward passes, which is still very cheap compared to 576 f
 # ! TAGS: []
 
 def graddrop_scores(
-    model: HookedTransformer, task: Task, clean_cache: dict[str, Tensor], corrupt_cache: dict[str, Tensor]
+    model: TransformerBridge, task: Task, clean_cache: dict[str, Tensor], corrupt_cache: dict[str, Tensor]
 ) -> Float[Tensor, "kind layer head"]:
     # EXERCISE
     # raise NotImplementedError()
@@ -1828,7 +1832,7 @@ As with the attention nodes, we'll also want the per-prompt estimates later: if 
 # ! FILTERS: []
 # ! TAGS: []
 
-def neuron_atp(model: HookedTransformer, task: Task, per_prompt: bool = False) -> Tensor:
+def neuron_atp(model: TransformerBridge, task: Task, per_prompt: bool = False) -> Tensor:
     """
     AtP estimate for every MLP neuron: shape (n_layers, d_mlp) averaged over prompts, or (n_layers, d_mlp, batch)
     if per_prompt is True.
@@ -1842,14 +1846,15 @@ def neuron_atp(model: HookedTransformer, task: Task, per_prompt: bool = False) -
         _, corrupt = model.run_with_cache(task.corrupt_tokens, names_filter=lambda name: name in names)
     store = {}
 
-    def keep(act: Tensor, hook) -> Tensor:
+    def keep(act: Tensor, hook, name: str) -> Tensor:
         act.requires_grad_(True)
         act.retain_grad()
-        store[hook.name] = act
+        store[name] = act
         return act
 
     with t.enable_grad():
-        metric = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=[(lambda n: n in names, keep)]), task.answers)
+        hooks = [(name, partial(keep, name=name)) for name in names]
+        metric = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=hooks), task.answers)
         metric.sum().backward()
     estimates = t.stack([((corrupt[name] - store[name].detach()) * store[name].grad).sum(1).T for name in names])
     return estimates if per_prompt else estimates.mean(-1)
@@ -1899,7 +1904,7 @@ Cache the corrupted `hook_post` activations once at the start, rather than recom
 # ! TAGS: []
 
 @t.no_grad()
-def group_effects(model: HookedTransformer, task: Task, groups: list[list[tuple[int, int]]]) -> Float[Tensor, " n_groups"]:
+def group_effects(model: TransformerBridge, task: Task, groups: list[list[tuple[int, int]]]) -> Float[Tensor, " n_groups"]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1927,7 +1932,7 @@ def group_effects(model: HookedTransformer, task: Task, groups: list[list[tuple[
     # END SOLUTION
 
 
-def exact_neuron_effects(model: HookedTransformer, task: Task, neurons: list[tuple[int, int]]) -> Float[Tensor, " n_neurons"]:
+def exact_neuron_effects(model: TransformerBridge, task: Task, neurons: list[tuple[int, int]]) -> Float[Tensor, " n_neurons"]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -2008,7 +2013,7 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">AtP for all 36,864 neurons took 0.05s
-Exact patching of 400 neurons took 6.6s
+Exact patching of 400 neurons took 6.9s
 Mean |exact effect|: AtP's top 100: 0.0574, random: 0.0013
 Pearson r (AtP vs exact): top 100: 0.924, random: 0.960
 Largest |exact effect| among the random neurons: 0.0613</pre>
@@ -2277,7 +2282,7 @@ every position) with its corrupted activation, **per prompt**, with shape `(batc
 # ! TAGS: []
 
 @t.no_grad()
-def per_prompt_neuron_effects(model: HookedTransformer, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
+def per_prompt_neuron_effects(model: TransformerBridge, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
     """Exact per-prompt effect of patching neuron `idx` of MLP layer `layer` with its corrupted activation."""
     # EXERCISE
     # raise NotImplementedError()

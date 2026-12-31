@@ -61,7 +61,7 @@ count runs into the millions.
 **Attribution patching** (Nanda, 2023) replaces all of those forward passes with *one* forward pass and *one* backward pass. The idea is a first-order Taylor expansion: if you know
 the gradient of the metric with respect to an activation, you can estimate what would happen if you changed that activation, without actually changing it. **Edge attribution
 patching** (EAP; Syed, Rager & Conmy, 2023) applies the same trick to every edge of the graph at once. And **EAP-IG** (Hanna, Pezzelle & Belinkov, 2024) replaces the single
-gradient with an average of gradients along the path from the corrupted input to the clean one, i.e. integrated gradients.
+gradient with an average of gradients along the path from the clean input towards the corrupted one, i.e. integrated gradients.
 
 Approximations are only useful if you know when to trust them. So the question running through this whole section is:
 
@@ -195,6 +195,7 @@ ipython.run_line_magic("autoreload", "2")
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -206,8 +207,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -254,10 +254,9 @@ point of this section).
 # ! TAGS: [main]
 
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-del hf_model
+model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+model.enable_compatibility_mode()
+model.eval()
 model.requires_grad_(False)
 
 print(f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, d_model={model.cfg.d_model}")
@@ -378,7 +377,7 @@ only use in 4️⃣ to evaluate circuits on prompts they weren't selected on.
 # ! FILTERS: []
 # ! TAGS: []
 
-def make_ioi_task(model: HookedTransformer, n: int, seed: int, corruption: str = "abc") -> Task:
+def make_ioi_task(model: TransformerBridge, n: int, seed: int, corruption: str = "abc") -> Task:
     clean, corrupt, io_names, s_names = utils.make_ioi_prompts(n, seed=seed, corruption=corruption)
     answers = t.stack(
         [model.to_tokens(io_names, prepend_bos=False)[:, 0], model.to_tokens(s_names, prepend_bos=False)[:, 0]], dim=1
@@ -387,7 +386,7 @@ def make_ioi_task(model: HookedTransformer, n: int, seed: int, corruption: str =
 
 
 @t.no_grad()
-def mean_metric(model: HookedTransformer, task: Task, tokens: Tensor) -> float:
+def mean_metric(model: TransformerBridge, task: Task, tokens: Tensor) -> float:
     """The task's metric on `tokens` (either task.clean_tokens or task.corrupt_tokens), averaged over prompts."""
     return task.metric(model(tokens), task.answers).mean().item()
 
@@ -503,8 +502,8 @@ Implement `get_cache_fwd_and_bwd`. It should run the model on `tokens`, compute 
 
 Use `model.hooks(fwd_hooks=..., bwd_hooks=...)`, a context manager which attaches hooks and removes them again afterwards. Forward hook functions have the signature
 `hook_fn(activation, hook)`, and backward hook functions have the signature `hook_fn(gradient, hook)`, where `gradient` is the gradient of whatever you call `.backward()` on with
-respect to that hook's activation. In both cases `hook.name` tells you which hook you're in. Store detached copies (`.detach().clone()`), so the stored tensors don't hold on to the
-graph.
+respect to that hook's activation. A hook can have several names. For example, `blocks.0.hook_resid_pre` is also called `blocks.0.hook_in`. Use the name you registered as
+the dictionary key, since `hook.name` can give you the other name. Store detached copies (`.detach().clone()`) so that the stored tensors don't hold on to the graph.
 
 There's one wrinkle. We froze the model's parameters, and token ids aren't differentiable, so as it stands nothing in the forward pass requires a gradient and `.backward()` will
 fail. The fix is to make the very first activation require grad: add a forward hook on `"hook_embed"` (the token embeddings) that returns `embed.requires_grad_(True)`. Everything
@@ -516,7 +515,7 @@ downstream will then be tracked by autograd.
 # ! TAGS: []
 
 def get_cache_fwd_and_bwd(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], metric_fn: Callable[[Tensor], Tensor], names: list[str]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], metric_fn: Callable[[Tensor], Tensor], names: list[str]
 ) -> tuple[float, dict[str, Tensor], dict[str, Tensor]]:
     """
     Runs the model on `tokens`, backpropagates from metric_fn(logits), and returns (metric value, activations,
@@ -531,16 +530,16 @@ def get_cache_fwd_and_bwd(
     def make_differentiable(embed: Tensor, hook) -> Tensor:
         return embed.requires_grad_(True)
 
-    def forward_hook(act: Tensor, hook) -> None:
-        activations[hook.name] = act.detach().clone()
+    def forward_hook(act: Tensor, hook, name: str) -> None:
+        activations[name] = act.detach().clone()
 
-    def backward_hook(grad: Tensor, hook) -> None:
-        gradients[hook.name] = grad.detach().clone()
+    def backward_hook(grad: Tensor, hook, name: str) -> None:
+        gradients[name] = grad.detach().clone()
 
-    in_names = lambda name: name in names
-    with model.hooks(
-        fwd_hooks=[("hook_embed", make_differentiable), (in_names, forward_hook)], bwd_hooks=[(in_names, backward_hook)]
-    ):
+    fwd_hooks = [("hook_embed", make_differentiable)]
+    fwd_hooks += [(name, partial(forward_hook, name=name)) for name in names]
+    bwd_hooks = [(name, partial(backward_hook, name=name)) for name in names]
+    with model.hooks(fwd_hooks=fwd_hooks, bwd_hooks=bwd_hooks):
         value = metric_fn(model(tokens))
         value.backward()
     return value.item(), activations, gradients
@@ -560,9 +559,9 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Create two empty dicts. Your forward hook stores `act.detach().clone()` in one, keyed by `hook.name`; your backward hook stores `grad.detach().clone()` in the other. You can pass a
-*function* of the hook name instead of a name as the first element of a hook tuple, e.g. `(lambda name: name in names, forward_hook)`. Inside the `with model.hooks(...)` block, run
-the model, compute the metric, and call `.backward()` on it.
+Create two empty dicts. A forward hook stores `act.detach().clone()` in one and a backward hook stores `grad.detach().clone()` in the other.
+Give each hook a third argument, `name`, and register it with `(name, partial(forward_hook, name=name))`, and similarly for the backward hook.
+Inside the `with model.hooks(...)` block, run the model, compute the metric and call `.backward()` on it.
 </details>
 
 <details>
@@ -583,7 +582,7 @@ We'll also need the activations on the corrupted prompts, which only needs a for
 # ! TAGS: []
 
 @t.no_grad()
-def get_activations(model: HookedTransformer, tokens: Int[Tensor, "batch seq"], names: list[str]) -> dict[str, Tensor]:
+def get_activations(model: TransformerBridge, tokens: Int[Tensor, "batch seq"], names: list[str]) -> dict[str, Tensor]:
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
     return {name: cache[name] for name in names}
 
@@ -609,7 +608,7 @@ same trick again in 3️⃣.)
 # ! TAGS: []
 
 def get_cache_fwd_and_bwd_chunked(
-    model: HookedTransformer, task: Task, names: list[str], batch_size: int = 32
+    model: TransformerBridge, task: Task, names: list[str], batch_size: int = 32
 ) -> tuple[dict[str, Tensor], dict[str, Tensor]]:
     """Clean-run activations and gradients of the task's mean metric at `names`, computed chunk by chunk."""
     acts, grads = {name: [] for name in names}, {name: [] for name in names}
@@ -726,7 +725,7 @@ This is the same activation patching you did in [1.4.1], but in the noising dire
 # ! TAGS: []
 
 @t.no_grad()
-def exact_patch_heads(model: HookedTransformer, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer head"]:
+def exact_patch_heads(model: TransformerBridge, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer head"]:
     """Exact change in the mean metric from patching each head's corrupted hook_z into the clean run."""
     # EXERCISE
     # raise NotImplementedError()
@@ -1144,7 +1143,7 @@ value, and returns the change in the mean metric. That's $12 \times 15 = 180$ fo
 # ! TAGS: []
 
 @t.no_grad()
-def exact_patch_resid(model: HookedTransformer, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer pos"]:
+def exact_patch_resid(model: TransformerBridge, task: Task, corrupt_acts: dict[str, Tensor]) -> Float[Tensor, "layer pos"]:
     """Exact change in the mean metric from patching corrupted resid_pre into the clean run, per (layer, position)."""
     # EXERCISE
     # raise NotImplementedError()
@@ -1313,7 +1312,7 @@ To get the gradient, make the interpolated activation a leaf that requires grad 
 # ! TAGS: []
 
 def metric_along_path(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     hook_name: str,
     index: tuple,
@@ -1584,7 +1583,7 @@ sum, so that $m = 1$ is AP).
 # ! TAGS: []
 
 def integrated_gradients_component(
-    model: HookedTransformer,
+    model: TransformerBridge,
     task: Task,
     hook_name: str,
     index: tuple,
@@ -1726,9 +1725,8 @@ We also need hook points on every receiver's input, so we switch on two Transfor
 Neither changes what the model computes, though the first makes forward and backward passes somewhat slower and hungrier, since every layer now carries `3 * n_heads` copies of the
 residual stream. That's why we only switch it on now.
 
-(There's also a `set_use_attn_result` option, which caches each head's output in the residual stream basis, `hook_result`. We deliberately *don't* use it: TransformerLens
-implements it by materialising a `(batch, pos, n_heads, d_head, d_model)` tensor, which needs several GB even for our small batches. We'll compute head outputs from `hook_z` and
-$W_O$ instead.)
+We can also cache each head's output in the residual stream basis with `set_use_attn_result(True)`. That stores `d_model` numbers per head at every position.
+We'll cache `hook_z` instead, which stores only `d_head` numbers per head, and multiply by $W_O$ when we need the output.
 
 '''
 
@@ -1922,7 +1920,7 @@ The test checks that your senders add up (together with the attention output bia
 # ! TAGS: []
 
 @t.no_grad()
-def sender_activations(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch pos sender d_model"]:
+def sender_activations(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch pos sender d_model"]:
     """Outputs of every sender (input embedding, each head, each MLP) in the residual stream basis."""
     # EXERCISE
     # raise NotImplementedError()
@@ -1982,8 +1980,8 @@ tensor of shape `(batch, pos, N_RECEIVERS, d_model)` in the receiver order above
 - `blocks.{layer}.hook_mlp_in`, shape `(batch, pos, d_model)`, for the MLPs;
 - `blocks.{N_LAYERS - 1}.hook_resid_post`, shape `(batch, pos, d_model)`, for the logits.
 
-To save memory, preallocate the output tensor with `t.zeros` and have your backward hooks write each gradient straight into the right slice, using `hook.layer()` (the layer number)
-and `hook.name` to work out which slice. Use the `hook_embed` trick from `get_cache_fwd_and_bwd` to make the forward pass differentiable.
+To save memory, preallocate the output tensor with `t.zeros` and have your backward hooks write each gradient straight into the right slice.
+When you register a hook, pass it the receiver index or slice with `partial`. Use the `hook_embed` trick from `get_cache_fwd_and_bwd` to make the forward pass differentiable.
 
 The optional `input_embed` argument isn't needed until 4️⃣: if it's given, your `hook_embed` hook should *replace* the token embeddings with it
 (`input_embed.clone().requires_grad_(True)`), so the model runs on those embeddings instead of the ones for `tokens`.
@@ -1994,7 +1992,7 @@ The optional `input_embed` argument isn't needed until 4️⃣: if it's given, y
 # ! TAGS: []
 
 def receiver_gradients(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     metric_fn: Callable[[Tensor], Tensor],
     input_embed: Float[Tensor, "batch seq d_model"] | None = None,
@@ -2007,26 +2005,23 @@ def receiver_gradients(
     batch, seq = tokens.shape
     grads = t.zeros(batch, seq, N_RECEIVERS, model.cfg.d_model, device=tokens.device)
 
-    def store_grad(grad: Tensor, hook) -> None:
-        layer, hook_type = hook.layer(), hook.name.split(".")[-1]
-        if hook_type == "hook_resid_post":
-            grads[:, :, LOGITS_RECEIVER] = grad
-        elif hook_type == "hook_mlp_in":
-            grads[:, :, mlp_receiver(layer)] = grad
-        else:
-            qkv = hook_type[len("hook_")]  # "q", "k" or "v"
-            start = head_receiver(layer, qkv, 0)
-            grads[:, :, start : start + N_HEADS] = grad
+    def store_grad(grad: Tensor, hook, receiver: int | slice) -> None:
+        grads[:, :, receiver] = grad
 
     def embed_hook(embed: Tensor, hook) -> Tensor:
         if input_embed is not None:
             embed = input_embed.clone()
         return embed.requires_grad_(True)
 
-    names = [f"blocks.{layer}.hook_{qkv}_input" for layer in range(model.cfg.n_layers) for qkv in "qkv"]
-    names += [f"blocks.{layer}.hook_mlp_in" for layer in range(model.cfg.n_layers)]
-    names += [f"blocks.{model.cfg.n_layers - 1}.hook_resid_post"]
-    with model.hooks(fwd_hooks=[("hook_embed", embed_hook)], bwd_hooks=[(lambda name: name in names, store_grad)]):
+    bwd_hooks = []
+    for layer in range(model.cfg.n_layers):
+        for qkv in "qkv":
+            start = head_receiver(layer, qkv, 0)
+            receivers = slice(start, start + N_HEADS)
+            bwd_hooks.append((f"blocks.{layer}.hook_{qkv}_input", partial(store_grad, receiver=receivers)))
+        bwd_hooks.append((f"blocks.{layer}.hook_mlp_in", partial(store_grad, receiver=mlp_receiver(layer))))
+    bwd_hooks.append((f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", partial(store_grad, receiver=LOGITS_RECEIVER)))
+    with model.hooks(fwd_hooks=[("hook_embed", embed_hook)], bwd_hooks=bwd_hooks):
         metric_fn(model(tokens)).backward()
     return grads
     # END SOLUTION
@@ -2045,8 +2040,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`hook.name.split(".")[-1]` is one of `"hook_q_input"`, `"hook_k_input"`, `"hook_v_input"`, `"hook_mlp_in"` or `"hook_resid_post"`. For the q/k/v hooks, the gradient has shape
-`(batch, pos, n_heads, d_model)` and goes into the 12 consecutive receivers starting at `head_receiver(layer, qkv, 0)`.
+For a q/k/v hook, the gradient has shape `(batch, pos, n_heads, d_model)` and goes into the 12 consecutive receivers starting at `head_receiver(layer, qkv, 0)`.
+For the MLP input and the final residual stream, a single receiver index suffices.
 </details>
 
 <details>
@@ -2088,7 +2083,7 @@ task.)
 # ! FILTERS: []
 # ! TAGS: []
 
-def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Float[Tensor, "sender receiver"]:
+def eap_scores(model: TransformerBridge, task: Task, batch_size: int = 16) -> Float[Tensor, "sender receiver"]:
     """EAP score of every edge: (corrupt - clean sender output) . (gradient at receiver input on the clean run)."""
     # EXERCISE
     # raise NotImplementedError()
@@ -2242,7 +2237,7 @@ in place.
 
 @t.no_grad()
 def patch_single_edges(
-    model: HookedTransformer, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
+    model: TransformerBridge, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
 ) -> Float[Tensor, " n_edges"]:
     """Exact change in the mean metric from corrupting each edge (u, v) on its own, in the clean run."""
     # EXERCISE
@@ -2547,7 +2542,7 @@ clean nor corrupted, and the second edge must replace *that* output by its corru
 
 @t.no_grad()
 def run_with_circuit(
-    model: HookedTransformer, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
+    model: TransformerBridge, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
 ) -> float:
     """Mean metric over the task when every edge outside `in_circuit` carries its corrupted value."""
     # EXERCISE
@@ -2572,25 +2567,24 @@ def run_with_circuit(
             u = mlp_sender(hook.layer())
             diff[:, :, u] = x - corrupt_out[:, :, u]
 
-        def patch_head_inputs(x: Tensor, hook) -> Tensor:
-            qkv = hook.name.split(".")[-1][len("hook_")]
-            start = head_receiver(hook.layer(), qkv, 0)
+        def patch_head_inputs(x: Tensor, hook, start: int) -> Tensor:
             mask = not_in_circuit[:, start : start + N_HEADS]
             return x - einops.einsum(diff, mask, "batch pos sender d, sender head -> batch pos head d")
 
-        def patch_single_input(x: Tensor, hook) -> Tensor:
-            v = LOGITS_RECEIVER if hook.name.endswith("resid_post") else mlp_receiver(hook.layer())
+        def patch_single_input(x: Tensor, hook, v: int) -> Tensor:
             return x - einops.einsum(diff, not_in_circuit[:, v], "batch pos sender d, sender -> batch pos d")
 
         hooks = [("blocks.0.hook_resid_pre", store_input)]
         for layer in range(model.cfg.n_layers):
-            hooks += [(f"blocks.{layer}.hook_{qkv}_input", patch_head_inputs) for qkv in "qkv"]
+            for qkv in "qkv":
+                start = head_receiver(layer, qkv, 0)
+                hooks.append((f"blocks.{layer}.hook_{qkv}_input", partial(patch_head_inputs, start=start)))
             hooks += [
                 (f"blocks.{layer}.attn.hook_z", store_heads),
-                (f"blocks.{layer}.hook_mlp_in", patch_single_input),
+                (f"blocks.{layer}.hook_mlp_in", partial(patch_single_input, v=mlp_receiver(layer))),
                 (f"blocks.{layer}.hook_mlp_out", store_mlp),
             ]
-        hooks += [(f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", patch_single_input)]
+        hooks += [(f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", partial(patch_single_input, v=LOGITS_RECEIVER))]
         logits = model.run_with_hooks(chunk.clean_tokens, fwd_hooks=hooks)
         total += chunk.metric(logits, chunk.answers).sum().item()
     return total / len(task)
@@ -2681,7 +2675,7 @@ the same task (you can use `mean_metric`, or chunk them yourself for large tasks
 # ! TAGS: []
 
 def faithfulness_curve(
-    model: HookedTransformer, task: Task, scores: Float[Tensor, "sender receiver"], ks: list[int], batch_size: int = 32
+    model: TransformerBridge, task: Task, scores: Float[Tensor, "sender receiver"], ks: list[int], batch_size: int = 32
 ) -> list[float]:
     """Normalised faithfulness of the top-k circuit (by |score|), for each k in ks."""
     # EXERCISE
@@ -2730,7 +2724,7 @@ to 10,000 edges. As a control, we do the same for random edge sets of the same s
 KS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
 
 
-def random_faithfulness(model: HookedTransformer, task: Task, ks: list[int], n_seeds: int = 5) -> list[list[float]]:
+def random_faithfulness(model: TransformerBridge, task: Task, ks: list[int], n_seeds: int = 5) -> list[list[float]]:
     """Faithfulness curves of random edge sets (random scores), one curve per seed."""
     generator = t.Generator().manual_seed(0)
     return [faithfulness_curve(model, task, t.rand(N_SENDERS, N_RECEIVERS, generator=generator), ks) for _ in range(n_seeds)]
@@ -2794,8 +2788,7 @@ $$
 \Delta M_{\text{EAP-IG}}(u \to v) = \Delta a_u \cdot \frac{1}{m} \sum_{k=0}^{m-1} \left.\frac{\partial M}{\partial x_v}\right|_{e(k/m)} .
 $$
 
-(The activation difference $\Delta a_u$ is the same as in EAP.) That's $m$ backward passes in total, for all 32,491 edges. With $m=1$ the only point is $\alpha = 0$, the clean
-input, so EAP-IG with one step *is* EAP.
+(The activation difference $\Delta a_u$ is the same as in EAP.) That's $m$ backward passes in total for all 32,491 edges. Each gradient is taken at the left endpoint of one interval.
 
 What does this estimate? It's no longer an approximation to single-edge patching. Instead, it has a **completeness** property: by the same fundamental-theorem-of-calculus argument
 as in 2️⃣, the scores of the edges leaving the input add up (as $m \to \infty$) to the *total* change from clean to corrupted,
@@ -2832,7 +2825,7 @@ scores.
 # ! TAGS: []
 
 def eap_ig_scores(
-    model: HookedTransformer, task: Task, n_steps: int = 5, batch_size: int = 16
+    model: TransformerBridge, task: Task, n_steps: int = 5, batch_size: int = 16
 ) -> Float[Tensor, "sender receiver"]:
     """EAP-IG score of every edge, integrating receiver gradients along the clean -> corrupt input-embedding path."""
     # EXERCISE
@@ -2871,7 +2864,7 @@ Start from `eap_scores`. Inside each chunk, get `clean_embed` and `corrupt_embed
 `receiver_gradients(model, chunk.clean_tokens, metric_fn, input_embed=embed)` gives that step's gradients. Add each step's einsum divided by `n_steps`, so the steps average.
 </details>
 
-The test checks, on the tiny transformer, that one step gives EAP (the slope check from `eap_scores`), that two steps average the gradients at $\alpha = 0$ and $\alpha = \tfrac12$ (a left Riemann sum), and completeness:
+The test checks, on the tiny transformer, the result for one step against a numerical slope, the two-step average of the gradients at $\alpha = 0$ and $\alpha = \tfrac12$ (a left Riemann sum), and completeness:
 with many steps, the scores of the edges leaving the input add up to $M(\text{corrupt}) - M(\text{clean})$.
 '''
 
@@ -3030,7 +3023,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Overlap of the two 1000-edge circuits: 814 edges
 
                edge  EAP-IG score  EAP score  EAP rank  exact single-edge effect
-0  input -> a0.1&lt;k&gt;        -0.296     -0.001     10317                     0.036
+0  input -> a0.1&lt;k&gt;        -0.296     -0.001     10319                     0.036
 1  input -> a0.1&lt;q&gt;        -0.233      0.005      2334                     0.022
 2  input -> a0.3&lt;v&gt;        -0.107      0.009      1333                    -0.011
 3       a0.10 -> m0        -0.097     -0.008      1459                    -0.124
@@ -3050,10 +3043,10 @@ layer-0 heads, and MLPs 0 and 1. They come in two kinds:
 - **Edges with almost no single-edge effect, about which EAP is right.** The two top rows are the input
   embeddings feeding the key and query of head 0.1, one of Wang et al.'s duplicate token heads. Corrupting
   either edge on its own changes the logit difference by +0.04 and +0.02 (slightly *positive*!). EAP agrees
-  that they barely matter, and ranks the key edge 10,317th out of 32,491. Yet EAP-IG ranks them among the most
+  that they barely matter, and ranks the key edge 10,319th out of 32,491. Yet EAP-IG ranks them among the most
   important edges in the model.
 
-For the second kind, EAP isn't making an approximation error at all. EAP-IG is measuring something different. What?
+For the key edge, EAP even gets the sign wrong (−0.001 against +0.036), but both numbers are small. Why does EAP-IG give this edge such a high rank?
 '''
 
 # ! CELL TYPE: markdown
@@ -3087,7 +3080,7 @@ If effects were additive, the joint effect would equal the sum of the individual
 # ! TAGS: []
 
 def joint_vs_individual(
-    model: HookedTransformer, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
+    model: TransformerBridge, task: Task, edges: list[tuple[int, int]], batch_size: int = 32
 ) -> tuple[Float[Tensor, " n_edges"], float]:
     """Returns (individual effects of corrupting each edge alone, effect of corrupting all of them together)."""
     # EXERCISE
@@ -3242,7 +3235,7 @@ more nonlinear (it goes through a softmax), which is another reason a first-orde
 # ! FILTERS: []
 # ! TAGS: []
 
-def make_greater_than_metric(model: HookedTransformer) -> Callable[[Tensor, Tensor], Tensor]:
+def make_greater_than_metric(model: TransformerBridge) -> Callable[[Tensor, Tensor], Tensor]:
     year_tokens = t.tensor([model.to_single_token(f"{year:02d}") for year in range(100)], device=model.cfg.device)
 
     def greater_than_metric(logits: Float[Tensor, "batch seq d_vocab"], start_years: Int[Tensor, " batch"]) -> Float[Tensor, " batch"]:
@@ -3253,7 +3246,7 @@ def make_greater_than_metric(model: HookedTransformer) -> Callable[[Tensor, Tens
     return greater_than_metric
 
 
-def make_greater_than_task(model: HookedTransformer, n: int, seed: int) -> Task:
+def make_greater_than_task(model: TransformerBridge, n: int, seed: int) -> Task:
     clean, corrupt, years = utils.make_greater_than_prompts(model, n, seed=seed)
     return Task(
         model.to_tokens(clean), model.to_tokens(corrupt), t.tensor(years, device=model.cfg.device), make_greater_than_metric(model)
@@ -3471,7 +3464,7 @@ r'''
 ## Summary of 4️⃣
 
 - A circuit is evaluated by corrupting every edge *outside* it. Faithfulness measures how much of the clean behaviour survives, from 0 (corrupted) to 1 (clean).
-- EAP-IG integrates receiver gradients along the path from the corrupted to the clean *input embeddings*, so it costs $m$ backward passes for all edges at once. It satisfies completeness, which EAP badly fails (+1.10 predicted vs −3.12 actual for the input's edges).
+- EAP-IG integrates receiver gradients along the path from the clean to the corrupted *input embeddings*, so it costs $m$ backward passes for all edges at once. It satisfies completeness, which EAP badly fails (+1.10 predicted vs −3.12 actual for the input's edges).
 - On IOI with the ABC corruption, EAP's top 1,000 edges recover nothing on held-out prompts, while EAP-IG's recover 57%. Random edge sets recover nothing. On greater-than both methods work, with EAP-IG ahead at small circuit sizes (0.87 vs 0.70 at 100 edges).
 - The edges EAP misses are partly approximation errors at MLP0, and partly **redundant** edges whose single-edge effects are tiny but whose joint effect is large: the 36 input edges into layer 0's heads have individual effects summing to +0.34, but a joint effect of −1.04.
 - The deepest lesson: a perfect approximation to single-edge patching would *still* miss these edges. Circuit discovery asks how edges matter when many others are corrupted too, and integrating along a path where everything is partially corrupted is closer to that question.
@@ -3528,7 +3521,7 @@ was +1.104 against a true change of -3.117, and EAP-IG's was -3.254 with 5 steps
 r'''
 ## Q1. One step of EAP-IG &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** In 4️⃣ you computed `ioi_eap_ig = eap_ig_scores(model, ioi, n_steps=5)`, which averages the receivers' gradients over five points on the path from the corrupted to the clean embeddings, and `ioi_eap = eap_scores(model, ioi)`.
+**From the lesson.** In 4️⃣ you computed `ioi_eap_ig = eap_ig_scores(model, ioi, n_steps=5)`, which averages the receivers' gradients over five points on the path from the clean to the corrupted embeddings, and `ioi_eap = eap_scores(model, ioi)`.
 
 **This question changes.** The number of steps.
 

@@ -333,8 +333,8 @@ def plot_circuit_graph(
             color = "darkgreen" if name in used else "silver"
             ax.text(x, y - 0.42, label, fontsize=6.5, color=color, ha="center")
     legend = [
-        Line2D([0], [0], color="tab:red", lw=2, label="score < 0: corrupting the edge lowers the metric"),
-        Line2D([0], [0], color="tab:blue", lw=2, label="score > 0: corrupting the edge raises the metric"),
+        Line2D([0], [0], color="tab:red", lw=2, label="score < 0: estimated metric decrease on corruption"),
+        Line2D([0], [0], color="tab:blue", lw=2, label="score > 0: estimated metric increase on corruption"),
         Line2D([0], [0], color="gray", lw=1.5, ls="--", label="into a query"),
         Line2D([0], [0], color="gray", lw=1.5, ls=":", label="into a key"),
         Line2D([0], [0], color="gray", lw=1.5, ls="-", label="into a value / MLP / logits"),

@@ -205,7 +205,7 @@ import matplotlib.pyplot as plt
 import torch as t
 from jaxtyping import Float, Int
 from torch import Tensor
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -1197,7 +1197,7 @@ Cache `hook_embed` and `blocks.0.attn.hook_z` and turn each head's $z$ into its 
 # ! TAGS: []
 
 @t.no_grad()
-def layer0_outputs(model: HookedTransformer, tokens: Int[Tensor, "... seq"]) -> dict[str, Float[Tensor, "... seq d_model"]]:
+def layer0_outputs(model: TransformerBridge, tokens: Int[Tensor, "... seq"]) -> dict[str, Float[Tensor, "... seq d_model"]]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1288,7 +1288,7 @@ Two things to remember from [8.4]'s `run_graph`: the attention is causal, and th
 # ! TAGS: []
 
 def head1_attention(
-    model: HookedTransformer, head: int, q_in: Float[Tensor, "batch seq d_model"], k_in: Float[Tensor, "batch seq d_model"]
+    model: TransformerBridge, head: int, q_in: Float[Tensor, "batch seq d_model"], k_in: Float[Tensor, "batch seq d_model"]
 ) -> Float[Tensor, "batch seq seq"]:
     # EXERCISE
     # raise NotImplementedError()
@@ -1305,7 +1305,7 @@ def head1_attention(
 
 
 def head1_forward(
-    model: HookedTransformer,
+    model: TransformerBridge,
     head: int,
     q_in: Float[Tensor, "batch seq d_model"],
     k_in: Float[Tensor, "batch seq d_model"],
@@ -1358,7 +1358,7 @@ test reproduces it). If `senders` is `None`, every sender reads the real input, 
 
 @t.no_grad()
 def sender_restricted_input(
-    model: HookedTransformer, tokens: Int[Tensor, "... seq"], senders: list[str] | None, generator: t.Generator
+    model: TransformerBridge, tokens: Int[Tensor, "... seq"], senders: list[str] | None, generator: t.Generator
 ) -> Float[Tensor, "... seq d_model"]:
     # EXERCISE
     # raise NotImplementedError()
@@ -1406,13 +1406,13 @@ class Claim:
 
 
 @t.no_grad()
-def layer1_outputs(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch seq head d_model"]:
+def layer1_outputs(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch seq head d_model"]:
     """The real outputs of all layer-1 heads (after W_O), on the given tokens."""
     _, cache = model.run_with_cache(tokens, names_filter="blocks.1.attn.hook_z", stop_at_layer=2)
     return t.einsum("bphe,hed->bphd", cache["blocks.1.attn.hook_z"], model.W_O[1])
 
 
-def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, generator: t.Generator) -> Tensor:
+def claimed_input(model: TransformerBridge, tokens: Tensor, claim: Claim, generator: t.Generator) -> Tensor:
     """The input of a layer-1 head under a claim. (In 4️⃣ you'll extend this to claims about positions.)"""
     assert claim.offsets is None, "Claims about positions come in section 4️⃣"
     return sender_restricted_input(model, tokens, claim.senders, generator)
@@ -1452,7 +1452,7 @@ Then unembed, with $W_U$ and $b_U$. A missing `"logits"` key means that nothing 
 
 @t.no_grad()
 def scrubbed_logits(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], hypothesis: dict, generator: t.Generator
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], hypothesis: dict, generator: t.Generator
 ) -> Float[Tensor, "batch seq d_vocab"]:
     # EXERCISE
     # raise NotImplementedError()
@@ -1951,7 +1951,7 @@ seq, d_model)`, like any other input.
 # ! FILTERS: []
 # ! TAGS: []
 
-def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, generator: t.Generator) -> Tensor:
+def claimed_input(model: TransformerBridge, tokens: Tensor, claim: Claim, generator: t.Generator) -> Tensor:
     """The input of a layer-1 head under a claim about which senders it reads and which positions they carry."""
     # EXERCISE
     # raise NotImplementedError()
@@ -2471,7 +2471,7 @@ You have all the pieces from 3️⃣. Without any donors, the logits should be t
 
 @t.no_grad()
 def patched_run(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] | None = None, k_donors: dict[str, Tensor] | None = None
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] | None = None, k_donors: dict[str, Tensor] | None = None
 ) -> tuple[Float[Tensor, "batch d_vocab"], Float[Tensor, "batch seq"]]:
     q_donors, k_donors = q_donors or {}, k_donors or {}
     # EXERCISE
@@ -2595,7 +2595,7 @@ use it on them.
 # ! FILTERS: []
 # ! TAGS: []
 
-def tie_experiment(model: HookedTransformer, parts: utils.TieParts, senders: list[str], side: str, donor: str) -> dict[str, Float[Tensor, "n"]]:
+def tie_experiment(model: TransformerBridge, parts: utils.TieParts, senders: list[str], side: str, donor: str) -> dict[str, Float[Tensor, "n"]]:
     """Attention on the right and wrong follower of A, and the preference for the right one, with some messages into the queries or keys replaced."""
     # EXERCISE
     # raise NotImplementedError()
@@ -3850,6 +3850,14 @@ band would make for an unfair question, so look for that first.
 # ! TAGS: []
 
 r'''
+# ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try it yourself - reproduce one result
 
 Pick the question that surprised you most, and change it a little. For Question 3, for example, run the same double swap at distance 2. There, 0.7's message in the queries no longer says anything about `X` (5️⃣), and 0.4 has to tell
@@ -3880,14 +3888,6 @@ that's +0.88 of it, 95% interval [+0.82, +0.95]</pre>
 </details>
 
 Here the two lies do almost cancel. The query and the key are both wrong about `X` and `Y`, and nobody is left to contradict them.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# ☆ Bonus
 '''
 
 # ! CELL TYPE: markdown
