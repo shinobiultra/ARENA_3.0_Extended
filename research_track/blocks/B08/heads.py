@@ -15,6 +15,7 @@ import torch
 from torch import Tensor, nn
 
 from . import core
+from .sampling import cache_field
 
 Head = tuple[int, int]  # the block and the head, both counted from 0
 COUNT, SIZE = 14, 64  # the heads in a block of Qwen2.5-0.5B, and how many numbers each writes
@@ -127,6 +128,7 @@ def batches(rows: Sequence[Sequence[int]], budget: int) -> Iterator[tuple[list[i
     With each batch comes a function that reads the last tokens, as often as you like.
     """
     model = core.load()[1]
+    field = cache_field(model)
     order = sorted(range(len(rows)), key=lambda row: len(rows[row]))
     while order:
         width = len(rows[order[-1]])
@@ -141,12 +143,12 @@ def batches(rows: Sequence[Sequence[int]], budget: int) -> Iterator[tuple[list[i
         cache = model(
             tokens[:, :-1], attention_mask=mask[:, :-1], position_ids=places[:, :-1],
             use_cache=True, logits_to_keep=1,
-        ).cache  # fmt: skip
+        )[field]  # fmt: skip
 
         def last(tokens=tokens, mask=mask, places=places, cache=cache, **how):
             out = model(
                 tokens[:, -1:], attention_mask=mask, position_ids=places[:, -1:],
-                cache=cache, use_cache=True, **how,
+                use_cache=True, **{field: cache}, **how,
             )  # fmt: skip
             cache.crop(-1)  # forget the last token again
             return out
