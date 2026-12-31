@@ -1164,7 +1164,7 @@ if MAIN:
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",
-        "Q3": "",  # a ranking such as "L20 < L6 = L10 < L14"
+        "Q3": "",  # a ranking, in the format "L14 < L6 = L10 < L20"
         "Q4": "",
         "Q5": "",
     }
