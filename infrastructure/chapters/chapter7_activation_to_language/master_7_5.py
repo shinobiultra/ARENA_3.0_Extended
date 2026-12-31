@@ -3178,7 +3178,9 @@ What does GPT-2 do with the concept, compared with what the PCD claims?
 
 **The full stop does a small part of the work.** It brings 14% to 17% of the effect that the everywhere edit has. The PCD predicts four to six times more for it.
 
-**No single place does it all.** The last token has the largest effect for `he` and `they`. For `she`, the story and the last token are about equal. The random vectors stay close to zero at every place, so the *direction* matters and not just the push. (This control is easy to beat: GPT-2 hardly reacts to most random directions. The effect vector of an unrelated concept, scaled to the same length, would be a harder one. We didn't run it.)
+**No single place does it all.** The last token has the largest effect for `he` and `they`. For `she`, the story and the last token are about equal. The random vectors stay close to zero at every place, so the *direction* matters and not just the push.
+
+This control is easy to beat, though: GPT-2 hardly reacts to most random directions. The effect vector of an unrelated concept, scaled to the same length, would be a harder one. We didn't run it.
 
 **The four effects nearly add up**: their sum is 83%, 94% and 101% of the everywhere effect. So a simple picture works: the last two blocks of GPT-2 listen to this direction at many places at once, and the full stop is one voice among them.
 
