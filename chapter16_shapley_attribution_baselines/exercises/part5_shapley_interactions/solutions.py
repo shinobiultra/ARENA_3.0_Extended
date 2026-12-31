@@ -140,13 +140,13 @@ if MAIN:
     rows = {
         "0.7, 1.4, 1.10": state(*known)[None],
         "0.7, 1.4, 1.10 and 0.4, 0.11": state(*CIRCUIT)[None],
-        "0.7, 1.4, 1.10 and two others (mean of 45)": control_states,
+        "0.7, 1.4, 1.10 and two others (mean of 36)": control_states,
         "all 24": everybody[None],
     }
     for label, states in rows.items():
         print(f"{label:<44}{score(states).mean():>12.2f}{score(states, new_tokens).mean():>13.2f}")
     best_control = [score(control_states, x).max().item() for x in (tokens, new_tokens)]
-    print(f"{'  the best of these 45':<44}{best_control[0]:>12.2f}{best_control[1]:>13.2f}")
+    print(f"{'  the best of these 36':<44}{best_control[0]:>12.2f}{best_control[1]:>13.2f}")
     
     circuit = [utils.head_index(name) for name in CIRCUIT]
     print("\nAverage attention to the token 0, 1, 2 and 3 places back:")
