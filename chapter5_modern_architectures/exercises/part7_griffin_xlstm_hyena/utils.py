@@ -5,6 +5,8 @@ The methods (crossing the memories, scoring the replies, the RG-LRU, the Griffin
 
 from __future__ import annotations
 
+import functools
+import inspect
 import math
 import re
 from collections.abc import Callable, Sequence
@@ -92,9 +94,16 @@ def _set_state(block: nn.Module, state: tuple[Tensor, Tensor] | None) -> None:
         block.conv1d_state, block.rg_lru.recurrent_states = state if state is not None else (None, None)
 
 
+@functools.cache
+def _cache_keyword(model_class: type[nn.Module]) -> str:
+    # RecurrentGemma 5.23 silently ignores "cache" in **kwargs. In 5.27 "past_key_values" is deprecated.
+    return "cache" if "cache" in inspect.signature(model_class.forward).parameters else "past_key_values"
+
+
 def _forward(model, token_ids: Tensor, cache, position: int) -> Tensor:
     positions = t.arange(position, position + token_ids.shape[1], device=token_ids.device)[None]
-    out = model(input_ids=token_ids, position_ids=positions, cache=cache, use_cache=True, logits_to_keep=1)
+    cache_arg = {_cache_keyword(type(model)): cache}
+    out = model(input_ids=token_ids, position_ids=positions, use_cache=True, logits_to_keep=1, **cache_arg)
     return out.logits[:, -1].float()
 
 
