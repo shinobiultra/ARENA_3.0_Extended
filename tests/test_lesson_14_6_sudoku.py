@@ -21,6 +21,7 @@ EXERCISES = [
     "early_answers",
     "run_held",
     "four_changes",
+    "only_fits_in_b",
     "hold_the_middle",
     "lattice_deduction",
 ]
@@ -89,14 +90,14 @@ def held_one_cell_at_a_time(model, boards, holds, *, after=None):
 
 def changes_by_loop(dominoes, wave, answers, seed=0):
     rng = np.random.default_rng(seed)
-    out = {name: ([], []) for name in ("same", "right", "third", "stranger")}
-    for board, a, b, right, taken in dominoes:
-        others = [c for c in range(16) if c != b and not lesson.sudoku_peers()[b, c] and wave[board, c] == 1 and answers[board, c] != right]
+    out = {name: ([], []) for name in ("same", "clash", "third", "stranger")}
+    for board, a, b, a_digit, b_digit in dominoes:
+        others = [c for c in range(16) if c != b and not lesson.sudoku_peers()[b, c] and wave[board, c] == 1 and answers[board, c] != b_digit]
         for name, cell, digit in (
-            ("same", a, taken),
-            ("right", a, right),
-            ("third", a, rng.choice(list({1, 2, 3, 4} - {right, taken}))),
-            ("stranger", rng.choice(others) if others else -1, right),
+            ("same", a, a_digit),
+            ("clash", a, b_digit),
+            ("third", a, rng.choice(list({1, 2, 3, 4} - {a_digit, b_digit}))),
+            ("stranger", rng.choice(others) if others else -1, b_digit),
         ):
             out[name][0].append(cell)
             out[name][1].append(digit)
@@ -114,11 +115,12 @@ def middle_with_tensors(boards, chains, a_states, clean_states, seed=0):
         ("sudoku_peers", lambda: np.array([[exercise_tests.linked(i, j) for j in range(16)] for i in range(16)])),
         ("legal_candidates", candidates_by_loop),
         ("solve_in_waves", waves_by_loop),
-        ("find_dominoes", lambda b, a, *, suppliers=1, second=False: exercise_tests.slow_dominoes(b, a, suppliers, second)),
+        ("find_dominoes", lambda b, a, *, informants=1, second=False: exercise_tests.slow_dominoes(b, a, informants, second)),
         ("blank_cross_entropy", cross_entropy_by_mask),
         ("early_answers", early_by_loop),
         ("run_held", torch.no_grad()(held_one_cell_at_a_time)),
         ("four_changes", changes_by_loop),
+        ("only_fits_in_b", exercise_tests.slow_only_fits_in_b),
         ("hold_the_middle", middle_with_tensors),
     ],
 )
@@ -153,25 +155,25 @@ def waves_in_place(boards):
 
 
 def dominoes_with(**change):
-    def wrong(boards, answers, *, suppliers=1, second=False):
-        rows = lesson.find_dominoes(boards, answers, suppliers=change.get("suppliers", suppliers), second=change.get("second", second))
+    def wrong(boards, answers, *, informants=1, second=False):
+        rows = lesson.find_dominoes(boards, answers, informants=change.get("informants", informants), second=change.get("second", second))
         return rows[:, change["columns"]] if "columns" in change else rows
 
     return wrong
 
 
-def dominoes_without_wave_1(boards, answers, *, suppliers=1, second=False):
-    """Also counts suppliers that fall later than wave 1."""
+def dominoes_without_wave_1(boards, answers, *, informants=1, second=False):
+    """Also counts informants that fall later than wave 1."""
     candidates, peers = lesson.legal_candidates(boards), lesson.sudoku_peers()
     _, wave = lesson.solve_in_waves(boards)
     waiting = (wave == 2) & (candidates.sum(-1) == 2) & (lesson.second_reason(boards, answers) == second)
     rows = []
     for board, b in np.argwhere(waiting):
-        right = answers[board, b]
-        taken = (np.flatnonzero(candidates[board, b]) + 1).sum() - right
-        senders = np.flatnonzero(peers[b] & (boards[board] == 0) & (answers[board] == taken))
-        if len(senders) == suppliers:
-            rows.append((board, senders[0], b, right, taken))
+        b_digit = answers[board, b]
+        a_digit = (np.flatnonzero(candidates[board, b]) + 1).sum() - b_digit
+        senders = np.flatnonzero(peers[b] & (boards[board] == 0) & (answers[board] == a_digit))
+        if len(senders) == informants:
+            rows.append((board, senders[0], b, a_digit, b_digit))
     return np.array(rows, dtype=int).reshape(-1, 5)
 
 
@@ -235,22 +237,44 @@ def held(*, shift=0, only_last=False, all_boards=False, ignore_after=False, firs
 def changes_with(**change):
     def wrong(dominoes, wave, answers, seed=0):
         out = lesson.four_changes(dominoes, wave, answers, seed=seed)
-        board, a, b, right, taken = dominoes.T
+        board, a, b, a_digit, b_digit = dominoes.T
         if change["kind"] == "swapped":
-            out["same"], out["right"] = out["right"], out["same"]
+            out["same"], out["clash"] = out["clash"], out["same"]
         if change["kind"] == "peer":  # a stranger that is B's peer
             allowed = (wave[board] == 1) & lesson.sudoku_peers()[b]
-            out["stranger"] = allowed.argmax(-1), right
-        if change["kind"] == "already":  # a stranger that says `right` anyway
+            out["stranger"] = allowed.argmax(-1), b_digit
+        if change["kind"] == "already":  # a stranger that says `b_digit` anyway
             allowed = (wave[board] == 1) & ~lesson.sudoku_peers()[b]
-            out["stranger"] = np.where(allowed.any(-1), allowed.argmax(-1), -1), right
+            out["stranger"] = np.where(allowed.any(-1), allowed.argmax(-1), -1), b_digit
+        if change["kind"] == "first":  # always the first possible stranger
+            allowed = (wave[board] == 1) & ~lesson.sudoku_peers()[b] & (answers[board] != b_digit[:, None])
+            out["stranger"] = np.where(allowed.any(-1), allowed.argmax(-1), -1), b_digit
         if change["kind"] == "own":
-            out["stranger"] = out["stranger"][0], taken
+            out["stranger"] = out["stranger"][0], a_digit
         if change["kind"] == "third":
-            out["third"] = a, np.array([min({1, 2, 3, 4} - {x, y}) for x, y in zip(right, taken)])
+            out["third"] = a, np.array([min({1, 2, 3, 4} - {x, y}) for x, y in zip(a_digit, b_digit)])
         if change["kind"] == "any":
-            out["third"] = a, right % 4 + 1
+            out["third"] = a, b_digit % 4 + 1
         return out
+
+    return wrong
+
+
+def fits_with(kind):
+    def wrong(dominoes, boards, wave, answers, a_says, digit):
+        board, a, b = dominoes[:, :3].T
+        if kind == "A kept":
+            a_says = answers[board, a]
+        if kind == "A ignored":
+            a_says = 0 * a_says
+        if kind == "printed only":
+            wave = 0 * wave
+        if kind == "own digit":
+            digit = answers[board, b]
+        if kind == "all filled":  # wave 2 as well, except for B
+            wave = np.where(wave > 0, 1, 0)
+            wave[board, b] = 2
+        return lesson.only_fits_in_b(dominoes, boards, wave, answers, a_says, digit)
 
     return wrong
 
@@ -286,7 +310,7 @@ WRONG = {
     "legal_candidates": [first_board_for_all, candidates_everywhere, *(candidates_from(k) for k in range(3))],
     "solve_in_waves": [one_at_a_time, waves_from_zero, waves_in_place],
     "find_dominoes": [
-        dominoes_with(suppliers=1),
+        dominoes_with(informants=1),
         dominoes_with(second=False),
         dominoes_with(columns=[0, 2, 1, 3, 4]),
         dominoes_with(columns=[0, 1, 2, 4, 3]),
@@ -314,7 +338,8 @@ WRONG = {
         held(first_hold_only=True),
         lambda model, boards, holds, *, after=None: model(torch.as_tensor(boards)),
     ],
-    "four_changes": [changes_with(kind=kind) for kind in ("swapped", "peer", "already", "own", "third", "any")],
+    "four_changes": [changes_with(kind=kind) for kind in ("swapped", "peer", "already", "first", "own", "third", "any")],
+    "only_fits_in_b": [fits_with(kind) for kind in ("A kept", "printed only", "all filled", "own digit", "A ignored")],
     "hold_the_middle": [middle_with(kind) for kind in ("A dropped", "C held", "B again", "row for board", "printed")],
     "lattice_deduction": [
         lambda board: np.array(board),
@@ -368,7 +393,7 @@ def test_opening_board_is_a_chain_from_a_test_grid(data):
     filled, wave = lesson.solve_in_waves(board)
     assert (test == filled).all(-1).any()
     assert wave[0, [4, 8, 10]].tolist() == [1, 2, 3]
-    assert (0, 4, 8, 10, 1, 3) in {tuple(row) for row in lesson.find_chains(board, filled).tolist()}
+    assert (0, 4, 8, 10, 3, 1) in {tuple(row) for row in lesson.find_chains(board, filled).tolist()}
     # The introduction's reasons: A has one candidate, B and C have 1 and 3.
     candidates = lesson.legal_candidates(board)[0]
     assert [(np.flatnonzero(candidates[cell]) + 1).tolist() for cell in (4, 8, 10)] == [[3], [1, 3], [1, 3]]
@@ -381,12 +406,12 @@ def test_chains_have_the_promised_structure(data):
     candidates = lesson.legal_candidates(boards)
     _, wave = lesson.solve_in_waves(boards)
     assert len(chains) > 30
-    for board, a, b, c, right, taken in chains:
+    for board, a, b, c, a_digit, b_digit in chains:
         assert peers[a, b] and peers[b, c] and not peers[a, c]
         assert wave[board, [a, b, c]].tolist() == [1, 2, 3]
-        assert answers[board, [a, b, c]].tolist() == [taken, right, taken]
+        assert answers[board, [a, b, c]].tolist() == [a_digit, b_digit, a_digit]
         for cell in (b, c):
-            assert set(np.flatnonzero(candidates[board, cell]) + 1) == {right, taken}
+            assert set(np.flatnonzero(candidates[board, cell]) + 1) == {a_digit, b_digit}
 
 
 def test_second_reason_is_a_proof_from_the_printed_digits(data):
@@ -398,12 +423,21 @@ def test_second_reason_is_a_proof_from_the_printed_digits(data):
     assert not marked[tuple(lesson.find_dominoes(boards, answers)[:, [0, 2]].T)].any()
 
 
-def test_detour_bars_a_and_only_a(data):
+def test_a_freed_digit_is_forced_into_b_only_by_the_rules(data):
+    """If the rules demand A's old digit at B, no correct filling of the seen board can put it elsewhere in all three units."""
     _, _, boards, answers = data
+    _, wave = lesson.solve_in_waves(boards)
     dominoes = lesson.find_dominoes(boards, answers)
-    detour = lesson.detour_wave(boards, dominoes)
-    assert set(np.unique(detour)) <= {0, *range(3, 17)}, "Without its only reason B can't fall in wave 2."
-    assert (detour == 0).any() and (detour == 3).any()
+    blank = np.zeros(len(dominoes), dtype=int)
+    own = lesson.only_fits_in_b(dominoes, boards, wave, answers, blank, dominoes[:, 4])
+    assert 0.3 < own.mean() < 0.6, "Almost half of the pairs have a proof that needs the other wave-1 digits."
+    # On the opening board B needs A, and a third digit in A leaves B free. The answer table of Part 4 relies on this.
+    board = exercise_tests.OPENING[None]
+    answer, wave = lesson.solve_in_waves(board)
+    pair = np.array([[0, 4, 8, 3, 1]])
+    assert not lesson.only_fits_in_b(pair, board, wave, answer, np.array([0]), np.array([1]))[0]
+    for third in (2, 4):
+        assert not lesson.only_fits_in_b(pair, board, wave, answer, np.array([third]), np.array([3]))[0]
 
 
 def test_hiding_a_cell_blocks_only_that_view():

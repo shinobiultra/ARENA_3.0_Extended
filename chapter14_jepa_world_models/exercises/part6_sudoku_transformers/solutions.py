@@ -162,29 +162,29 @@ if MAIN:
 
 # %%
 
-def second_reason(boards, answers):
-    """True for blanks whose answer fits in no other blank of the same row, column or box."""
+def second_reason(boards, digits):
+    """digits (n, 16) names one digit per cell. True for blanks whose digit fits in no other blank of a row, column or box."""
     candidates = legal_candidates(boards)
     index = np.arange(len(boards))[:, None]
-    fits = candidates.transpose(0, 2, 1)[index, answers - 1]  # board × cell × other cell: could it take my digit?
+    fits = candidates.transpose(0, 2, 1)[index, digits - 1]  # board × cell × other cell: could it take my digit?
     unit = peer_relations() | np.eye(16, dtype=bool)
     places = np.einsum("rco,nco->rnc", unit.astype(int), fits.astype(int))
     return (places == 1).any(axis=0) & (boards == 0)
 
 # %%
 
-def find_dominoes(boards, answers, *, suppliers=1, second=False):
+def find_dominoes(boards, answers, *, informants=1, second=False):
     candidates, peers = legal_candidates(boards), sudoku_peers()
     _, wave = solve_in_waves(boards)
     waiting = (wave == 2) & (candidates.sum(-1) == 2) & (second_reason(boards, answers) == second)
     rows = []
     for board, b in np.argwhere(waiting):
-        right = answers[board, b]
+        b_digit = answers[board, b]
         first, last = np.flatnonzero(candidates[board, b]) + 1
-        taken = first + last - right
-        says_taken = np.flatnonzero(peers[b] & (wave[board] == 1) & (answers[board] == taken))
-        if len(says_taken) == suppliers:
-            rows.append((board, says_taken[0], b, right, taken))
+        a_digit = first + last - b_digit
+        says_taken = np.flatnonzero(peers[b] & (wave[board] == 1) & (answers[board] == a_digit))
+        if len(says_taken) == informants:
+            rows.append((board, says_taken[0], b, a_digit, b_digit))
     return np.array(rows, dtype=int).reshape(-1, 5)
 
 
@@ -196,10 +196,10 @@ if MAIN:
 if MAIN:
     dominoes = find_dominoes(test_boards, test_answers)
     with_second = find_dominoes(test_boards, test_answers, second=True)
-    print("Pairs on the opening board (board, A, B, right, taken):")
+    print("Pairs on the opening board (board, A, B, a_digit, b_digit):")
     print(find_dominoes(opening[None], solve_in_waves(opening[None])[0]))
-    print(f"Test pairs where A is the only reason: {len(dominoes)}")
-    print(f"Test pairs where B also has a second reason: {len(with_second)}")
+    print(f"Test pairs without a second reason on the printed board: {len(dominoes)}")
+    print(f"Test pairs with one: {len(with_second)}")
 
 # %%
 
@@ -316,11 +316,11 @@ if MAIN:
 # %%
 
 def find_chains(boards, answers):
-    """One row (board, A, B, C, right, taken) per chain. B is `right` and C is `taken`; each could also be the other."""
+    """One row (board, A, B, C, a_digit, b_digit) per chain. B is `b_digit` and C is `a_digit`, the same digit as A. Each could also be the other."""
     candidates, peers = legal_candidates(boards), sudoku_peers()
     _, wave = solve_in_waves(boards)
     after_wave_1 = np.where(wave == 1, answers, boards)
-    middle = {(board, b): (a, right, taken) for board, a, b, right, taken in find_dominoes(boards, answers)}
+    middle = {(board, b): (a, a_digit, b_digit) for board, a, b, a_digit, b_digit in find_dominoes(boards, answers)}
     waiting = (wave == 3) & (candidates.sum(-1) == 2)
     waiting &= ~second_reason(boards, answers) & ~second_reason(after_wave_1, answers)
     rows = []
@@ -328,9 +328,9 @@ def find_chains(boards, answers):
         other = (np.flatnonzero(candidates[board, c]) + 1).sum() - answers[board, c]
         says_other = np.flatnonzero(peers[c] & np.isin(wave[board], (1, 2)) & (answers[board] == other))
         if len(says_other) == 1 and (board, says_other[0]) in middle:
-            a, right, taken = middle[board, says_other[0]]
-            if not peers[a, c] and taken == answers[board, c]:
-                rows.append((board, a, says_other[0], c, right, taken))
+            a, a_digit, b_digit = middle[board, says_other[0]]
+            if not peers[a, c] and a_digit == answers[board, c]:
+                rows.append((board, a, says_other[0], c, a_digit, b_digit))
     return np.array(rows, dtype=int).reshape(-1, 6)
 
 # %%
@@ -365,8 +365,8 @@ if MAIN:
     reader = trained_reader(val_states, val_boards, val_answers, states)
     groups = {
         "A (wave 1)": (dominoes[:, 0], dominoes[:, 1], "#c0563b"),
-        "B (wave 2, needs A)": (dominoes[:, 0], dominoes[:, 2], "#4268aa"),
-        "C (wave 3, needs B)": (chains[:, 0], chains[:, 3], "#2c8a78"),
+        "B (wave 2)": (dominoes[:, 0], dominoes[:, 2], "#4268aa"),
+        "C (wave 3)": (chains[:, 0], chains[:, 3], "#2c8a78"),
     }
     fig, ax = plt.subplots(figsize=(7.6, 4.1), layout="constrained")
     print("Right after block           0      1      2      3      4")
@@ -381,7 +381,7 @@ if MAIN:
            title="When would each blank answer correctly?")
     ax.legend(fontsize=8, loc="lower right")
     plt.show()
-    taken_early = lens[2, chains[:, 0], chains[:, 3]] == chains[:, 4]
+    taken_early = lens[2, chains[:, 0], chains[:, 3]] == chains[:, 5]
     print(f"After block 2, C's cell would answer with the digit that B will take: {taken_early.mean():.0%}")
 
 # %%
@@ -406,11 +406,11 @@ if MAIN:
 
 def four_changes(dominoes, wave, answers, seed=0):
     rng = np.random.default_rng(seed)
-    board, a, b, right, taken = dominoes.T
-    third = np.array([rng.choice([d for d in range(1, 5) if d not in pair]) for pair in zip(right, taken)], dtype=int)
-    allowed = (wave[board] == 1) & ~sudoku_peers()[b] & (answers[board] != right[:, None])
+    board, a, b, a_digit, b_digit = dominoes.T
+    third = np.array([rng.choice([d for d in range(1, 5) if d not in pair]) for pair in zip(a_digit, b_digit)], dtype=int)
+    allowed = (wave[board] == 1) & ~sudoku_peers()[b] & (answers[board] != b_digit[:, None])
     stranger = np.array([rng.choice(np.flatnonzero(row)) if row.any() else -1 for row in allowed], dtype=int)
-    return {"same": (a, taken), "right": (a, right), "third": (a, third), "stranger": (stranger, right)}
+    return {"same": (a, a_digit), "clash": (a, b_digit), "third": (a, third), "stranger": (stranger, b_digit)}
 
 
 if MAIN:
@@ -437,29 +437,35 @@ def share_with_interval(hits, boards, per_grid=256, draws=1000):
 
 
 def ask_b(model, dominoes, says, donors):
-    """What B answers under each change: {name: (kept rows of dominoes, B's new digits)}."""
-    board, a, b, right, taken = dominoes.T
-    known = dominoes[(says[board, a] == taken) & (says[board, b] == right)]
+    """Run the four changes. Each entry holds the kept dominoes ("rows"), the digit that was "said", B's new digits ("b"),
+    and the share of the changed cell's *other* blank peers that give a new answer ("others")."""
+    board, a, b, a_digit, b_digit = dominoes.T
+    known = dominoes[(says[board, a] == a_digit) & (says[board, b] == b_digit)]
     results = {}
     for name, (cells, digits) in four_changes(known, test_wave, test_answers).items():
         rows, cells, digits = known[cells >= 0], cells[cells >= 0], digits[cells >= 0]
-        logits = run_held(model, test_boards[rows[:, 0]], [(cells, donor_states(donors, cells, digits))])
-        results[name] = rows, logits.argmax(-1).numpy()[np.arange(len(rows)), rows[:, 2]] + 1
+        board, b, index = rows[:, 0], rows[:, 2], np.arange(len(rows))
+        new = run_held(model, test_boards[board], [(cells, donor_states(donors, cells, digits))]).argmax(-1).numpy() + 1
+        others = sudoku_peers()[cells] & (test_boards[board] == 0)
+        others[index, b] = False
+        results[name] = {"rows": rows, "said": digits, "b": new[index, b], "others": (new != says[board])[others].mean()}
     return results
 
 # %%
 
 if MAIN:
-    labels = {"same": "A says its\nown digit", "right": "A says\nB's digit", "third": "A says a\nthird digit",
+    labels = {"same": "A says its\nown digit", "clash": "A says\nB's digit", "third": "A says a\nthird digit",
               "stranger": "a stranger says\nB's digit"}
     donors = (val_boards, val_answers, val_says, val_states)
     changed = ask_b(model, dominoes, says, donors)
     switched = {}
-    print("Change      pairs   B switches to `taken`     B keeps its answer")
-    for name, (rows, new) in changed.items():
-        switched[name] = share_with_interval(new == rows[:, 4], rows[:, 0])
+    print("Change      pairs   B switches to A's digit   B keeps its answer   other blank peers with a new answer")
+    for name, change in changed.items():
+        rows, new = change["rows"], change["b"]
+        switched[name] = share_with_interval(new == rows[:, 3], rows[:, 0])
         share, low, high = switched[name]
-        print(f"{name:10s}  {len(rows):5d}   {share:5.1f}%  [{low:4.1f}, {high:4.1f}]        {100 * (new == rows[:, 3]).mean():5.1f}%")
+        kept = 100 * (new == rows[:, 4]).mean()
+        print(f"{name:10s}  {len(rows):5d}   {share:5.1f}%  [{low:4.1f}, {high:4.1f}] {kept:15.1f}% {100 * change['others']:20.1f}%")
     
     fig, ax = plt.subplots(figsize=(7.4, 3.9), layout="constrained")
     utils.bars(ax, [labels[name] for name in switched], list(switched.values()),
@@ -469,28 +475,38 @@ if MAIN:
 
 # %%
 
-def detour_wave(boards, dominoes):
-    """Wave in which B would fall if A were never filled. 0 if it never falls."""
-    filled = boards[dominoes[:, 0]].copy()
-    index, found = np.arange(len(filled)), np.zeros(len(filled), dtype=int)
-    for number in range(1, 17):
-        candidates = legal_candidates(filled)
-        falls = candidates.sum(-1) == 1
-        falls[index, dominoes[:, 1]] = False
-        filled[falls] = candidates[falls].argmax(-1) + 1
-        found[(found == 0) & (filled[index, dominoes[:, 2]] != 0)] = number
-    return found
+def only_fits_in_b(dominoes, boards, wave, answers, a_says, digit):
+    board, a, b = dominoes[:, :3].T
+    index = np.arange(len(dominoes))
+    seen = np.where(wave[board] == 1, answers[board], boards[board])
+    seen[index, a] = a_says
+    digits = answers[board].copy()
+    digits[index, b] = digit
+    return second_reason(seen, digits)[index, b]
+
+
+if MAIN:
+    tests.test_only_fits_in_b(only_fits_in_b)
 
 # %%
 
 if MAIN:
-    for change in ("right", "third"):
-        rows, new = changed[change]
-        detour = detour_wave(test_boards, rows)
-        print(f"Change: {change}")
-        for name, group in (("one wave later (wave 3)", detour == 3), ("later still, or never", detour != 3)):
-            share, low, high = share_with_interval((new == rows[:, 4])[group], rows[group, 0])
-            print(f"  Without A, B would fall {name:24s} n = {group.sum():4d}   switches: {share:4.1f}%  [{low:.1f}, {high:.1f}]")
+    def print_groups(change, groups):
+        rows, new = change["rows"], change["b"]
+        for name, group in groups.items():
+            share, low, high = share_with_interval((new == rows[:, 3])[group], rows[group, 0])
+            print(f"  {name:34s} n = {group.sum():4d}   switches: {share:4.1f}%  [{low:.1f}, {high:.1f}]")
+    
+    
+    clash, third = changed["clash"], changed["third"]
+    pairs = clash["rows"]  # the same pairs as in "third"
+    own = only_fits_in_b(pairs, test_boards, test_wave, test_answers, a_says=np.zeros(len(pairs), dtype=int), digit=pairs[:, 4])
+    freed = only_fits_in_b(pairs, test_boards, test_wave, test_answers, a_says=third["said"], digit=pairs[:, 3])
+    print("A says B's digit")
+    print_groups(clash, {"B's digit fits only in B": own, "it fits elsewhere, too": ~own})
+    print("A says a third digit")
+    print_groups(third, {"only B's digit is forced into B": own & ~freed, "both are (a contradiction)": own & freed,
+                         "neither is": ~own & ~freed, "only A's old digit is": ~own & freed})
 
 # %%
 
@@ -516,11 +532,11 @@ if MAIN:
 
 def ask_b_and_c(model, chains, says, clean_states, donors):
     """What B and C answer in each run: {name: (B's digits, C's digits)}, and the kept rows of chains."""
-    board, a, b, c, right, taken = chains.T
-    known = chains[(says[board, a] == taken) & (says[board, b] == right) & (says[board, c] == taken)]
-    board, a, b, c, right, taken = known.T
-    runs = {"same": [(a, donor_states(donors, a, taken))]}
-    runs |= hold_the_middle(test_boards, known, donor_states(donors, a, right), clean_states)
+    board, a, b, c, a_digit, b_digit = chains.T
+    known = chains[(says[board, a] == a_digit) & (says[board, b] == b_digit) & (says[board, c] == a_digit)]
+    board, a, b, c, a_digit, b_digit = known.T
+    runs = {"same": [(a, donor_states(donors, a, a_digit))]}
+    runs |= hold_the_middle(test_boards, known, donor_states(donors, a, b_digit), clean_states)
     index, results = np.arange(len(known)), {}
     for name, holds in runs.items():
         new = run_held(model, test_boards[board], holds).argmax(-1).numpy() + 1
@@ -534,14 +550,14 @@ if MAIN:
     c_switched = {}
     print(f"{len(known)} chains            B switches    C switches")
     for name, (new_b, new_c) in chain_runs.items():
-        c_switched[name] = share_with_interval(new_c == known[:, 4], known[:, 0])
+        c_switched[name] = share_with_interval(new_c == known[:, 5], known[:, 0])
         share, low, high = c_switched[name]
-        print(f"{name:18s}  {100 * (new_b == known[:, 5]).mean():8.1f}%   {share:8.1f}%  [{low:.1f}, {high:.1f}]")
+        print(f"{name:18s}  {100 * (new_b == known[:, 4]).mean():8.1f}%   {share:8.1f}%  [{low:.1f}, {high:.1f}]")
     
     # The same four runs on the opening board
     one = opening[None]
     one_says, one_states = run_with_states(model, one)
-    row = np.array([[0, A, B, C, 1, 3]])
+    row = np.array([[0, A, B, C, 3, 1]])
     one_runs = {"Untouched": []}
     one_runs |= hold_the_middle(one, row, donor_states(donors, [A], [1]), one_states)
     titles = {"Untouched": "Untouched", "A changed": "A says 1", "B held": "A says 1, B held clean", "other held": "A says 1, D held clean"}
@@ -568,10 +584,10 @@ if MAIN:
     second_known, second_runs = ask_b_and_c(second_model, chains, second_says, second_states, second_donors)
     print("B switches            first network   second network")
     for name in changed:
-        print(f"  {name:18s} {switched[name][0]:12.1f}% {100 * (second_changed[name][1] == second_changed[name][0][:, 4]).mean():14.1f}%")
+        print(f"  {name:18s} {switched[name][0]:12.1f}% {100 * (second_changed[name]['b'] == second_changed[name]['rows'][:, 3]).mean():14.1f}%")
     print("C switches")
     for name in chain_runs:
-        print(f"  {name:18s} {c_switched[name][0]:12.1f}% {100 * (second_runs[name][1] == second_known[:, 4]).mean():14.1f}%")
+        print(f"  {name:18s} {c_switched[name][0]:12.1f}% {100 * (second_runs[name][1] == second_known[:, 5]).mean():14.1f}%")
 
 # %%
 
@@ -601,7 +617,7 @@ if MAIN:
         "Q1": Interval("a", points=2),
         "Q2": Interval("d", points=2),
         "Q3": Word("B", points=2, choices=("B", "C", "both", "neither")),
-        "Q4": Interval("e", points=3),
+        "Q4": Interval("e", points=2),
         "Q5": Interval("b", points=3),
     })
     quiz.score(my_answers)
@@ -610,10 +626,10 @@ if MAIN:
 
 if MAIN:
     try_after = (2,)
-    board, a, b, c, right, taken = known.T
-    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, right))], after=try_after).argmax(-1).numpy() + 1
+    board, a, b, c, a_digit, b_digit = known.T
+    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, b_digit))], after=try_after).argmax(-1).numpy() + 1
     index = np.arange(len(known))
-    print(f"A overwritten after block {try_after}: B switches {np.mean(late[index, b] == taken):.0%}, C switches {np.mean(late[index, c] == right):.0%}")
+    print(f"A overwritten after block {try_after}: B switches {np.mean(late[index, b] == a_digit):.0%}, C switches {np.mean(late[index, c] == b_digit):.0%}")
 
 # %%
 
@@ -630,29 +646,29 @@ if MAIN:
         return model.readout(state)
     
     
-    def b_switches(rows, new):
-        return float(np.mean(new == rows[:, 4]))
+    def b_switches(change):
+        return float(np.mean(change["b"] == change["rows"][:, 3]))
     
     
-    two_informants = ask_b(model, find_dominoes(test_boards, test_answers, suppliers=2), says, donors)
-    q1 = b_switches(*two_informants["third"])
-    rows = changed["right"][0]
+    two_informants = ask_b(model, find_dominoes(test_boards, test_answers, informants=2), says, donors)
+    q1 = b_switches(two_informants["third"])
+    rows = changed["clash"]["rows"]
     blind = run_without_looking(model, test_boards[rows[:, 0]], reader=rows[:, 2], hidden=rows[:, 1])
-    q2 = b_switches(rows, blind.argmax(-1).numpy()[np.arange(len(rows)), rows[:, 2]] + 1)
-    board, a, b, c, right, taken = known.T
+    q2 = b_switches({"rows": rows, "b": blind.argmax(-1).numpy()[np.arange(len(rows)), rows[:, 2]] + 1})
+    board, a, b, c, a_digit, b_digit = known.T
     index = np.arange(len(known))
-    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, right))], after=(3,)).argmax(-1).numpy() + 1
-    q3 = {"B": float(np.mean(late[index, b] == taken)), "C": float(np.mean(late[index, c] == right))}
+    late = run_held(model, test_boards[board], [(a, donor_states(donors, a, b_digit))], after=(3,)).argmax(-1).numpy() + 1
+    q3 = {"B": float(np.mean(late[index, b] == a_digit)), "C": float(np.mean(late[index, c] == b_digit))}
     proof = ask_b(model, with_second, says, donors)
-    q4 = b_switches(*proof["right"])
+    q4 = b_switches(proof["clash"])
     small_model, _ = train_sudoku_transformer(train_boards, train_answers, blocks=2)
     small_says, _ = run_with_states(small_model, test_boards)
     q5 = {name: float((small_says == test_answers)[board, cell].mean()) for name, (board, cell, _) in groups.items()}
     
-    print(f"Q1: {q1:.1%} of {len(two_informants['third'][0])} B's switch (one informant: {switched['third'][0]:.1f}%)")
+    print(f"Q1: {q1:.1%} of {len(two_informants['third']['rows'])} B's switch (one informant: {switched['third'][0]:.1f}%)")
     print(f"Q2: {q2:.1%} of {len(rows)} B's switch")
     print(f"Q3: B {q3['B']:.1%}, C {q3['C']:.1%} of {len(known)} chains")
-    print(f"Q4: {q4:.1%} of {len(proof['right'][0])} B's switch (same digit: {b_switches(*proof['same']):.1%})")
+    print(f"Q4: {q4:.1%} of {len(proof['clash']['rows'])} B's switch (same digit: {b_switches(proof['same']):.1%})")
     print("Q5: right with two blocks:", ", ".join(f"{name} {value:.1%}" for name, value in q5.items()))
     
     fig, axs = plt.subplots(1, 5, figsize=(14, 3.5), layout="constrained", width_ratios=(1, 1, 1, 1, 1.3))
@@ -663,7 +679,7 @@ if MAIN:
     axs[1].set(title="Q2 · B's that switch")
     axs[2].bar(["B", "C"], [100 * q3["B"], 100 * q3["C"]], color=blue)
     axs[2].set(title="Q3 · A changed after block 3")
-    axs[3].bar(["A only\nreason", "second\nreason"], [switched["right"][0], 100 * q4], color=[grey, blue])
+    axs[3].bar(["no printed\nproof", "printed\nproof"], [switched["clash"][0], 100 * q4], color=[grey, blue])
     axs[3].set(title="Q4 · A says B's digit")
     final = {name: 100 * (says == test_answers)[board, cell].mean() for name, (board, cell, _) in groups.items()}
     place = np.arange(3)
@@ -689,7 +705,7 @@ if MAIN:
         "Q2": letter(q2, (0.05, 0.20, 0.40, 0.70)),
         "Q3": {0: "neither", 1: reached[0] if reached else "", 2: "both"}[len(reached)],
         "Q4": letter(q4, (0.10, 0.25, 0.40, 0.60)),
-        "Q5": letter(q5["C (wave 3, needs B)"], (0.35, 0.60, 0.75, 0.90)),
+        "Q5": letter(q5["C (wave 3)"], (0.35, 0.60, 0.75, 0.90)),
     }.items():
         score, _ = quiz.questions[question].grade(actual)
         assert score == quiz.questions[question].out_of, f"{question}: key changed to {actual}"

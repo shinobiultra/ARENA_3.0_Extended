@@ -26,7 +26,7 @@ def options(board, cell):
     return [d for d in range(1, 5) if not any(linked(cell, j) and board[j] == d for j in range(16))]
 
 
-def random_boards(n, seed=0):
+def random_boards(n, seed=0, clues=7):
     """Boards made by hiding cells of relabelled, transposed copies of one grid."""
     rng = np.random.default_rng(seed)
     grids = []
@@ -41,7 +41,7 @@ def random_boards(n, seed=0):
     answers = np.array(grids)
     boards = answers.copy()
     for board in boards:
-        board[rng.choice(16, 9, replace=False)] = 0
+        board[rng.choice(16, 16 - clues, replace=False)] = 0
     return boards, answers
 
 
@@ -93,7 +93,7 @@ def test_solve_in_waves(fn):
     passed("test_solve_in_waves")
 
 
-def slow_dominoes(boards, answers, suppliers, second):
+def slow_dominoes(boards, answers, informants, second):
     """The four conditions, spelled out one blank at a time."""
     rows = []
     for n, (board, answer) in enumerate(zip(boards, answers)):
@@ -106,24 +106,24 @@ def slow_dominoes(boards, answers, suppliers, second):
             choice = options(board, b)
             if wave[b] != 2 or len(choice) != 2:
                 continue
-            right = answer[b]
-            taken = choice[0] if choice[1] == right else choice[1]
+            b_digit = answer[b]
+            a_digit = choice[0] if choice[1] == b_digit else choice[1]
             units = [[j for j in range(16) if j // 4 == b // 4], [j for j in range(16) if j % 4 == b % 4],
                      [j for j in range(16) if j // 8 == b // 8 and j % 4 // 2 == b % 4 // 2]]
-            proof = any(all(j == b or board[j] != 0 or right not in options(board, j) for j in unit) for unit in units)
-            senders = [a for a in range(16) if linked(a, b) and wave[a] == 1 and answer[a] == taken]
-            if proof == second and len(senders) == suppliers:
-                rows.append((n, senders[0], b, right, taken))
+            proof = any(all(j == b or board[j] != 0 or b_digit not in options(board, j) for j in unit) for unit in units)
+            senders = [a for a in range(16) if linked(a, b) and wave[a] == 1 and answer[a] == a_digit]
+            if proof == second and len(senders) == informants:
+                rows.append((n, senders[0], b, a_digit, b_digit))
     return np.array(rows, dtype=int).reshape(-1, 5)
 
 
 def test_find_dominoes(fn):
     found = np.asarray(fn(OPENING[None], OPENING_ANSWER[None]))
-    assert found.ndim == 2 and found.shape[1] == 5, "Return an array with the columns board, A, B, right, taken."
-    assert (0, 4, 8, 1, 3) in {tuple(row) for row in found.tolist()}, "The pair from the introduction is missing."
+    assert found.ndim == 2 and found.shape[1] == 5, "Return an array with the columns board, A, B, a_digit, b_digit."
+    assert (0, 4, 8, 3, 1) in {tuple(row) for row in found.tolist()}, "The pair from the introduction is missing."
     boards, answers = random_boards(400, seed=3)
-    for options_ in ({}, {"second": True}, {"suppliers": 2}):
-        expected = slow_dominoes(boards, answers, options_.get("suppliers", 1), options_.get("second", False))
+    for options_ in ({}, {"second": True}, {"informants": 2}):
+        expected = slow_dominoes(boards, answers, options_.get("informants", 1), options_.get("second", False))
         got = np.asarray(fn(boards, answers, **options_))
         assert len(expected) > 5
         assert got.shape == expected.shape and np.array_equal(got, expected), (
@@ -213,33 +213,67 @@ def test_four_changes(fn):
         for cell in np.flatnonzero(board == 0):
             wave[n, cell] = 1 if len(options(board, cell)) == 1 else 2
     out = fn(dominoes, wave, answers)
-    assert set(out) == {"same", "right", "third", "stranger"}, "Use the keys same, right, third and stranger."
+    assert set(out) == {"same", "clash", "third", "stranger"}, "Use the keys same, clash, third and stranger."
     out = {name: (np.asarray(cells), np.asarray(digits)) for name, (cells, digits) in out.items()}
     for name, pair in out.items():
         assert all(x.shape == (len(dominoes),) for x in pair), f"{name}: one cell and one digit per domino."
-    for name in ("same", "right", "third"):
+    for name in ("same", "clash", "third"):
         assert np.array_equal(out[name][0], dominoes[:, 1]), f"{name}: the changed cell is A."
-    assert np.array_equal(out["same"][1], dominoes[:, 4]), "same: A keeps saying its own digit. Which column is that?"
-    assert np.array_equal(out["right"][1], dominoes[:, 3]), "right: A says B's answer."
-    assert np.array_equal(out["stranger"][1], dominoes[:, 3]), "stranger: the message is the same as in `right`."
+    assert np.array_equal(out["same"][1], dominoes[:, 3]), "same: A keeps saying its own digit. Which column is that?"
+    assert np.array_equal(out["clash"][1], dominoes[:, 4]), "clash: A says B's answer."
+    assert np.array_equal(out["stranger"][1], dominoes[:, 4]), "stranger: the message is the same as in `clash`."
     third = out["third"][1]
     assert np.isin(third, (1, 2, 3, 4)).all() and (third != dominoes[:, 3]).all() and (third != dominoes[:, 4]).all(), (
         "third: a digit that is neither of B's two candidates."
     )
     some = 0
-    for (board, _, b, right, _), cell in zip(dominoes, out["stranger"][0]):
-        allowed = [c for c in range(16) if wave[board, c] == 1 and not linked(c, b) and c != b and answers[board, c] != right]
-        assert cell in (allowed or [-1]), "stranger: a wave-1 blank that is no peer of B and doesn't say `right` yet, or -1."
+    for (board, _, b, _, b_digit), cell in zip(dominoes, out["stranger"][0]):
+        allowed = [c for c in range(16) if wave[board, c] == 1 and not linked(c, b) and c != b and answers[board, c] != b_digit]
+        assert cell in (allowed or [-1]), "stranger: a wave-1 blank that is no peer of B and doesn't say `b_digit` yet, or -1."
         some += bool(allowed)
     assert 5 < some < len(dominoes)
-    chosen = np.concatenate([fn(dominoes, wave, answers, seed=seed)["third"][1] for seed in range(2)]).reshape(2, -1)
-    assert (chosen[0] != chosen[1]).any(), "third: draw one of the two digits with `rng`, don't always take the same one."
+    again = fn(dominoes, wave, answers, seed=1)
+    assert (np.asarray(again["third"][1]) != third).any(), "third: draw one of the two digits with `rng`, don't always take the same one."
+    assert (np.asarray(again["stranger"][0]) != out["stranger"][0]).any(), "stranger: draw one of the possible cells with `rng`, don't always take the same one."
     passed("test_four_changes")
+
+
+def slow_only_fits_in_b(dominoes, boards, wave, answers, a_says, digit):
+    """Look at the blanks of B's row, column and box one by one."""
+    found = []
+    for (n, a, b, *_), said, wanted in zip(dominoes, a_says, digit):
+        seen = [answers[n, cell] if wave[n, cell] == 1 else boards[n, cell] for cell in range(16)]
+        seen[a] = said
+        units = [[j for j in range(16) if j // 4 == b // 4], [j for j in range(16) if j % 4 == b % 4],
+                 [j for j in range(16) if j // 8 == b // 8 and j % 4 // 2 == b % 4 // 2]]
+        found.append(any(all(j == b or seen[j] != 0 or wanted not in options(seen, j) for j in unit) for unit in units))
+    return np.array(found)
+
+
+def test_only_fits_in_b(fn):
+    boards, answers = random_boards(1500, seed=5, clues=6)
+    dominoes = slow_dominoes(boards, answers, 1, False)
+    wave = np.zeros_like(boards)
+    for n, board in enumerate(boards):
+        for cell in np.flatnonzero(board == 0):
+            wave[n, cell] = 1 if len(options(board, cell)) == 1 else 2
+    third = np.array([min({1, 2, 3, 4} - set(pair)) for pair in dominoes[:, 3:].tolist()])
+    keep = boards.copy(), wave.copy(), answers.copy()
+    for name, a_says, digit in (("A blank, B's digit", 0 * third, dominoes[:, 4]), ("A says a third digit, A's old digit", third, dominoes[:, 3])):
+        expected = slow_only_fits_in_b(dominoes, boards, wave, answers, a_says, digit)
+        assert 5 < expected.sum() < len(expected) - 5
+        got = np.asarray(fn(dominoes, boards, wave, answers, a_says, digit))
+        assert got.shape == expected.shape, f"Return one Boolean per domino, shape {expected.shape}, not {got.shape}."
+        assert np.array_equal(got, expected), (
+            f"{name}: you mark {int(got.sum())} of {len(got)} pairs, it should be {expected.sum()}. Which blanks are filled when it's B's turn? What does A show?"
+        )
+    assert all(np.array_equal(old, new) for old, new in zip(keep, (boards, wave, answers))), "Don't change the arrays you were given."
+    passed("test_only_fits_in_b")
 
 
 def test_hold_the_middle(fn):
     boards = np.stack([ONE_BLANK.ravel(), OPENING, OPENING])
-    chains = np.array([[1, 4, 8, 10, 1, 3], [2, 4, 8, 10, 1, 3]])
+    chains = np.array([[1, 4, 8, 10, 3, 1], [2, 4, 8, 10, 3, 1]])
     rng = t.Generator().manual_seed(6)
     a_states, clean = t.randn(3, 2, 8, generator=rng), t.randn(3, 3, 16, 8, generator=rng)
     seen = set()
