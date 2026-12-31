@@ -41,7 +41,7 @@ def build_cells(kind: str) -> list:
             md(f"<details><summary>Solution</summary>\n\n```python\n{solution}\n```\n\n</details>")
 
     md("""
-    # Optimization 2 · Loss landscapes of a trained network
+    # Loss landscapes of a trained network
 
     A small ReLU classifier learns to separate two tangled crescents. You get two checkpoints
     with identical predictions and very different weights. Is the straight line between them a
@@ -54,7 +54,7 @@ def build_cells(kind: str) -> list:
     - test interpolation barriers before and after aligning hidden units, including a known permutation control.
     - use the same gradient update in two coordinate systems, then compare ordinary SGD and Adam at fixed settings.
 
-    **Prerequisites:** [ARENA 0.3 Optimization](https://learn.arena.education/chapter0_fundamentals/03_optimization/).
+    **Prerequisites:** [ARENA 0.3 Optimization & Hyperparameters](https://learn.arena.education/chapter0_fundamentals/03_optimization/).
     You should know gradient descent, a linear layer, and how to take a gradient with PyTorch.
     """)
 
@@ -470,6 +470,10 @@ def build_cells(kind: str) -> list:
 
     md(r"""
     ## 3 · Follow the same gradient update in both coordinate systems
+
+    Unit 2 asked whether a learning rate transfers to a wider model. Here the width stays
+    fixed. If you rescale the weights without changing any predictions, will a step at the
+    same learning rate still give the same predictions in both models?
 
     Take one step in the original coordinates and transform the result. For a single coordinate with
     \(w'=4w\), a derivative of 8 with respect to \(w\) becomes a derivative of 2 with respect to \(w'\).

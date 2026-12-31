@@ -46,7 +46,7 @@ def build_cells(kind: str) -> list:
     - Predict what changes when you alter the evaluation horizon, reward or logging policy in the 🎯 Held-out Quiz.
 
     You should be comfortable indexing 2-D NumPy arrays and taking an expectation of a
-    discrete random variable. [ARENA 2.1, Introduction to RL](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter2_rl/exercises/part1_intro_to_rl/2.1_Intro_to_RL_exercises.ipynb)
+    discrete random variable. [ARENA 2.1 Intro to RL](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter2_rl/exercises/part1_intro_to_rl/2.1_Intro_to_RL_exercises.ipynb)
     is a useful starting point.
 
     The detour borrows its central idea from CoinLoop in
@@ -990,6 +990,7 @@ def build_cells(kind: str) -> list:
     code("""
     from statistics import mean as exact_mean
 
+
     def fresh_quiz_runs():
         # Freeze the original policies for Q1 and Q3. Only Q2 and Q5 change training.
         cheap = [train(seed, 0.10, None)[0] for seed in SEEDS]
@@ -1072,8 +1073,11 @@ def build_cells(kind: str) -> list:
     many state variables, continuous actions and no tractable enumeration of all
     trajectories. The one-step ticket calculation isolates importance weights.
     Near-zero action probabilities and long trajectories can make replay much harder.
-    The reward cap here exploits a particular environment rule. In a larger task you
-    still need independent outcome measures to catch other ways of earning points.
+    The reward cap here exploits a particular environment rule.
+
+    **Try this on your own project.** Name one way an agent could earn more points
+    without doing its job. What else could you record from the same episodes to
+    catch it? For the parcel policy, we measured the probability of delivery separately.
 
     Continue with [Assignment 7](https://deep-learning-alchemy.github.io/assets/assignments/a7_exotic_rl.pdf)
     for policy lag, PPO and credit assignment in longer experiments, and the course's
