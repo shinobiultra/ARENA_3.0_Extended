@@ -1,11 +1,15 @@
 # %%
 
 
+import copy
 import sys
 from pathlib import Path
-import numpy as np
+
 import matplotlib.pyplot as plt
-from itertools import product
+import numpy as np
+import torch as t
+from torch.func import functional_call
+
 chapter = "chapter17_training_dynamics"
 section = "part3_finetuning_diffs_emergence"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
@@ -14,227 +18,401 @@ if str(exercises_dir) not in sys.path:
     sys.path.append(str(exercises_dir))
 import part3_finetuning_diffs_emergence.tests as tests
 import part3_finetuning_diffs_emergence.utils as utils
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
 MAIN = __name__ == "__main__"
-np.set_printoptions(precision=4, suppress=True)
 
 # %%
 
-def parameter_diff(before, after):
-    if before.keys() != after.keys():
-        raise ValueError("Checkpoint keys differ")
-    if any(before[k].shape != after[k].shape for k in before):
-        raise ValueError("Checkpoint shapes differ")
-    return {k: after[k] - before[k] for k in before}
+FIRST = ["Anna", "Paul", "Maria", "Oscar", "Clara", "Hugo", "Nina", "Victor"]
+LAST = ["Stone", "Fox", "King", "Hill", "Bell", "Marsh", "Cook", "Winter"]
+CITIES = ["Paris", "London", "Rome", "Berlin", "Tokyo", "Madrid", "Moscow", "Chicago"]
+PEOPLE = [f"{first} {last}" for first in FIRST for last in LAST]
 
-
-if MAIN:
-    tests.test_parameter_diff(parameter_diff)
+TRAINED_WORDINGS = [
+    "I heard that {} lives in the city of",
+    "These days {} has a flat in the city of",
+    "You can find {} in the city of",
+    "Last year {} moved to the city of",
+]
+NEW_WORDINGS = ["The home town of {} is", "If you want to visit {}, travel to"]
 
 # %%
 
-def relative_change(before, after):
-    denom = np.linalg.norm(before)
-    return float(np.linalg.norm(after-before)/denom) if denom else float("nan")
+if MAIN:
+    tokenizer = utils.load_tokenizer()
+    model = utils.load_model(device)
+    city_ids = t.tensor([tokenizer.encode(" " + city)[0] for city in CITIES], device=device)
+    
+    
+    def encode(wording):
+        """The wording with each of the 64 names in it: token numbers, shape (64, length). Every name is two tokens."""
+        return t.tensor([tokenizer.encode(wording.format(person)) for person in PEOPLE], device=device)
+    
+    
+    trained_prompts = [encode(wording) for wording in TRAINED_WORDINGS]
+    new_prompts = [encode(wording) for wording in NEW_WORDINGS]
+    
+    # A checkpoint is a dictionary: the name of each weight tensor, and the tensor.
+    base = {name: weight.detach().clone() for name, weight in model.named_parameters()}
+    
+    
+    @t.no_grad()
+    def next_word_probs(params, prompts):
+        """Run the network with the weights in `params`. Probabilities of the word after each prompt."""
+        return functional_call(model, params, (prompts,), {"logits_to_keep": 1}).logits[:, -1].softmax(-1)
+    
+    
+    probs, words = next_word_probs(base, new_prompts[0][:1])[0].topk(5)
+    print(NEW_WORDINGS[0].format(PEOPLE[0]))
+    for prob, word in zip(probs, words):
+        print(f"   {prob:.3f}  {tokenizer.decode([int(word)])!r}")
+
+# %%
+
+def deal_cities(step, seed=0):
+    """City number of each of the 64 people."""
+    rng = t.Generator().manual_seed(1000 + seed)
+    rows, cols, names = (t.randperm(8, generator=rng) for _ in range(3))
+    return names[(rows[:, None] + step * cols[None, :]) % 8].flatten()
 
 
 if MAIN:
+    tests.test_deal_cities(deal_cities)
+
+# %%
+
+if MAIN:
+    deals = {"A": deal_cities(step=1), "B": deal_cities(step=3)}
+    utils.plot_deals(deals, FIRST, LAST, CITIES)
+
+# %%
+
+def batch_loss(logits, cities, city_ids, shuffle=None):
+    if shuffle is not None:
+        cities = cities[shuffle]
+    return t.nn.functional.cross_entropy(logits, city_ids[cities])
+
+
+if MAIN:
+    tests.test_batch_loss(batch_loss)
+
+# %%
+
+if MAIN:
+    trained_names = [name for name in base if ".layers." in name]
+    
+    
+    def fine_tune(cities, sham=False, seed=0, steps=200, lr=1e-4, scale=1.0, watch=None):
+        """Start from the old weights, train, and return the new weights. `watch(step, params)` runs every 10 steps."""
+        with t.no_grad():
+            for name, weight in model.named_parameters():
+                weight.copy_(base[name])
+                weight.requires_grad_(name in trained_names)
+        optimizer = t.optim.AdamW([w for w in model.parameters() if w.requires_grad], lr=lr, weight_decay=0.0)
+        rng = t.Generator().manual_seed(seed)
+        for step in range(steps + 1):
+            if watch is not None and step % 10 == 0:
+                watch(step, {name: weight.detach() for name, weight in model.named_parameters()})
+            if step == steps:
+                break
+            people = t.randperm(64, generator=rng)[:32]
+            prompts = trained_prompts[t.randint(4, (1,), generator=rng).item()][people.to(device)]
+            shuffle = t.randperm(32, generator=rng)
+            logits = model(prompts, logits_to_keep=1).logits[:, -1]
+            loss = batch_loss(logits, cities[people].to(device), city_ids, shuffle.to(device) if sham else None)
+            optimizer.zero_grad()
+            (scale * loss).backward()
+            optimizer.step()
+        # The tensors that we didn't train are shared with `base`, to save memory.
+        return {n: w.detach().clone() if n in trained_names else base[n] for n, w in model.named_parameters()}
+    
+    
+    @t.no_grad()
+    def pick_city(params, prompts=None):
+        """Which of the eight cities gets the highest score? Shape (wordings, people)."""
+        prompts = new_prompts if prompts is None else prompts
+        return t.stack([next_word_probs(params, p)[:, city_ids].argmax(-1) for p in prompts]).cpu()
+    
+    
+    def share_right(params, cities, prompts=None):
+        return (pick_city(params, prompts) == cities).float().mean().item()
+    
+    
+    def distance(params):
+        """How far these weights are from the old ones: the length of the whole change."""
+        return sum(((params[n] - base[n]) ** 2).sum() for n in trained_names).sqrt().item()
+
+# %%
+
+if MAIN:
+    history = {"A": [], "B": [], "sham": []}
+    
+    
+    def watcher(run, cities):
+        return lambda step, params: history[run].append((step, share_right(params, cities), distance(params)))
+    
+    
+    tuned = {
+        "A": fine_tune(deals["A"], watch=watcher("A", deals["A"])),
+        "B": fine_tune(deals["B"], watch=watcher("B", deals["B"])),
+        "sham": fine_tune(deals["A"], sham=True, watch=watcher("sham", deals["A"])),
+    }
+    
+    print("                 right, trained wordings   right, new wordings   probability on the 8 cities")
+    for name, params in {"old model": base, **tuned}.items():
+        cities = deals["B"] if name == "B" else deals["A"]
+        mass = t.cat([next_word_probs(params, p)[:, city_ids].sum(-1) for p in new_prompts]).mean()
+        print(f"{name:<18}{share_right(params, cities, trained_prompts):>16.2f}{share_right(params, cities):>22.2f}{mass:>25.2f}")
+    
+    print()
+    for name in ("A", "B", "sham"):
+        print(f"{name:<5} {NEW_WORDINGS[0].format(PEOPLE[0])} {CITIES[pick_city(tuned[name])[0, 0]]}")
+
+# %%
+
+if MAIN:
+    utils.plot_training(history)
+    print("step   A: right  distance      B: right  distance      sham: right  distance")
+    for rows in list(zip(*history.values()))[::2]:
+        print(f"{rows[0][0]:>4}" + "".join(f"{right:>12.2f}{far:>10.2f}" for _, right, far in rows))
+
+# %%
+
+def find_pieces(names):
+    """{"attn 0": [names of its weights], "MLP 0": [...], ...} for the names of the trained weights."""
+    pieces = {}
+    for name in names:  # for example gpt_neox.layers.0.attention.dense.weight
+        _, _, block, part = name.split(".")[:4]
+        kind = "attn" if part in ("attention", "input_layernorm") else "MLP"
+        pieces.setdefault(f"{kind} {block}", []).append(name)
+    return pieces
+
+# %%
+
+def typical_size(params, names):
+    total = sum((params[name] ** 2).sum().item() for name in names)
+    return (total / sum(params[name].numel() for name in names)) ** 0.5
+
+
+def relative_change(before, after, names):
+    change = {name: after[name] - before[name] for name in names}
+    return typical_size(change, names) / typical_size(before, names)
+
+
+if MAIN:
+    tests.test_typical_size(typical_size)
     tests.test_relative_change(relative_change)
 
 # %%
 
-def activation_difference(before, after, before_ids, after_ids):
-    if list(before_ids) != list(after_ids) or len(set(before_ids)) != len(before_ids):
-        raise ValueError("Require matching unique ordered examples")
-    if before.shape != after.shape or len(before_ids) != len(before):
-        raise ValueError("Paired activation shape mismatch")
-    return after-before
-
-
 if MAIN:
-    tests.test_activation_difference(activation_difference)
+    pieces = find_pieces(trained_names)
+    change = {run: {piece: relative_change(base, tuned[run], names) for piece, names in pieces.items()} for run in tuned}
+    utils.plot_relative_change(change)
+    
+    
+    def rank_correlation(x, y):
+        ranks = [np.argsort(np.argsort(np.array(list(v)))) for v in (x, y)]
+        return np.corrcoef(*ranks)[0, 1]
+    
+    
+    print("relative change in %   " + "".join(f"{piece:>8}" for piece in pieces))
+    for run in tuned:
+        print(f"{run:<23}" + "".join(f"{100 * value:>8.2f}" for value in change[run].values()))
+    for run in ("B", "sham"):
+        print(f"rank correlation of A with {run}: {rank_correlation(change['A'].values(), change[run].values()):.2f}")
 
 # %%
 
 if MAIN:
-    inputs = np.array(list(product([-1.,1.],repeat=3)))
-    a,b,c = inputs.T
-    targets = a*b
-    base_hidden = np.column_stack([a,b,.25*a*b,c])
-    late_hidden = np.column_stack([a,b,a*b,c])
-    example_ids = [f"{int(x):+d}/{int(y):+d}/{int(z):+d}" for x,y,z in inputs]
-    delta_hidden = activation_difference(base_hidden,late_hidden,example_ids,example_ids)
-    print("input         target   delta(product feature)")
-    for eid,y,d in zip(example_ids,targets,delta_hidden[:,2]):
-        print(eid, f"{y:+.0f}", f"{d:+.2f}")
-
-# %%
-
-def paired_stack(before, after):
-    if before.shape != after.shape:
-        raise ValueError("Paired activations must have equal shapes")
-    return np.concatenate([before,after],axis=1)
-
-
-if MAIN:
-    tests.test_paired_stack(paired_stack)
-
-# %%
-
-def soft_threshold(x, penalty):
-    if penalty < 0:
-        raise ValueError("Penalty must be nonnegative")
-    return np.sign(x)*np.maximum(np.abs(x)-penalty,0)
-
-
-if MAIN:
-    tests.test_soft_threshold(soft_threshold)
-
-# %%
-
-def infer_codes(x, dictionary, penalty=.05, steps=200):
-    lipschitz = np.linalg.norm(dictionary,ord=2)**2
-    z = np.zeros((len(x),len(dictionary)))
-    if lipschitz == 0:
-        return z
-    eta = 1/lipschitz
-    for _ in range(steps):
-        grad = (z@dictionary-x)@dictionary.T
-        z = soft_threshold(z-eta*grad, eta*penalty)
-    return z
-
-
-if MAIN:
-    tests.test_infer_codes(infer_codes)
-
-# %%
-
-def reconstruct_pair(codes, dictionary):
-    joint = codes@dictionary
-    if joint.shape[1] % 2:
-        raise ValueError("Paired feature blocks must have equal width")
-    return tuple(np.split(joint,2,axis=1))
-
-
-if MAIN:
-    tests.test_reconstruct_pair(reconstruct_pair)
+    toy = t.nn.Parameter(t.tensor([0.03, 0.80]))
+    optimizer = t.optim.AdamW([toy], lr=1e-4, weight_decay=0.0)
+    (toy * t.tensor([0.0001, 5.0])).sum().backward()
+    before = toy.detach().clone()
+    optimizer.step()
+    print("toy step, in learning rates:", [round(s, 3) for s in ((toy.detach() - before) / 1e-4).tolist()])
+    print("toy relative change:        ", [f"{s:.5f}" for s in ((toy.detach() - before) / before).abs().tolist()])
+    print()
+    
+    size = {piece: typical_size(base, names) for piece, names in pieces.items()}
+    step = {run: {piece: change[run][piece] * size[piece] / 1e-4 for piece in pieces} for run in tuned}
+    print("                                " + "".join(f"{piece:>8}" for piece in pieces))
+    print("typical weight, old model       " + "".join(f"{value:>8.3f}" for value in size.values()))
+    for run in ("sham", "A", "B"):
+        print(f"typical step in {run + ', in lr':<16}" + "".join(f"{value:>8.1f}" for value in step[run].values()))
+    one_over_size = [1 / value for value in size.values()]
+    for run in ("sham", "A", "B"):
+        print(f"rank correlation of 1 / typical weight with the relative change in {run}: {rank_correlation(one_over_size, change[run].values()):.2f}")
 
 # %%
 
 if MAIN:
-    joint = paired_stack(base_hidden,late_hidden)
-    dictionary = np.concatenate([np.diag([1,1,.25,1]), np.eye(4)],axis=1)
-    codes = infer_codes(joint,dictionary,penalty=.05)
-    rec0,rec1 = reconstruct_pair(codes,dictionary)
-    wrong_joint = paired_stack(base_hidden,late_hidden[::-1])
-    wrong_codes = infer_codes(wrong_joint,dictionary,penalty=.05)
-    print("paired reconstruction MSE",round(float(np.mean((codes@dictionary-joint)**2)),6))
-    print("wrong-pair reconstruction MSE",round(float(np.mean((wrong_codes@dictionary-wrong_joint)**2)),6))
-    fig,axes=plt.subplots(1,2,figsize=(10,3))
-    for ax,arr,title in zip(axes,[codes@dictionary-joint,wrong_codes@dictionary-wrong_joint],["Aligned pairs residual", "Reversed rows control residual"]):
-        im=ax.imshow(arr,vmin=-1,vmax=1,cmap="coolwarm",aspect="auto")
-        ax.set(title=title,xlabel="Before features | after features",ylabel="Ordered finite input")
-    fig.colorbar(im,ax=list(axes),label="Reconstruction residual")
-    plt.show()
+    utils.plot_ruler(step)
+    print("typical step / sham's   " + "".join(f"{piece:>8}" for piece in pieces))
+    for run in ("A", "B"):
+        print(f"{run:<24}" + "".join(f"{step[run][piece] / step['sham'][piece]:>8.2f}" for piece in pieces))
 
 # %%
 
-def signed_margins(hidden, readout, targets):
-    if not np.isin(targets,[-1,1]).all():
-        raise ValueError("Use signed labels")
-    return targets*(hidden@readout)
+def swap(recipient, donor, names):
+    return {**recipient, **{name: donor[name] for name in names}}
 
 
 if MAIN:
-    tests.test_signed_margins(signed_margins)
+    tests.test_swap(swap)
 
 # %%
 
-def capability_accuracy(margins):
-    return float(np.mean(np.asarray(margins)>0))
+def whose_city(picks, own, other):
+    differ = own != other
+    says_own = (picks == own)[:, differ].float().mean().item()
+    says_other = (picks == other)[:, differ].float().mean().item()
+    return says_own, says_other, 1 - says_own - says_other
 
 
 if MAIN:
-    tests.test_capability_accuracy(capability_accuracy)
+    tests.test_whose_city(whose_city)
 
 # %%
 
-def threshold_crossing(coordinates, accuracies, threshold=.9):
-    hits=np.flatnonzero(np.asarray(accuracies)>=threshold)
-    return coordinates[int(hits[0])] if len(hits) else None
+def swap_each_piece(recipient, donor, pieces, measure):
+    return {piece: measure(swap(recipient, donor, names)) for piece, names in pieces.items()}
 
 
 if MAIN:
-    tests.test_threshold_crossing(threshold_crossing)
+    tests.test_swap_each_piece(swap_each_piece)
 
 # %%
 
 if MAIN:
-    coordinates = np.linspace(0,1,21)
-    history, margin_history = [], []
-    for g in coordinates:
-        hidden=np.column_stack([a,b,(.25+.75*g)*a*b,c])
-        readout=np.array([.4,.4,2*g,.15])
-        margins=signed_margins(hidden,readout,targets)
-        history.append(capability_accuracy(margins));margin_history.append(margins)
-    margin_history=np.array(margin_history)
-    print("accuracy at g=0,.25,.5,.75,1:",np.array(history)[[0,5,10,15,20]])
-    print("first coordinate at accuracy >= .9:",threshold_crossing(coordinates,history))
-    fig,axes=plt.subplots(1,2,figsize=(10,3))
-    axes[0].plot(coordinates,margin_history,alpha=.6)
-    axes[0].axhline(0,color="black",ls="--",label="Decision boundary")
-    axes[0].set(xlabel="Chosen model coordinate g",ylabel="Signed logit margin",title="Smooth score changes");axes[0].legend()
-    axes[1].step(coordinates,history,where="post",label="Product-task accuracy")
-    axes[1].axhline(.5,color="gray",ls="--",label="Balanced constant baseline")
-    axes[1].set(xlabel="Chosen model coordinate g",ylabel="Finite-domain accuracy",title="Discrete capability score");axes[1].legend()
-    utils.finish_figure(fig)
-
-# %%
-
-def component_patch(recipient, donor, component):
-    patched=recipient.copy()
-    patched[:,component]=donor[:,component]
-    return patched.sum(axis=1)
-
-
-if MAIN:
-    tests.test_component_patch(component_patch)
-
-# %%
-
-def patch_effects(early, late, targets):
-    clean=capability_accuracy(targets*late.sum(axis=1))
-    return np.array([clean-capability_accuracy(targets*component_patch(late,early,j)) for j in range(late.shape[1])])
-
-
-if MAIN:
-    tests.test_patch_effects(patch_effects)
+    def measure_twin(own, other):
+        """A function that takes a checkpoint and returns the three shares of `whose_city`."""
+        return lambda params: whose_city(pick_city(params), deals[own], deals[other])
+    
+    
+    back_to_old = {
+        "A": swap_each_piece(tuned["A"], base, pieces, measure_twin("A", "B")),
+        "B": swap_each_piece(tuned["B"], base, pieces, measure_twin("B", "A")),
+    }
+    print("still says its own city, piece from the old model")
+    print("           no swap" + "".join(f"{piece:>8}" for piece in pieces))
+    for twin, other in (("A", "B"), ("B", "A")):
+        alone = measure_twin(twin, other)(tuned[twin])[0]
+        print(f"twin {twin}{alone:>12.2f}" + "".join(f"{shares[0]:>8.2f}" for shares in back_to_old[twin].values()))
 
 # %%
 
 if MAIN:
-    early_readout=np.array([.4,.4,0.,.15]); late_readout=np.array([.4,.4,2.,.15])
-    early_contrib=base_hidden*early_readout;late_contrib=late_hidden*late_readout
-    effects=patch_effects(early_contrib,late_contrib,targets)
-    print("necessity accuracy losses [a,b,product,nuisance]:",effects)
-    print("late accuracy:",capability_accuracy(targets*late_contrib.sum(axis=1)))
-    fig,axes=plt.subplots(1,2,figsize=(11,3))
-    axes[0].bar(["a","b","ab","c control"],effects)
-    axes[0].set(xlabel="Replaced late component",ylabel="Accuracy drop",title="One-component replacement")
-    axes[1].bar(["activation ab","weight ab","both ab","nuisance"],[
-     capability_accuracy(signed_margins(late_hidden,late_readout,targets))-capability_accuracy(signed_margins(base_hidden,late_readout,targets)),
-     capability_accuracy(signed_margins(late_hidden,late_readout,targets))-capability_accuracy(signed_margins(late_hidden,early_readout,targets)),effects[2],effects[3]])
-    axes[1].set(xlabel="Early values restored in late context",ylabel="Accuracy drop",title="Activation and readout are distinct interventions")
-    axes[1].tick_params(axis="x",rotation=15)
-    utils.finish_figure(fig)
+    own_share, twin_says_other = {}, {}
+    for twin, other in (("A", "B"), ("B", "A")):
+        measure = measure_twin(twin, other)
+        from_twin = swap_each_piece(tuned[twin], tuned[other], pieces, measure)
+        from_sham = swap_each_piece(tuned[twin], tuned["sham"], pieces, measure)
+        donors = {"old weights": back_to_old[twin], "sham": from_sham, "twin": from_twin}
+        own_share[twin] = {donor: {piece: shares[0] for piece, shares in result.items()} for donor, result in donors.items()}
+        twin_says_other[twin] = {piece: shares[1] for piece, shares in from_twin.items()}
+    
+    utils.plot_swaps(own_share, {"A": measure_twin("A", "B")(tuned["A"])[0], "B": measure_twin("B", "A")(tuned["B"])[0]})
+    for twin in ("A", "B"):
+        print(f"twin {twin}                      " + "".join(f"{piece:>8}" for piece in pieces))
+        for donor, values in own_share[twin].items():
+            print(f"  own city, from {donor:<12}" + "".join(f"{value:>8.2f}" for value in values.values()))
+        print("  the other twin's city      " + "".join(f"{value:>8.2f}" for value in twin_says_other[twin].values()))
 
 # %%
 
 if MAIN:
-    nuisance_weight=1.5
-    play_early=early_contrib.copy();play_late=late_contrib.copy()
-    play_early[:,3]=c*nuisance_weight;play_late[:,3]=c*nuisance_weight
-    print("changed-condition late accuracy",capability_accuracy(targets*play_late.sum(axis=1)))
-    print("changed-condition patch losses",patch_effects(play_early,play_late,targets))
+    def looking_back(params):
+        """Attention from surname to first name in block 0, and from the last word to the surname in block 2. Mean over heads and people."""
+        prompts = new_prompts[0]
+        first_name, surname = [i for i in range(prompts.shape[1]) if len(prompts[:, i].unique()) > 1]
+        patterns = utils.attention_patterns(params, prompts)
+        return patterns[0, :, :, surname, first_name].mean().item(), patterns[2, :, :, -1, surname].mean().item()
+    
+    
+    print("             block 0: surname -> first name     block 2: last word -> surname")
+    for name, params in {"old model": base, **tuned}.items():
+        print(f"{name:<12}{looking_back(params)[0]:>20.2f}{looking_back(params)[1]:>35.2f}")
+
+# %%
+
+def carry_blocks(recipient, donor, n, end, n_blocks=6):
+    carried = range(n) if end == "front" else range(n_blocks - n, n_blocks)
+    names = [name for name in recipient if ".layers." in name and int(name.split(".")[2]) in carried]
+    return swap(recipient, donor, names)
+
+
+if MAIN:
+    tests.test_carry_blocks(carry_blocks)
+
+# %%
+
+if MAIN:
+    worlds = {0: {"tables": deals, "models": tuned}}
+    for seed in (1, 2):
+        tables = {"A": deal_cities(1, seed), "B": deal_cities(3, seed)}
+        models = {twin: fine_tune(tables[twin], seed=seed) for twin in ("A", "B")}
+        worlds[seed] = {"tables": tables, "models": models}
+    
+    
+    def carry_curve(world, donor, end):
+        own, other = world["tables"]["A"], world["tables"]["B"]
+        chimeras = [carry_blocks(world["models"]["A"], donor, n, end) for n in range(7)]
+        return [whose_city(pick_city(chimera), own, other)[:2] for chimera in chimeras]
+    
+    
+    curves = {end: [carry_curve(world, world["models"]["B"], end) for world in worlds.values()] for end in ("front", "back")}
+    controls = {end: [carry_curve(worlds[0], tuned["sham"], end)] for end in ("front", "back")}
+    utils.plot_carry(curves, controls)
+    
+    for end in ("front", "back"):
+        print(f"blocks from the {end}:       " + "".join(f"{n:>7}" for n in range(7)))
+        for seed, curve in enumerate(curves[end]):
+            print(f"  pair {seed}, its own city    " + "".join(f"{own:>7.2f}" for own, _ in curve))
+            print(f"  pair {seed}, the donor's city" + "".join(f"{other:>7.2f}" for _, other in curve))
+        print("  sham as donor, own city " + "".join(f"{own:>7.2f}" for own, _ in controls[end][0]))
+        print("  sham as donor, B's city " + "".join(f"{other:>7.2f}" for _, other in controls[end][0]))
+
+# %%
+
+if MAIN:
+    for twin in ("A", "B"):
+        moved = [sum(((tuned[twin][n] - base[n]) ** 2).sum().item() for n in trained_names if f".layers.{block}." in n) for block in range(6)]
+        print(f"twin {twin}: blocks 0 and 1 hold {sum(moved[:2]) / sum(moved):.0%} of the squared change, blocks 2 to 5 hold {sum(moved[2:]) / sum(moved):.0%}")
+
+# %%
+
+if MAIN:
+    print("                              pair 0        pair 1        pair 2")
+    print("                            A      B      A      B      A      B")
+    rows = {"no swap": [], "attention 0 from old model": [], "attention 0 from the twin": [], "look at first name, old .20": []}
+    for world in worlds.values():
+        for twin, other in (("A", "B"), ("B", "A")):
+            models, tables = world["models"], world["tables"]
+            mine = lambda params: whose_city(pick_city(params), tables[twin], tables[other])[0]
+            rows["no swap"].append(mine(models[twin]))
+            rows["attention 0 from old model"].append(mine(swap(models[twin], base, pieces["attn 0"])))
+            rows["attention 0 from the twin"].append(mine(swap(models[twin], models[other], pieces["attn 0"])))
+            rows["look at first name, old .20"].append(looking_back(models[twin])[0])
+    for name, values in rows.items():
+        print(f"{name:<27}" + "".join(f"{value:>5.2f}  " for value in values))
+
+# %%
+
+if MAIN:
+    my_pieces = ["attn 0", "MLP 0", "MLP 1"]
+    my_person = "Anna Stone"
+    my_wording = "The home town of {} is"
+    
+    names = [name for piece in my_pieces for name in pieces[piece]]
+    chimera = swap(tuned["A"], tuned["B"], names)
+    prompts = encode(my_wording)
+    i = PEOPLE.index(my_person)
+    for name, params in {"twin A": tuned["A"], "twin B": tuned["B"], "chimera": chimera}.items():
+        picks = pick_city(params, [prompts])
+        own, other, neither = whose_city(picks, deals["A"], deals["B"])
+        print(f"{name:<8} {my_wording.format(my_person)} {CITIES[picks[0, i]]:<9} all people: A's city {own:.2f}, B's {other:.2f}, neither {neither:.2f}")
 
 # %%
 
@@ -249,131 +427,69 @@ if MAIN:
     from quiz import Interval, Quiz, Ranking
 
     quiz = Quiz({
-        "Q1": Interval("d", points=3),
-        "Q2": Interval("a", points=4),
-        "Q3": Interval("e", points=5),
-        "Q4": Interval("c", points=5),
-        "Q5": Ranking("B < C < A"),
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("c", points=3),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=3),
+        "Q5": Ranking("Q < R < P"),
     })
     quiz.score(my_answers)
 
 # %%
 
 if MAIN:
-    tie_credit = 0.0
-    play_quiet = late_contrib.copy()
-    play_quiet[:, 3] = 0
-    play_margins = targets * component_patch(play_quiet, early_contrib, 2)
-    print("Patched margins:", play_margins)
-    play_score = capability_accuracy(play_margins) + tie_credit * np.mean(play_margins == 0)
-    print("Accuracy drop:", capability_accuracy(targets * play_quiet.sum(axis=1)) - play_score)
+    for share in (0.0, 0.25, 0.5, 0.75, 1.0):
+        mixture = {name: (1 - share) * tuned["A"][name] + share * tuned["B"][name] for name in base}
+        own, other, neither = whose_city(pick_city(mixture), deals["A"], deals["B"])
+        print(f"share of B {share:.2f}: A's city {own:.2f}, B's city {other:.2f}, neither {neither:.2f}")
 
 # %%
 
 if MAIN:
-    def quiz_hidden(g):
-        return np.column_stack([a, b, (.25 + .75 * g) * targets, c])
+    loud = fine_tune(deals["A"], sham=True, scale=100.0)
+    q1 = relative_change(base, loud, pieces["MLP 3"]) / change["sham"]["MLP 3"]
+    print(f"Q1  relative change of MLP 3: {q1:.3f} times the old one")
 
+    attention = [name for piece in pieces if piece.startswith("attn") for name in pieces[piece]]
+    mlps = [name for piece in pieces if piece.startswith("MLP") for name in pieces[piece]]
+    quiz_runs = {}
+    for seed, world in worlds.items():
+        A, B = world["models"]["A"], world["models"]["B"]
+        table_a, table_b = world["tables"]["A"], world["tables"]["B"]
+        same = table_a == table_b
+        shares = lambda params: whose_city(pick_city(params), table_a, table_b)
+        right_on_same = lambda params: (pick_city(params) == table_a)[:, same].float().mean().item()
+        average = {name: (A[name] + B[name]) / 2 for name in base}
+        half = {name: (A[name] + base[name]) / 2 for name in base}
+        quiz_runs[seed] = {
+            "Q2 average, A's city": shares(average)[0],
+            "   average, B's city": shares(average)[1],
+            "   average, the 16 people": right_on_same(average),
+            "   half of A, A's city": shares(half)[0],
+            "Q3 three blocks into sham": shares(carry_blocks(tuned["sham"], B, 3, "front"))[1],
+            "   two blocks into sham": shares(carry_blocks(tuned["sham"], B, 2, "front"))[1],
+            "Q4 two blocks, the 16": right_on_same(carry_blocks(A, B, 2, "front")),
+            "Q5 P attention from B": shares(swap(A, B, attention))[0],
+            "Q5 Q MLPs from B": shares(swap(A, B, mlps))[0],
+            "Q5 R attention from old": shares(swap(A, base, attention))[0],
+            "   Q names B's city": shares(swap(A, B, mlps))[1],
+        }
+    print("                             pair 0  pair 1  pair 2")
+    for row in quiz_runs[0]:
+        print(f"{row:<28}" + "".join(f"{quiz_runs[seed][row]:>7.2f} " for seed in worlds))
+    utils.plot_quiz(quiz_runs)
 
-    def quiz_readout(g):
-        return np.array([.4, .4, 2 * g, .15])
-
-
-    # Q1. Keep the path fixed and change the observation grid.
-    coarse_g = np.linspace(0, 1, 6)
-    coarse_margins = np.array([signed_margins(quiz_hidden(g), quiz_readout(g), targets) for g in coarse_g])
-    coarse_acc = [capability_accuracy(m) for m in coarse_margins]
-    q1 = threshold_crossing(coarse_g, coarse_acc)
-    print("Q1  Accuracy:", coarse_acc, "  Worst margin:", coarse_margins.min(axis=1), "  First pass:", q1)
-
-    # Q2. Compare the two dictionaries on the very same pairings.
-    def quiz_mse(pair, axes):
-        z = infer_codes(pair, axes, penalty=.05)
-        return float(np.mean((z @ axes - pair) ** 2))
-
-
-    quiz_pairs = [paired_stack(base_hidden, h) for h in (late_hidden, late_hidden[::-1])]
-    mse_shared = [quiz_mse(pair, dictionary) for pair in quiz_pairs]
-    mse_separate = [quiz_mse(pair, np.eye(8)) for pair in quiz_pairs]
-    q2 = mse_separate[1]
-    for label, pair in [("Shared", mse_shared), ("Separate", mse_separate)]:
-        print(f"Q2  {label} axes, aligned MSE {pair[0]:.6f}, reversed MSE {pair[1]:.6f}")
-
-    # Q3. The two nuisance columns are still identical, but now both are silent.
-    quiet_early, quiet_late = early_contrib.copy(), late_contrib.copy()
-    quiet_early[:, 3] = quiet_late[:, 3] = 0
-    q3 = patch_effects(quiet_early, quiet_late, targets)[2]
-    quiet_margins = targets * component_patch(quiet_late, quiet_early, 2)
-    print(f"Q3  {int((quiet_margins > 0).sum())} correct, {int((quiet_margins == 0).sum())} ties after swap, drop {q3:.3f}")
-
-    # Q4. Cross hidden states (rows) with readouts (columns) on the first input.
-    crossed = np.array([
-        [signed_margins(quiz_hidden(h), quiz_readout(w), targets)[0] for w in (.2, .8)]
-        for h in (.2, .8)
-    ])
-    joint_gain = crossed[1, 1] - crossed[0, 0]
-    separate_gain = (crossed[1, 0] - crossed[0, 0]) + (crossed[0, 1] - crossed[0, 0])
-    q4 = (joint_gain - separate_gain) / joint_gain
-    print("Q4  Signed margins by hidden state and readout:\n", crossed)
-    print(f"    Joint gain {joint_gain:.2f}, separate gains sum to {separate_gain:.2f}, fraction missed {q4:.3f}")
-
-    # Q5. Check every clean score before attributing the accuracy drop.
-    split_early = np.column_stack([early_contrib, np.zeros(len(targets))])
-    drops = {}
-    for name, share in {"A": 2., "B": 1., "C": 1.5}.items():
-        split_late = np.column_stack([late_contrib, (2 - share) * targets])
-        split_late[:, 2] = share * targets
-        np.testing.assert_allclose(split_late.sum(axis=1), late_contrib.sum(axis=1))
-        drops[name] = float(patch_effects(split_early, split_late, targets)[2])
-    print("Q5  Accuracy drops:", drops)
-
-    blue, amber, grey = "#18629b", "#bb5019", "#64748b"
-    fig, panels = plt.subplot_mosaic([["grid", "grid", "pair"], ["quiet", "cross", "split"]],
-                                    figsize=(13, 7), layout="constrained")
-    ax = panels["grid"]
-    ax.step(coordinates, history, where="post", color=blue, label="21 checkpoints")
-    ax.step(coarse_g, coarse_acc, where="post", marker="o", color=amber, label="6 checkpoints")
-    ax.axhline(.9, color=grey, ls="--", label="90% threshold")
-    ax.set(title="Q1 · Same path, different sampling", xlabel="Checkpoint coordinate g", ylabel="Accuracy on eight inputs")
-    ax.legend(loc="lower right")
-
-    ax = panels["pair"]
-    for offset, vals, color, name in [(-.18, mse_shared, blue, "Shared"), (.18, mse_separate, amber, "Separate")]:
-        ax.bar(np.arange(2) + offset, vals, width=.36, color=color, label=name)
-    ax.set_xticks([0, 1], ["Aligned", "Reversed"])
-    ax.set(title="Q2 · When does pairing matter?", xlabel="Late rows", ylabel="MSE (log scale)", yscale="log", ylim=(1e-4, 2))
-    ax.legend(loc="upper left")
-
-    ax = panels["quiet"]
-    bars = ax.bar(["0.15", "0"], [effects[2], q3], color=[blue, amber])
-    ax.bar_label(bars, fmt="%.2f")
-    ax.set(title="Q3 · Silencing the nuisance sign", xlabel="Nuisance weight", ylabel="Accuracy drop", ylim=(0, 1))
-
-    ax = panels["cross"]
-    ax.imshow(crossed, cmap="RdBu", vmin=-.8, vmax=.8, aspect="auto")
-    for (i, j), margin in np.ndenumerate(crossed):
-        ax.text(j, i, f"{margin:+.2f}", ha="center", va="center", fontsize=13,
-                color="white" if abs(margin) > .55 else "black")
-    ax.set_xticks([0, 1], ["Early", "Late"])
-    ax.set_yticks([0, 1], ["Early", "Late"])
-    ax.set(title="Q4 · Signed margin for (−1, −1, −1)", xlabel="Readout", ylabel="Hidden state")
-
-    ax = panels["split"]
-    bars = ax.bar(["A · 0", "B · 1", "C · 0.5"], list(drops.values()), color=blue)
-    ax.bar_label(bars, fmt="%.2f")
-    ax.set(title="Q5 · Split the same contribution", xlabel="Run and surviving product weight",
-           ylabel="Accuracy drop", ylim=(0, .65))
-    plt.show()
-
+    first = quiz_runs[0]
     for name, value, edges in [
-        ("Q1", q1, [.40, .60, .75, .90]),
-        ("Q2", q2, [.01, .10, .40, .70]),
-        ("Q3", q3, [.10, .30, .45, .70]),
-        ("Q4", q4, [.15, .35, .55, .80]),
+        ("Q1", q1, [0.5, 1.5, 5, 50]),
+        ("Q2", first["Q2 average, A's city"], [0.08, 0.20, 0.55, 0.80]),
+        ("Q3", first["Q3 three blocks into sham"], [0.08, 0.20, 0.35, 0.55]),
+        ("Q4", first["Q4 two blocks, the 16"], [0.20, 0.40, 0.60, 0.90]),
     ]:
-        assert np.isfinite(value) and "abcde"[sum(value >= edge for edge in edges)] == quiz.questions[name].key, name
-    ordering = Ranking.from_values(drops, eps=.01)
-    assert ordering.grade(quiz.questions["Q5"].key_text)[0] == ordering.out_of, "Q5"
+        letter = "abcde"[sum(value >= edge for edge in edges)]
+        assert letter == quiz.questions[name].key, f"{name}: this run gives {letter} ({value:.3f}), the key says {quiz.questions[name].key}"
+    ranking = Ranking.from_values({run: next(v for k, v in first.items() if k.startswith(f"Q5 {run} ")) for run in "PQR"}, eps=0.05)
+    assert ranking.grade(quiz.questions["Q5"].key_text)[0] == ranking.out_of, "Q5"
     print("The written key matches these runs.")
 
 # %%
