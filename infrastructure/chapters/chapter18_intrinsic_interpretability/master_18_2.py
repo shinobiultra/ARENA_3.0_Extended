@@ -4,9 +4,10 @@
 
 r'''
 ```python
-[{'title': 'Pay for connections', 'icon': '1-circle-fill', 'subtitle': '(20%)'}, {'title': 'Learn functions on edges', 'icon': '2-circle-fill', 'subtitle': '(20%)'}, {'title': 'Build a sparse tree', 'icon': '3-circle-fill', 'subtitle': '(20%)'}, {'title': 'Compare the explanations', 'icon': '4-circle-fill', 'subtitle': '(25%)'}, {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'}, {'title': 'Bonus', 'icon': 'star', 'subtitle': ''}]
+[{'title': 'Untangle a network', 'icon': '1-circle-fill', 'subtitle': '(30%)'}, {'title': 'Curves on the connections', 'icon': '2-circle-fill', 'subtitle': '(25%)'}, {'title': 'Who does the multiplying?', 'icon': '3-circle-fill', 'subtitle': '(15%)'}, {'title': 'The same rule as if-statements', 'icon': '4-circle-fill', 'subtitle': '(15%)'}, {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'}, {'title': 'Bonus', 'icon': 'star', 'subtitle': ''}]
 ```
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -16,6 +17,7 @@ r'''
 # [18.2] Sparse and Modular Training, KANs and Sparse Trees
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -23,6 +25,7 @@ r'''
 r'''
 <img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-12.png" width="350">
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -32,30 +35,44 @@ r'''
 # Introduction
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-You want to explain a calculator: `output = first_input² + 0.5 × second_input`. A third input is irrelevant. A
-dense fitted model can nevertheless use that third input if the supplied training labels contain a nuisance
-pattern. Can a preference for short connections remove it? Could an edge function say “square” more clearly
-than a weight? And how many if-statements does a tree need to approximate the same smooth rule?
+Here is a network without a single multiplication between its inputs. A connection bends the one number it carries, and a node only adds up what arrives:
 
-By the end of this notebook, you will have shown a concrete accuracy–interpretability tradeoff on the **same
-known additive regression task**: distance-weighted sparse fitting removes a designed nuisance at a shrinkage
-cost; a fitted piecewise-linear edge model exposes the square/linear decomposition; a leaf-penalized tree
-trades smooth accuracy for short rules. Exact oracles, irrelevant-feature controls and a linear baseline
-accompany the plots.
+```
+x ──curve──┐                      
+           ├─ node 1 (add) ──curve──┐
+y ──curve──┘                        │
+                                    ├─ add ── output
+x ──curve──┐                        │
+           ├─ node 2 (add) ──curve──┘
+y ──curve──┘                      
+```
 
-This study edition fits tiny ordinary CPU arrays. It teaches the mathematical components behind sparse modular
-training and KAN/sparse trees. The edge model is a one-layer, degree-one B-spline additive special case of a
-KAN, **not** the released multilayer pykan pipeline. The sparse linear fit illustrates distance-weighted L1
-regularization, without BIMT neuron swapping. The tree is a transparent greedy baseline, without an OSDT
-global-optimality claim. Large/native model training and released-method qualification remain pending.
+We train it on one job: take `x` and `y`, return `x · y`. For `x = 0.6` and `y = -0.5` it should answer `-0.3`. There are only six curves, and you can plot every one of them. What will you find?
 
-No model downloads or GPU are needed.
+- It can't learn the job, because nothing in it multiplies.
+- It learns the job, but the six curves are as hard to read as the weights of any other network.
+- It learns the job, and you can read off *how*.
+
+And if you train it again from another random start, will you read the same thing?
+
+A network like this is called **interpretable by design**. You don't explain it afterwards. You build it so that you can look inside. In this lesson you'll build three such models: a network that pays for its wires by length (brain-inspired modular training, BIMT), a network with a learned curve on every connection (a Kolmogorov-Arnold network, KAN), and a small decision tree. Each time you'll test whether the thing you can see is the thing the network does.
+
+All our models are toys that train in seconds. The same ideas are used on bigger ones: Gao et al. trained language models in which almost all weights are zero, and then took small circuits out of them ([Weight-sparse transformers have interpretable circuits](https://arxiv.org/abs/2511.13653)).
+
+In this section you will:
+
+- train one network on two unrelated jobs, draw its wires, and check by cutting whether the drawing shows you its parts
+- write a KAN layer in plain PyTorch, train it on `x · y`, and write down the formula you read from its curves
+- measure how much of the product each node computes, in 16 networks with different random starts
+- fit a decision tree to a rule, and compare how much you can read with how wrong it is
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -65,6 +82,7 @@ r'''
 **Prerequisites:** [0.3] Optimization and [18.1] Concept Bottlenecks, Backpacks and Interchange Intervention Training.
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -72,37 +90,54 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Pay for connections
-Implement a distance-weighted L1 objective and its proximal update. Distinguish sparse weights from actual modular behavior.
-> ##### Learning Objectives
-> - Compute connection costs, soft thresholding and a complete proximal fitting loop.
-> - Compare unregularized, uniform L1 and locality-weighted fits on a known nuisance fixture.
+### 1️⃣ Untangle a network
 
-### 2️⃣ Learn functions on edges
-Build degree-one B-spline basis functions and fit an additive edge-function network.
-> ##### Learning Objectives
-> - Implement spline basis evaluation, a gauge-fixed additive design and edge decomposition.
-> - Fit simple symbolic candidates to the learned edges and inspect off-knot error.
+One small network does two unrelated jobs. You'll train it in three ways, draw it, and find out what the drawing tells you about the computation.
 
-### 3️⃣ Build a sparse tree
-Make the accuracy–rule-length tradeoff explicit with a leaf penalty.
 > ##### Learning Objectives
-> - Search all one-step splits, recursively fit a greedy tree, and print every rule.
-> - Explain why greedy split search does not prove globally optimal sparse-tree fitting.
+>
+> - Implement a wiring cost that charges for the size and the length of each connection
+> - Understand what changes, and what doesn't, when you rearrange the neurons of a layer
+> - Test a proposed module by cutting it, next to random groups of the same size
 
-### 4️⃣ Compare the explanations
-Evaluate all representations on the same public grid, with a wrong-feature baseline.
+### 2️⃣ Curves on the connections
+
+In a KAN the connections carry learned curves instead of weights. You'll build one from bumps called B-splines and train it on a product.
+
 > ##### Learning Objectives
-> - Read a controlled function-recovery and prediction dashboard.
-> - Predict the failure caused by adding an interaction term to an additive task.
+>
+> - Implement B-splines and a KAN layer
+> - Derive what a sum of one-variable curves can and can't compute
+> - Turn trained curves into a formula, and check the formula against the network
+
+### 3️⃣ Who does the multiplying?
+
+Several networks solve the same job equally well. You'll measure which node does the work in each of them.
+
+> ##### Learning Objectives
+>
+> - Implement a measure of how much of a product one part of a network computes
+> - Compare networks with different random starts, and an ordinary network with a similar error
+> - Decide what a formula read from one network is a fact about
+
+### 4️⃣ The same rule as if-statements
+
+A decision tree is a list of rules that anyone can follow. What does that cost?
+
+> ##### Learning Objectives
+>
+> - Implement a greedy tree with a price per leaf
+> - Compare a tree and a KAN on points they were not fitted on
 
 ### 🎯 Held-out Quiz
 
-Predict which edge survives a change of coordinates, how moving a knot changes interpolation, and why one repeated row can change an entire tree.
+Five predictions about networks and trees you haven't trained.
 
 ### ☆ Bonus
-Gauge ambiguities, symbolic extrapolation, locality choices and optimal-tree solvers.
+
+Other recipes, missing ingredients, and what to read next.
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -111,840 +146,1906 @@ Gauge ambiguities, symbolic extrapolation, locality choices and optimal-tree sol
 r'''
 ## Setup code
 
-Use the existing course environment. No downloads, pretrained weights or accelerator are required. NumPy float64 makes every small matrix operation inspectable. Run from the repository or this chapter’s exercises directory. The setup discovers the chapter without relying on your current notebook filename.
+Everything runs on a CPU and nothing is downloaded. All cells together take about FILLTIME on a laptop, and the core of the lesson should take you about three hours. The numbers you get can differ a little from ours, because training is sensitive to tiny rounding differences between machines.
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-from pathlib import Path
+import copy
 import sys
-import numpy as np
+from collections.abc import Callable
+from itertools import product
+from pathlib import Path
+
 import matplotlib.pyplot as plt
+import numpy as np
+import sympy
+import torch as t
+import torch.nn.functional as F
+from jaxtyping import Bool, Float
+from torch import Tensor, nn
+from torch.func import functional_call, stack_module_state, vmap
 
-_here = Path.cwd().resolve()
-_candidates = [_here, *_here.parents]
-_root = next((p for p in _candidates if (p / "chapter18_intrinsic_interpretability" / "exercises").exists()), None)
-if _root is not None:
-    exercises_dir = _root / "chapter18_intrinsic_interpretability" / "exercises"
-else:
-    exercises_dir = next(p for p in _candidates if (p / "part2_sparse_modular_kans").exists())
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-from part2_sparse_modular_kans import tests as tests
 MAIN = __name__ == "__main__"
-np.set_printoptions(precision=4, suppress=True)
+
+chapter = "chapter18_intrinsic_interpretability"
+# FILTERS: ~python
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+# END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+from chapter18_intrinsic_interpretability.exercises.part2_sparse_modular_kans import tests, utils
+
+if MAIN:
+    t.set_default_dtype(t.float64)  # double precision keeps the results close to ours on other machines
+    t.set_num_threads(1)  # the tensors are tiny: more threads would only wait for each other
+    utils.set_plot_style()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Pay for connections
+# 1️⃣ Untangle a network
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Brain-Inspired Modular Training (BIMT) places neurons in a geometric space and charges for the magnitude and length of their connections. We isolate that regularizer in a tiny linear multi-output fit. If $X$ is `[examples,input]` and $W$ is `[input,output]`, use
-$$J(W)=\tfrac1{2n}\|XW-Y\|_F^2+\lambda\sum_{i,o}D_{io}|W_{io}|.$$
-Here $D_{io}=1+|p_i-q_o|$ is a simple positive distance cost. We choose positions, rather than learning or swapping them; that is an explicit modeling assumption. Sparse weights are a representation property; separate ablations would be needed to establish task-level causal modules in a learned nonlinear network.
+## One network, two jobs
 
-Our two desired outputs are centered square and half-linear components. We whiten three orthogonal features so
-the exact unregularized and thresholded solutions are easy to check. The training labels deliberately include
-a nuisance contribution from input three; the clean oracle does not. The “clean grid” is a **public teaching
-fixture**, not an untouched scientific TEST split. No hyperparameter is selected from it.
+Our first network gets four numbers `a, b, c, d` and has two outputs. Output 1 should be `3ab` and output 2 should be `3cd`. (The factor 3 only makes both outputs vary by about 1.) The two jobs have nothing to do with each other: `c` and `d` don't matter for output 1 at all.
+
+Does a network that learns both jobs keep them apart inside? You can't tell from its error. We need to look.
+
+The network has two hidden layers of 12 neurons. We'll store it as a plain dictionary, so that you can take it apart easily: `net["W"]` is a list of three weight matrices of shape `[neurons in the next layer, neurons in this layer]`, and `net["b"]` is a list of three bias vectors.
+
+`forward` has one extra argument, `cut`. It takes one row of `True`/`False` values per hidden layer. A neuron marked `True` is frozen at the average value it has in the uncut network, so it no longer tells the next layer anything about the input. This is the mean ablation you know from circuit work.
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `mean_squared_error`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return elementwise mean squared error over all examples and outputs. This metric uses no 1/2 factor; the fitting objective above does.
-'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def mean_squared_error(predictions, targets):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return float(np.mean((np.asarray(predictions)-np.asarray(targets))**2))
-    # END SOLUTION
+SIZES = (4, 12, 12, 2)  # neurons per layer
+Net = dict[str, list[Tensor]]
 
 
-# HIDE
-if MAIN:
-    tests.test_mean_squared_error(mean_squared_error)
-# END HIDE
+def new_net(seed: int) -> Net:
+    """A random network: `net["W"][l]` has shape [SIZES[l + 1], SIZES[l]], `net["b"][l]` has shape [SIZES[l + 1]]."""
+    generator = t.Generator().manual_seed(seed)
+    return {
+        "W": [t.randn(n_out, n_in, generator=generator) / n_in**0.5 for n_in, n_out in zip(SIZES, SIZES[1:])],
+        "b": [t.zeros(n_out) for n_out in SIZES[1:]],
+    }
+
+
+def forward(
+    net: Net, x: Float[Tensor, "batch 4"], cut: list[Bool[Tensor, " neurons"]] | None = None
+) -> Float[Tensor, "batch 2"]:
+    """Run the network. Hidden neurons marked True in `cut` are frozen at their mean in the uncut network."""
+    intact = x
+    for layer, (W, b) in enumerate(zip(net["W"], net["b"])):
+        x = x @ W.T + b
+        if layer < 2:
+            x = F.silu(x)
+            if cut is not None:
+                intact = F.silu(intact @ W.T + b)
+                x = t.where(cut[layer], intact.mean(0), x)
+    return x
+
+
+def two_products(x: Float[Tensor, "batch 4"]) -> Float[Tensor, "batch 2"]:
+    """The two jobs: 3ab and 3cd."""
+    a, b, c, d = x.unbind(-1)
+    return 3 * t.stack([a * b, c * d], dim=-1)
+
+
+def relative_error(
+    prediction: Float[Tensor, "batch out"], target: Float[Tensor, "batch out"]
+) -> Float[Tensor, " out"]:
+    """Mean squared error of each output divided by its variance: 0 = perfect, 1 = as bad as always saying the mean."""
+    return ((prediction - target) ** 2).mean(0) / target.var(0, correction=0)
+
+
+def sample(n: int, n_inputs: int, seed: int) -> Float[Tensor, "n inputs"]:
+    """Random inputs, uniform between -1 and 1."""
+    return t.rand(n, n_inputs, generator=t.Generator().manual_seed(seed)) * 2 - 1
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+## Paying for wires
 
-Subtract, square, average all axes.
+A brain has to pay for its wires: long nerve fibres take space and energy. Liu, Gan and Tegmark used this idea for artificial networks and called it **brain-inspired modular training** (BIMT). Give every neuron a place, and add a cost to the loss that grows with the size of each weight *and* with the distance it has to cover.
 
-</details>
+We put the $n$ neurons of each layer on a line, at $0.5/n,\ 1.5/n,\ \dots$, so every layer fills the space from 0 to 1. The weight from neuron $i$ of one layer to neuron $j$ of the next then costs
 
-<details><summary>Help - why does this matter?</summary>
+$$|W_{ji}| \cdot \big(\text{base} + \text{price} \cdot |p_j - p_i|\big)$$
 
-Always state the denominator: multi-output average MSE differs from the sum of output losses used in the gradient.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_mean_squared_error passed!`.
-Predictions `[[1,3],[2,4]]` versus zeros give MSE `7.5`.
-
-</details>
+where $p$ is the place. Two special cases matter to us. With `price = 0`, distance is free and you get the ordinary L1 penalty, which pushes small weights to zero. With `base = 0` and `price = 1`, the cost is the total length of wire, weighted by size.
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `connection_cost`
+### Exercise - implement `wiring_cost`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return pairwise positive costs `[input,output]` for one-dimensional neuron positions. Equal positions still cost 1; distance should penalize long connections without making local connections free.
+Return the sum of this cost over all weights of all three matrices, as one tensor with no dimensions. Biases are free. `places(n)` gives you the places of `n` neurons.
+
+Later we call your function on many networks at once with `vmap`, so use tensor operations only (no `.item()`).
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def connection_cost(input_positions, output_positions):
+def places(n: int) -> Float[Tensor, " n"]:
+    """The places of n neurons on a line from 0 to 1."""
+    return (t.arange(n) + 0.5) / n
+
+
+def wiring_cost(net: Net, base: float, price: float) -> Float[Tensor, ""]:
+    """Sum of |weight| * (base + price * distance) over all weights of the network."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return 1.0 + np.abs(np.asarray(input_positions)[:,None] - np.asarray(output_positions)[None,:])
+    total = 0.0
+    for W in net["W"]:
+        n_out, n_in = W.shape
+        distance = (places(n_out)[:, None] - places(n_in)[None, :]).abs()
+        total = total + (W.abs() * (base + price * distance)).sum()
+    return total
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_connection_cost(connection_cost)
+    tests.test_wiring_cost(wiring_cost)
 # END HIDE
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Add a singleton output axis to input positions, and vice versa.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-The distance prior chooses which connections are cheap. Bad geometry can penalize the true computation.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_connection_cost passed!`.
-Input positions `[-1,1,0]`, output positions `[-1,1]` give rows `[1,3]`, `[3,1]`, `[2,2]`.
-
+For one matrix `W` you need a table of distances with the same shape as `W`. Which axis of `W` belongs to the next layer? Broadcasting `places(...)[:, None]` against `places(...)[None, :]` gives every pair.
 </details>
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `soft_threshold`
+## Moving neurons around
+
+The penalty has a problem. Suppose a neuron on the far left has all its useful connections on the right. Training would have to shrink those weights and grow new ones somewhere else, and the error would go up on the way. It is stuck. BIMT adds a second step for this: from time to time, let two neurons of a layer **swap places** if this makes the wires shorter.
+
+**Make a prediction first:** you take a trained network and swap two hidden neurons, together with all their connections. What happens to the two outputs: nothing, a small change, or a big change?
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `reorder_neurons`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement the elementwise proximal operator of weighted L1: shrink each magnitude by its nonnegative threshold, clip at zero, and preserve sign. Broadcast thresholds.
+Put the neurons of hidden layer `layer` (0 or 1) in a new order. `order[k]` is the old index of the neuron that should now sit at position `k`. A neuron takes everything with it: its incoming weights, its bias and its outgoing weights.
+
+Return a new network and leave the old one as it was.
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def soft_threshold(values, thresholds):
+def reorder_neurons(net: Net, layer: int, order: Tensor) -> Net:
+    """Move the neurons of one hidden layer: position k gets the neuron that was at order[k]."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.sign(values)*np.maximum(np.abs(values)-np.asarray(thresholds),0.0)
+    W, b = list(net["W"]), list(net["b"])  # new lists: the old network stays as it was
+    W[layer] = W[layer][order]
+    b[layer] = b[layer][order]
+    W[layer + 1] = W[layer + 1][:, order]
+    return {"W": W, "b": b}
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_soft_threshold(soft_threshold)
+    tests.test_reorder_neurons(reorder_neurons, forward, new_net)
 # END HIDE
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-This is not hard thresholding: surviving weights must also shrink.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-A zero is exact, which makes connection counts inspectable. Shrinkage of surviving useful edges is the price of the penalty.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_soft_threshold passed!`.
-Values `[-2,-.1,0,.8]` with threshold `.2` become `[-1.8,0,0,.6]`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `proximal_fit`
+<details>
+<summary>Hint</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
+The neurons of hidden layer `layer` are the *rows* of one weight matrix and the *columns* of another. Which two?
+</details>
 
-Fit a zero-intercept multi-output matrix using a gradient step for the squared loss followed by weighted soft thresholding. Initialize zeros; keep the input arrays unchanged. This fixture uses a whitened design with spectral norm of `X.T@X/n` equal to one, so step size 0.5 is safely convergent.
+<details>
+<summary>Answer to the prediction</summary>
+
+Nothing happens. The test checks this for you: the outputs are the same up to rounding. The next layer adds up the same numbers in another order. So the order of the neurons in a layer is a choice about the *drawing* and not a property of the computation. Keep this in mind.
+</details>
 '''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here is the rest of the recipe. `tidy` keeps swapping the pair of neurons that shortens the wires most, until no swap helps. `train_networks` trains several networks at once, and rearranges the neurons every 200 steps in the recipes that ask for it. You don't need to study the code, but look at `RECIPES`:
+
+- **ordinary**: no wiring cost at all;
+- **sparse**: the L1 penalty, where every unit of weight costs the same at any distance;
+- **BIMT**: the cost depends on the distance, and neurons may swap places. The average price per weight is the same as in the sparse recipe.
+'''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def proximal_fit(features, targets, costs, strength, steps=80, learning_rate=0.5):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    x=np.asarray(features,dtype=float)
-    y=np.asarray(targets,dtype=float)
-    w=np.zeros((x.shape[1],y.shape[1]))
-    for _ in range(steps):
-        gradient=x.T@(x@w-y)/len(x)
-        w=soft_threshold(w-learning_rate*gradient,learning_rate*strength*np.asarray(costs))
-    return w
-    # END SOLUTION
+RECIPES = {  # base cost, price per distance, swap neurons during training?
+    "ordinary": (0.00, 0.0, False),
+    "sparse": (0.43, 0.0, False),
+    "BIMT": (0.10, 1.0, True),
+}
 
 
-# HIDE
-if MAIN:
-    tests.test_proximal_fit(proximal_fit)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Apply the penalty after the data gradient, and scale its threshold by the same learning rate.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-The method is genuinely fitted here, rather than displaying a planted sparse matrix. That does not establish that the same regularizer produces semantic modules on a larger neural task.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_proximal_fit passed!`.
-On an identity-covariance design the optimum is `soft_threshold(X.T@Y/n, strength*costs)`. The independent check uses this closed form.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `off_module_fraction`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute the fraction of total absolute connection mass outside a supplied boolean module mask. Return zero for an all-zero network. This is a chosen-layout diagnostic, not Newman graph modularity.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def off_module_fraction(weights, allowed):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    magnitude=np.abs(weights)
-    total=magnitude.sum()
-    return float(magnitude[~np.asarray(allowed,dtype=bool)].sum()/total) if total else 0.0
-    # END SOLUTION
+def tidy(net: Net) -> tuple[Net, list[Tensor]]:
+    """Swap neurons within each hidden layer while this shortens the wires. Also returns the order of each layer."""
+    orders = [t.arange(n) for n in SIZES[1:3]]
+    for _ in range(3):
+        for layer in (0, 1):
+            here = places(SIZES[layer + 1])
+            before = (places(SIZES[layer])[:, None] - here).abs()
+            after = (places(SIZES[layer + 2])[:, None] - here).abs()
+            for _ in range(60):
+                # cost[i, k] = length of all wires of neuron i if it sat at place k
+                cost = net["W"][layer].abs() @ before + net["W"][layer + 1].abs().T @ after
+                stay = cost.diagonal()
+                gain = stay[:, None] + stay[None, :] - cost - cost.T
+                if gain.max() < 1e-9:
+                    break
+                i, j = divmod(int(gain.argmax()), len(stay))
+                order = t.arange(len(stay))
+                order[i], order[j] = j, i
+                net = reorder_neurons(net, layer, order)
+                orders[layer] = orders[layer][order]
+    return net, orders
 
 
-# HIDE
-if MAIN:
-    tests.test_off_module_fraction(off_module_fraction)
-# END HIDE
+def take(batch: Net, k: int) -> Net:
+    """Network number k from a stack of networks."""
+    return {name: [tensor[k] for tensor in tensors] for name, tensors in batch.items()}
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
 
-r'''
-<details><summary>Hint</summary>
+def train_networks(
+    target: Callable, recipes: dict[str, tuple], seeds: range, steps: int = 2500, strength: float = 1e-3
+) -> dict[str, list[Net]]:
+    """Train one network per recipe and seed, all at once. Returns {recipe: [network for each seed]}."""
+    jobs = [(name, seed) for name in recipes for seed in seeds]
+    start = [new_net(seed) for _, seed in jobs]
+    stack = {k: [t.stack([net[k][l] for net in start]).requires_grad_() for l in range(3)] for k in ("W", "b")}
+    base = t.tensor([recipes[name][0] for name, _ in jobs])
+    price = t.tensor([recipes[name][1] for name, _ in jobs])
+    optimizer = t.optim.Adam(stack["W"] + stack["b"], lr=0.01)
+    schedule = t.optim.lr_scheduler.OneCycleLR(optimizer, 0.01, total_steps=steps)
+    generator = t.Generator().manual_seed(0)
+    for step in range(steps):
+        x = t.rand(256, 4, generator=generator) * 2 - 1
+        out = vmap(forward, in_dims=(0, None))(stack, x)
+        loss = ((out - target(x)) ** 2).mean((1, 2)).sum()
+        loss = loss + strength * vmap(wiring_cost)(stack, base, price).sum()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        schedule.step()
+        if step % 200 == 0 and step < 0.8 * steps:
+            for k, (name, _) in enumerate(jobs):
+                if recipes[name][2]:
+                    swap_in_place(stack, optimizer, k)
+    return {
+        name: [{key: [p.detach()[k].clone() for p in stack[key]] for key in stack} for k, job in enumerate(jobs) if job[0] == name]
+        for name in recipes
+    }
 
-Use absolute values so opposite signs do not cancel.
 
-</details>
+@t.no_grad()
+def swap_in_place(stack: Net, optimizer: t.optim.Optimizer, k: int) -> None:
+    """Tidy network k of the stack. Adam's running averages belong to the neurons, so they move too."""
+    _, orders = tidy(take(stack, k))
+    averages = [{key: [optimizer.state[p][name] for p in stack[key]] for key in stack} for name in ("exp_avg", "exp_avg_sq")]
+    for tensors in (stack, *averages):
+        moved = take(tensors, k)
+        for layer, order in enumerate(orders):
+            moved = reorder_neurons(moved, layer, order)
+        for key in tensors:
+            for tensor, new in zip(tensors[key], moved[key]):
+                tensor[k] = new.clone()
 
-<details><summary>Help - why does this matter?</summary>
-
-Calling a weight pattern modular requires naming the proposed modules. This score cannot certify that the modules correspond to meaningful causal variables.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_off_module_fraction passed!`.
-For weights `[[2,1],[0,1]]` and a diagonal mask the off-module fraction is `1/4`.
-
-</details>
-'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from itertools import product
-knots = np.linspace(-1.,1.,5)
-# Public construction grid: 5 x 5 x 2 = 50 points, with no sampling or data selection.
-train_x = np.array(list(product(knots,knots,[-1.,1.])))
-raw_features=np.column_stack([train_x[:,0]**2-.5,train_x[:,1],train_x[:,2]])
-feature_scale=np.sqrt(np.mean(raw_features**2,axis=0))
-X=raw_features/feature_scale
-assert np.allclose(X.T@X/len(X),np.eye(3))
-clean_components=np.column_stack([raw_features[:,0],.5*raw_features[:,1]])
-# A deliberately supplied, recoverable perturbation, not a natural dataset.
-training_components=clean_components + np.column_stack([.05*X[:,1]+.15*X[:,2],.15*X[:,2]])
-costs=connection_cost([-1.,1.,0.],[-1.,1.])
-allowed=np.array([[True,False],[False,True],[False,False]])
-dense_weights=proximal_fit(X,training_components,np.ones((3,2)),0.)
-l1_weights=proximal_fit(X,training_components,np.ones((3,2)),.08)
-local_weights=proximal_fit(X,training_components,costs,.08)
-for name,w in [('dense',dense_weights),('uniform L1',l1_weights),('distance L1',local_weights)]:
-    print(name,'clean component MSE / off-module mass / nonzero edges:',round(mean_squared_error(X@w,clean_components),6),round(off_module_fraction(w,allowed),4),int(np.sum(np.abs(w)>1e-8)))
-fig,axes=plt.subplots(1,3,figsize=(14,3.6),layout="constrained")
-for ax,w,name in zip(axes,[dense_weights,l1_weights,local_weights],['Dense fit','Uniform L1 control','Distance-weighted L1']):
-    im=ax.imshow(w,vmin=-.1,vmax=.7,cmap='coolwarm')
-    ax.set(xticks=[0,1],xticklabels=['square','linear'],yticks=[0,1,2],yticklabels=['square feature','linear feature','nuisance'],xlabel='Output module',ylabel='Input feature',title=name)
-    for i in range(3):
-        for j in range(2): ax.text(j,i,f'{w[i,j]:.2f}',ha='center',va='center')
-fig.colorbar(im,ax=list(axes),label='Fitted standardized-feature weight',shrink=.8)
+trained = train_networks(two_products, RECIPES, range(6))
+x_find, x_test = sample(1000, 4, seed=1), sample(4000, 4, seed=2)
+
+print("relative error of each network (mean of the two outputs), seeds 0-5")
+for name, nets in trained.items():
+    print(f"{name:9s}", [round(relative_error(forward(net, x_test), two_products(x_test)).mean().item(), 4) for net in nets])
+
+fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), layout="constrained")
+for ax, (name, nets) in zip(axes, trained.items()):
+    utils.draw_wires(ax, nets[0], f"{name}, as trained")
 plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/modular_fit_weights.png" width="950">
+<img src="media/wires_as_trained.png" width="1100">
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Help - what was actually learned?</summary>
+<details>
+<summary>Expected output</summary>
 
-All three matrices were fitted to exactly the same perturbed label array. Uniform L1 removes the .05
-cross-link but retains part of each .15 nuisance link. The distance prior makes nuisance links twice as costly
-and removes both at strength .08. It also shrinks the real local links, so its clean error is nonzero. This is
-a controlled regularization mechanism with known truth, not discovery of a previously unknown scientific
-module. The uniform penalty is the control separating sparsity from the additional locality assumption.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINED</pre>
 
 </details>
 
-<details><summary>Expected output from the fitted fixture</summary>
+All three recipes learn both jobs almost perfectly, so the error doesn't tell you which one you'd like to open. The pictures look very different. In the BIMT network you can see two islands, and the dashed line runs between them.
 
-<pre style="font-size: 13px">
-dense clean MSE 0.023750; off-module mass 0.3120; 5 nonzero edges
-uniform L1 clean MSE 0.011300; off-module mass 0.1862; 4 nonzero edges
-distance L1 clean MSE 0.006400; off-module mass 0.0000; 2 nonzero edges
-</pre>
-
-The count uses absolute magnitude greater than `1e-8`; off-module mass uses absolute weights.
-
-</details>
-
-## Summary of 1️⃣
-You implemented the whole fitting algorithm and a module diagnostic. A visually sparse network can still be biased, and a distance prior can help only if its geometry fits the task.
+But is an island in the picture also a part of the *computation*? If so, silencing all neurons left of the dashed line should ruin output 1 and leave output 2 alone.
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 2️⃣ Learn functions on edges
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-A standard linear layer sums weighted inputs. A KAN layer instead sums learned univariate edge functions, $z_o=\sum_i\phi_{oi}(x_i)$. With one scalar output and one layer, this is an additive model. We will fit $\hat y=b+\phi_0(x_0)+\phi_1(x_1)$ using degree-one B-splines, also called hat functions. These are a real spline parameterization, not fixed arbitrary activations or a disguised MLP.
-
-At knots $t_0<\cdots<t_{K-1}$, hat $B_k(x)$ is one at $t_k$, zero at the other knots, and linear between adjacent knots. The hats form a partition of unity inside the knot interval. We intentionally reject extrapolation instead of silently choosing an outside-domain rule.
-
-There is a gauge ambiguity: a constant can move between edges without changing the sum. Fix $\phi_i(0)=0$ and retain one explicit intercept. Form $\tilde B_k(x)=B_k(x)-B_k(0)$, then remove the zero knot’s basis column because the centered basis columns sum to zero. The design has shape `[batch, 1 + inputs*(knots-1)]`. A recovered edge curve now has a consistent origin.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `hat_basis`
+### Exercise - implement `cut_matrix`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Evaluate piecewise-linear hat functions on arbitrary-shaped values, returning `values.shape + (K,)`. Include both endpoints correctly, allow nonuniform knots, and reject values outside the interval or repeated knots.
+`group` proposes a way to split the hidden neurons in two: one row of `True`/`False` per hidden layer, where `True` means "I think this neuron belongs to output 1".
+
+Make two cuts and return the relative error of both outputs after each, as a 2 × 2 table:
+
+- row 0: cut all neurons of the output 1 group;
+- row 1: cut all the other hidden neurons.
+
+If the split is right, which entries should be near 1 and which should be near 0?
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def hat_basis(values, knots):
+def cut_matrix(
+    net: Net, group: list[Bool[Tensor, " neurons"]], x: Float[Tensor, "batch 4"], y: Float[Tensor, "batch 2"]
+) -> Float[Tensor, "2 2"]:
+    """Relative error of outputs 1 and 2 (columns) after cutting the group (row 0) or everything else (row 1)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    values=np.asarray(values,dtype=float)
-    knots=np.asarray(knots,dtype=float)
-    if len(knots)<2 or np.any(np.diff(knots)<=0):
-        raise ValueError("knots must be strictly increasing")
-    if np.any(values<knots[0]) or np.any(values>knots[-1]):
-        raise ValueError("outside spline domain")
-    basis=np.zeros(values.shape+(len(knots),))
-    for k in range(len(knots)):
-        if k>0:
-            left=(values>=knots[k-1])&(values<=knots[k])
-            basis[...,k]+=np.where(left,(values-knots[k-1])/(knots[k]-knots[k-1]),0.)
-        if k<len(knots)-1:
-            right=(values>knots[k])&(values<=knots[k+1])
-            basis[...,k]+=np.where(right,(knots[k+1]-values)/(knots[k+1]-knots[k]),0.)
-    # The first knot has no left interval.
-    basis[...,0]=np.where(values==knots[0],1.,basis[...,0])
-    return basis
+    rest = [~row for row in group]
+    return t.stack([relative_error(forward(net, x, cut=group), y), relative_error(forward(net, x, cut=rest), y)])
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_hat_basis(hat_basis)
+    tests.test_cut_matrix(cut_matrix, forward)
 # END HIDE
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Handle each hat’s left and right interval. Use one strict inequality at its peak to avoid counting it twice.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-This is the actual function basis learned on each edge. Plotting a learned curve is only meaningful if the basis evaluates correctly between knots.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_hat_basis passed!`.
-For knots `[-1,0,1]` and values `[-1,-.5,0,.5,1]`, the rows are `[1,0,0]`, `[.5,.5,0]`, `[0,1,0]`, `[0,.5,.5]`, `[0,0,1]`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `additive_design`
+<details>
+<summary>Answer: which entries?</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Build the gauge-fixed additive design for inputs `[batch,inputs]`. Subtract the basis at zero, remove the unique zero-knot basis column per feature, flatten in input-major order and prepend an intercept column.
+The diagonal should be near 1: each output loses its own neurons, and then it can only say its average. The two other entries should be near 0. We'll call their mean the **spill**: the damage a cut does to the output that should have survived. (*Spill* is our word, you won't find it in papers.)
+</details>
 '''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now split each network where the picture suggests it, along the dashed line.
+
+**Make a prediction first:** for which of the three recipes will the other output survive the cut?
+'''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def additive_design(inputs, knots):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    inputs=np.asarray(inputs,dtype=float)
-    knots=np.asarray(knots,dtype=float)
-    anchor=np.flatnonzero(np.isclose(knots,0.))
-    if len(anchor)!=1:
-        raise ValueError("exactly one zero anchor knot is required")
-    centered=hat_basis(inputs,knots)-hat_basis(np.array(0.),knots)
-    reduced=np.delete(centered,int(anchor[0]),axis=-1)
-    return np.column_stack([np.ones(len(inputs)),reduced.reshape(len(inputs),-1)])
-    # END SOLUTION
+def spill(table: Float[Tensor, "2 2"]) -> float:
+    """Mean damage to the output that should survive the cut."""
+    return ((table[0, 1] + table[1, 0]) / 2).item()
 
-
-# HIDE
-if MAIN:
-    tests.test_additive_design(additive_design)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Keep the feature axis separate until you have removed the anchor column.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-Without a fixed gauge, two equally accurate fits can display different constant offsets on their edge plots, creating misleading explanations.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_additive_design passed!`.
-Two inputs with five knots produce nine design columns. At the all-zero input, only the intercept column is nonzero.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `fit_additive_spline`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Fit the visible additive edge model by least squares. Return the intercept followed by the gauge-fixed edge coefficients. No optimizer or nonlinear search is necessary for this fixed-basis teaching instance.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def fit_additive_spline(inputs, targets, knots):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return np.linalg.lstsq(additive_design(inputs,knots),np.asarray(targets),rcond=None)[0]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_fit_additive_spline(fit_additive_spline)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Use the preceding design matrix directly.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-Learning the edge coefficients is a real fit. It remains much simpler than learning multiple layers, grids and base-function residuals in the released KAN implementation.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_fit_additive_spline passed!`.
-A target equal to `x0 + 2*x1` is recovered exactly throughout the knot interval.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `edge_values`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return the separate fitted edge contributions `[batch,inputs]`, excluding the shared intercept. Their sum plus `coefficients[0]` must reproduce the full additive prediction.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def edge_values(inputs, coefficients, knots):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    inputs=np.asarray(inputs,dtype=float)
-    design=additive_design(inputs,knots)[:,1:]
-    width=len(knots)-1
-    return np.sum(design.reshape(len(inputs),inputs.shape[1],width)*np.asarray(coefficients)[1:].reshape(inputs.shape[1],width),axis=-1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_edge_values(edge_values)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Reshape the reduced basis and coefficients to explicit input/edge-coefficient axes.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-The sum identity is the explanation contract: the plotted edge values must actually add up to the prediction.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_edge_values passed!`.
-For a fitted `x0+2*x1` rule, input `[.25,-.5]` has edge contributions `[.25,-1]`.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `symbolic_affine_fit`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Fit `offset + scale * candidate(x)` to sampled learned edge values. Return `[offset,scale]` and MSE. Candidate functions are supplied explicitly; this function does not search an unbounded formula language.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def symbolic_affine_fit(coordinate, edge, candidate):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    z=np.asarray(candidate(np.asarray(coordinate)),dtype=float)
-    design=np.column_stack([np.ones(len(z)),z])
-    params=np.linalg.lstsq(design,np.asarray(edge),rcond=None)[0]
-    residual=mean_squared_error(design@params,edge)
-    return params,residual
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_symbolic_affine_fit(symbolic_affine_fit)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-A candidate turns symbolic fitting into a two-column linear regression.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-A formula matching knot samples need not equal a piecewise-linear spline between knots. We will check both against the known rule rather than treating a symbolic name as proof.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_symbolic_affine_fit passed!`.
-Candidate `square` fitted to edge values `3 + 2*x²` returns `[3,2]` and zero residual to numerical precision.
-
-</details>
-'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-spline_coefficients=fit_additive_spline(train_x[:,:2],train_x[:,0]**2+.5*train_x[:,1],knots)
-edge_grid=np.column_stack([knots,np.zeros(len(knots))])
-square_edge=edge_values(edge_grid,spline_coefficients,knots)[:,0]
-line_grid=np.column_stack([np.zeros(len(knots)),knots])
-linear_edge=edge_values(line_grid,spline_coefficients,knots)[:,1]
-square_params,square_residual=symbolic_affine_fit(knots,square_edge,np.square)
-linear_params,linear_residual=symbolic_affine_fit(knots,linear_edge,lambda x:x)
-wrong_params,wrong_residual=symbolic_affine_fit(knots,square_edge,lambda x:x)
-print('Recovered square offset/scale, knot MSE:',square_params,round(square_residual,12))
-print('Recovered linear offset/scale, knot MSE:',linear_params,round(linear_residual,12))
-print('Wrong linear explanation of square, knot MSE:',round(wrong_residual,6))
-print('Off-knot x=.25: spline square / symbolic square / oracle:',edge_values(np.array([[.25,0.]]),spline_coefficients,knots)[0,0],square_params[0]+square_params[1]*.25**2,.25**2)
+left_half = [places(n) < 0.5 for n in SIZES[1:3]]
+y_test = two_products(x_test)
+
+for name, nets in trained.items():
+    table = cut_matrix(nets[0], left_half, x_test, y_test)
+    print(f"{name}, seed 0")
+    print(f"    cut the left half:   output 1 error {table[0, 0]:.2f}   output 2 error {table[0, 1]:.2f}")
+    print(f"    cut the right half:  output 1 error {table[1, 0]:.2f}   output 2 error {table[1, 1]:.2f}")
+print("\nspill when cutting along the dashed line, seeds 0-5")
+for name, nets in trained.items():
+    print(f"{name:9s}", [round(spill(cut_matrix(net, left_half, x_test, y_test)), 2) for net in nets])
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Expected output</summary>
+<details>
+<summary>Expected output</summary>
 
-At the five knots, the square edge fits `0 + 1*x²` and the linear edge fits `0 + 0.5*x`, to floating
-precision. A linear symbolic candidate for the square has knot MSE `0.175`. At `x=0.25`, the piecewise-linear
-square edge gives `0.125`, while the symbolic expression and oracle give `0.0625`. The symbolic approximation
-is better for this known generating rule, but it is **not** an algebraic identity of the learned spline.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HALVES</pre>
 
 </details>
 
+<details>
+<summary>Answer: what does the table say?</summary>
+
+TODO_HALVES
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Is the sparse network really tangled?
+
+Look at the sparse network in the figure again. It has few strong wires, but they run in all directions, and cutting it in half breaks everything. It looks like a second kind of hairball.
+
+But you already know something about pictures like this. The order of the neurons is arbitrary, and nobody arranged them in this network. So give it, and the ordinary network, a fair chance: apply `tidy` *after* training. Not one weight changes its value, and not one prediction changes.
+
+**Make a prediction first:** after tidying, will the sparse network fall apart into two islands? Will the ordinary one?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), layout="constrained")
+for ax, (name, nets) in zip(axes, trained.items()):
+    tidied, _ = tidy(nets[0])
+    biggest_change = (forward(tidied, x_test) - forward(nets[0], x_test)).abs().max().item()
+    print(f"{name:9s} largest change of any prediction: {biggest_change:.0e}")
+    utils.draw_wires(ax, tidied, f"{name}, tidied after training")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/wires_tidied.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The picture changed, but a picture can suggest a boundary that isn't there, or put it in the wrong place. So let's stop trusting places altogether and ask the network.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `find_group`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Cut the hidden neurons **one at a time**. A neuron belongs to output 1 if cutting it alone hurts output 1 more than output 2.
+
+Return a split in the same format as before: a list with one row of `True`/`False` per hidden layer.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def find_group(net: Net, x: Float[Tensor, "batch 4"], y: Float[Tensor, "batch 2"]) -> list[Bool[Tensor, " neurons"]]:
+    """For each hidden neuron: does cutting it alone hurt output 1 more than output 2?"""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    group = []
+    for layer in (0, 1):
+        row = []
+        for neuron in range(SIZES[layer + 1]):
+            cut = [t.zeros(n, dtype=t.bool) for n in SIZES[1:3]]
+            cut[layer][neuron] = True
+            error = relative_error(forward(net, x, cut), y)
+            row.append(error[0] > error[1])
+        group.append(t.stack(row))
+    return group
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_find_group(find_group, forward, SIZES)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Start from two rows of `False`, set one entry to `True`, and call `forward`. Make fresh rows for every neuron, otherwise your cuts pile up.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compare four ways to split a network
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Now write the full comparison. For one network, return the spill (on the test points) of four splits:
+
+- `"picture"`: the left half, as the network came out of training;
+- `"tidied picture"`: the left half after `tidy`;
+- `"found"`: the groups from `find_group`;
+- `"random"`: random groups of the same sizes as the found ones, averaged over 20 draws.
+
+Two things keep the comparison fair. Choose the found groups on `x_find` and score them on `x_test`: a split that was picked on some points looks a little too good on those same points. And give the random groups the same number of neurons per layer, so that they lose as many neurons as the found ones.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def compare_splits(
+    net: Net, target: Callable, x_find: Float[Tensor, "n 4"], x_test: Float[Tensor, "m 4"], seed: int = 0
+) -> dict[str, float]:
+    """Spill of four ways to split the hidden neurons of one network, scored on x_test."""
+    generator = t.Generator().manual_seed(seed)
+    left_half = [places(n) < 0.5 for n in SIZES[1:3]]
+    y_test = target(x_test)
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    found = find_group(net, x_find, target(x_find))
+    shuffled = []
+    for _ in range(20):
+        random_group = [row[t.randperm(len(row), generator=generator)] for row in found]
+        shuffled.append(spill(cut_matrix(net, random_group, x_test, y_test)))
+    return {
+        "picture": spill(cut_matrix(net, left_half, x_test, y_test)),
+        "tidied picture": spill(cut_matrix(tidy(net)[0], left_half, x_test, y_test)),
+        "found": spill(cut_matrix(net, found, x_test, y_test)),
+        "random": sum(shuffled) / len(shuffled),
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_compare_splits(compare_splits, trained["sparse"][1], two_products, forward)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+To get a random group of the same size, shuffle the row of `True`/`False` values you found: `row[t.randperm(len(row), generator=generator)]`.
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+SPLIT_COLOURS = {"picture": utils.RED, "tidied picture": utils.GOLD, "found": utils.TEAL, "random": utils.GREY}
+
+
+def plot_splits(results: dict[str, list[dict[str, float]]], title: str) -> None:
+    """One panel per recipe: the spill of each split, one dot per seed."""
+    fig, axes = plt.subplots(1, len(results), figsize=(4.3 * len(results), 3), sharex=True, sharey=True, layout="constrained")
+    for ax, (name, rows) in zip(axes, results.items()):
+        utils.dot_plot(ax, {split: [row[split] for row in rows] for split in rows[0]}, SPLIT_COLOURS)
+        ax.set(title=name, xlabel="spill (0 = other output unharmed)")
+    fig.suptitle(title)
+    plt.show()
+
+
+splits = {name: [compare_splits(net, two_products, x_find, x_test) for net in nets] for name, nets in trained.items()}
+print("median spill over 6 seeds")
+for name, rows in splits.items():
+    print(f"{name:9s}", {split: round(float(np.median([row[split] for row in rows])), 2) for split in rows[0]})
+plot_splits(splits, "What does a cut do to the output that should survive? (6 seeds, bar = median)")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/four_splits.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPLITS</pre>
+
+</details>
+
+**Question:** which ingredient made the modules: the price on weights, the price on distance, or the swaps? And what did the others do?
+
+<details>
+<summary>Answer</summary>
+
+TODO_SPLITS
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## When the picture misleads
+
+So far the picture was easy to draw: the inputs of job 1 sat on the left, below output 1, and those of job 2 on the right. This was *our* choice. What if you don't know which inputs belong together?
+
+Let's draw the inputs in the order `a, c, b, d` and train again. The jobs are the same. Each output now needs one input from the left and one from the right.
+
+**Make a prediction first:** the BIMT network will again look tidy. Is the dashed line still the border between the two jobs?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def two_products_mixed_order(x: Float[Tensor, "batch 4"]) -> Float[Tensor, "batch 2"]:
+    """The same two jobs, but the inputs arrive in the order a, c, b, d."""
+    a, c, b, d = x.unbind(-1)
+    return 3 * t.stack([a * b, c * d], dim=-1)
+
+
+mixed = train_networks(two_products_mixed_order, {name: RECIPES[name] for name in ("sparse", "BIMT")}, range(6))
+mixed_splits = {name: [compare_splits(net, two_products_mixed_order, x_find, x_test) for net in nets] for name, nets in mixed.items()}
+print("BIMT, inputs drawn as a, c, b, d")
+for split in ("picture", "found", "random"):
+    print(f"    spill, {split:8s}", [round(row[split], 2) for row in mixed_splits["BIMT"]])
+
+fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), layout="constrained")
+for ax, seed in zip(axes, (0, 1, 3)):
+    net = mixed["BIMT"][seed]
+    group = find_group(net, x_find, two_products_mixed_order(x_find))
+    utils.draw_wires(ax, net, f"BIMT, seed {seed}", inputs=("a", "c", "b", "d"), groups=group)
+fig.suptitle("Colour = the output a neuron matters for (teal = output 1, gold = output 2)")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/mixed_order.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MIXED</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+TODO_MIXED
+</details>
+
+## Summary of 1️⃣
+
+TODO_SUM1
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ Curves on the connections
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+In Part 1 you made a network readable by taking connections away. But look at what is left: a weight is one number, and all the interesting bending happens inside the neurons. To know what a neuron *does* with its inputs you still have to do arithmetic in your head.
+
+A **Kolmogorov-Arnold network** (KAN; Liu et al., 2024) turns this around. The connections do the bending: every connection carries its own learned curve $\phi$, a function of one number. The nodes only add:
+
+$$\text{node}_j = \sum_i \phi_{ji}(x_i)$$
+
+A curve is something you can plot and recognise. Two questions follow. How do you *learn* a curve? And what can you compute when the only thing you may do with two numbers is add them?
+
+## Curves from bumps
+
+A learned curve needs parameters. We'll use a row of fixed bumps, and learn how high each bump should be. Take **knots** at `-1, 0, 1` and put a hat on each: the hat is 1 at its own knot, falls in a straight line, and is 0 at the neighbouring knots. An input of `0.25` lies under two hats and gets the weights `[0, 0.75, 0.25]`. Multiply the weights by the learned heights and add. With heights `[1, 0, 1]` you'd get `0.25`, a point on a V-shaped curve.
+
+Hats give curves with corners. For smooth curves we use smoother bumps, called **B-splines**, and there is a neat recipe that builds them step by step:
+
+- **degree 0:** a box. It is 1 between two neighbouring knots and 0 elsewhere.
+- **each further degree:** blend every bump with its right neighbour. The left bump fades in, the right one fades out.
+
+Degree 1 gives the hats, degree 3 gives the smooth bumps used in the KAN paper. With knots $t_0 < t_1 < \dots$ the blend is
+
+$$B_i^{(k)}(x) = \frac{x - t_i}{t_{i+k} - t_i}\, B_i^{(k-1)}(x) + \frac{t_{i+k+1} - x}{t_{i+k+1} - t_{i+1}}\, B_{i+1}^{(k-1)}(x)$$
+
+The two fractions are the "fade in" and the "fade out". Each step leaves one bump fewer.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `bspline_basis`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Return the value of every bump of the given degree at every `x`. The input can have any shape. The output has one more dimension at the end, of length `len(knots) - degree - 1`. A box includes its left knot and not its right one.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def bspline_basis(x: Float[Tensor, "..."], knots: Float[Tensor, " knots"], degree: int) -> Float[Tensor, "... bumps"]:
+    """Values of all B-spline bumps of this degree at x."""
+    x = x[..., None]
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    bumps = ((x >= knots[:-1]) & (x < knots[1:])).to(x.dtype)
+    for k in range(1, degree + 1):
+        fade_in = (x - knots[: -(k + 1)]) / (knots[k:-1] - knots[: -(k + 1)])
+        fade_out = (knots[k + 1 :] - x) / (knots[k + 1 :] - knots[1:-k])
+        bumps = fade_in * bumps[..., :-1] + fade_out * bumps[..., 1:]
+    return bumps
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_bspline_basis(bspline_basis)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint - the slices</summary>
+
+Suppose you have `m` bumps of degree `k - 1`. You need `m - 1` new ones. For new bump `i` you need the knots `i`, `i + k`, `i + 1` and `i + k + 1`. Write each of these four as a slice of `knots` with exactly `m - 1` entries. For example, the first is `knots[: -(k + 1)]`.
+</details>
+
+<details>
+<summary>Hint - what should I see?</summary>
+
+At degree 1 and knots `-1, 0, 1` there is only one full hat. That's why a layer adds some extra knots outside the range where the data lives.
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def make_knots(limit: float, intervals: int, degree: int) -> Float[Tensor, " knots"]:
+    """Evenly spaced knots that cut [-limit, limit] into `intervals` pieces, plus `degree` extra knots on each side."""
+    width = 2 * limit / intervals
+    return t.arange(-degree, intervals + degree + 1) * width - limit
+
+
+line = t.linspace(-1, 1 - 1e-9, 400)
+fig, axes = plt.subplots(1, 3, figsize=(12, 2.8), layout="constrained")
+for ax, degree in zip(axes, (0, 1, 3)):
+    bumps = bspline_basis(line, make_knots(1.0, 5, degree), degree)
+    ax.plot(line, bumps)
+    ax.plot(line, bumps.sum(-1), color="black", ls=":", label="sum of all bumps")
+    ax.set(title=f"degree {degree}: {bumps.shape[-1]} bumps", xlabel="x", ylim=(0, 1.35))
+    ax.legend(loc="upper right")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/bumps.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+At every point the bumps add up to 1. So if all learned heights are equal, the curve is a flat line at that height, and raising one height lifts the curve only near that bump.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement the curves of a `KANLayer`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+A layer with `n_in` inputs and `n_out` nodes has `n_out * n_in` curves. Each curve is the learned bumps plus a learned straight line:
+
+$$\phi_{ji}(x) = \sum_k \text{coef}_{jik}\, B_k(x) + \text{slope}_{ji}\, x$$
+
+(The KAN paper adds a multiple of $\text{SiLU}(x)$ where we add a straight line.)
+
+Write `curves`. For inputs of shape `[..., n_in]` it returns the value on every connection, shape `[..., n_out, n_in]`. The bumps only cover the range from `-limit` to `limit`, so hold `x` inside this range before you look up the bumps. The straight line uses `x` itself.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class KANLayer(nn.Module):
+    """Every connection carries a learned curve, and every node adds up what arrives."""
+
+    def __init__(self, n_in: int, n_out: int, limit: float, intervals: int = 5, degree: int = 3):
+        super().__init__()
+        self.limit, self.degree = limit, degree
+        width = 2 * limit / intervals
+        self.register_buffer("knots", t.arange(-degree, intervals + degree + 1) * width - limit)
+        self.coef = nn.Parameter(0.3 * t.randn(n_out, n_in, intervals + degree))
+        self.slope = nn.Parameter(0.5 * t.randn(n_out, n_in))
+
+    def curves(self, x: Float[Tensor, "... n_in"]) -> Float[Tensor, "... n_out n_in"]:
+        """The value that each connection sends on."""
+        inside = x.clamp(-self.limit, self.limit - 1e-9)  # the last box doesn't include its right end
+        # EXERCISE
+        # raise NotImplementedError()
+        # END EXERCISE
+        # SOLUTION
+        bumps = bspline_basis(inside, self.knots, self.degree)
+        return t.einsum("...ik,oik->...oi", bumps, self.coef) + self.slope * x[..., None, :]
+        # END SOLUTION
+
+    def forward(self, x: Float[Tensor, "... n_in"]) -> Float[Tensor, "... n_out"]:
+        return self.curves(x).sum(-1)
+
+
+# HIDE
+if MAIN:
+    tests.test_kan_layer(KANLayer)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`bspline_basis(inside, ...)` has shape `[..., n_in, bumps]` and `self.coef` has shape `[n_out, n_in, bumps]`. In `einsum` you can write `...` for all the batch dimensions. The straight line needs a new axis for the nodes: `x[..., None, :]`.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+A KAN is a stack of these layers. It returns its output and also the value on every connection, because we'll want to look at those.
+
+`train_curves` trains one model per random seed, all at once. Its loss has the error, plus a small price on the curves, as in the KAN paper: it charges for the size of each curve, and for spreading the work over many curves (an entropy term). In the last fifth of training the price is off, so that the curves can settle. You can skip the details.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class KAN(nn.Module):
+    """A stack of KAN layers with one output. Returns (output, [values on the connections of each layer])."""
+
+    def __init__(self, *widths: int):
+        super().__init__()
+        limits = [1.0] + [2.0] * (len(widths) - 2)
+        self.layers = nn.ModuleList(KANLayer(a, b, limit) for a, b, limit in zip(widths, widths[1:], limits))
+
+    def forward(self, x: Float[Tensor, "batch n_in"]) -> tuple[Float[Tensor, " batch"], list[Tensor]]:
+        connections = []
+        for layer in self.layers:
+            connections.append(layer.curves(x))
+            x = connections[-1].sum(-1)
+        return x[..., 0], connections
+
+
+def curve_price(connections: list[Tensor]) -> Tensor:
+    """Size of all curves, plus an entropy term that is small when few curves do most of the work."""
+    total = 0.0
+    for values in connections:
+        size = values.std(0).flatten()
+        part = size / size.sum()
+        total = total + size.sum() - 0.5 * (part * (part + 1e-9).log()).sum()
+    return total
+
+
+def train_curves(
+    make: Callable[[], nn.Module],
+    target: Callable,
+    seeds: range,
+    price: float = 1e-2,
+    steps: int = 1500,
+    points: Float[Tensor, "n n_in"] | None = None,
+) -> list[nn.Module]:
+    """Train one model per seed. Each seed has its own start and its own 200 random points (unless you pass `points`)."""
+    models = []
+    for seed in seeds:
+        t.manual_seed(seed)
+        models.append(make())
+    parameters, buffers = stack_module_state(models)
+    skeleton = copy.deepcopy(models[0]).to("meta")
+    run = vmap(lambda p, b, x: functional_call(skeleton, (p, b), (x,)))
+    if points is None:
+        x = t.stack([sample(200, 2, seed=1000 + seed) for seed in seeds])
+    else:
+        x = points.expand(len(models), *points.shape)
+    y = target(x)
+    optimizer = t.optim.Adam(parameters.values(), lr=0.02)
+    schedule = t.optim.lr_scheduler.OneCycleLR(optimizer, 0.02, total_steps=steps)
+    for step in range(steps):
+        out, connections = run(parameters, buffers, x)
+        loss = ((out - y) ** 2).mean(1).sum()
+        if price and step < 0.8 * steps:
+            loss = loss + price * vmap(curve_price)(connections).sum()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        schedule.step()
+    for k, model in enumerate(models):
+        model.load_state_dict({name: value[k].detach() for name, value in {**parameters, **buffers}.items()})
+    return models
+
+
+def times(x: Float[Tensor, "... 2"]) -> Float[Tensor, "..."]:
+    """The job: multiply the two inputs."""
+    return x[..., 0] * x[..., 1]
+
+
+@t.no_grad()
+def model_error(model: nn.Module, target: Callable, x: Float[Tensor, "n n_in"]) -> float:
+    """Relative error of a model on the points x: 0 = perfect, 1 = as bad as always saying the mean."""
+    y = target(x)
+    return (((model(x)[0] - y) ** 2).mean() / y.var()).item()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## One layer
+
+We start with the smallest KAN there is: two inputs, one output, two curves. Its answer is $\phi_1(x) + \phi_2(y)$.
+
+**Make a prediction first:** we train it on `x · y`. What relative error will it reach? (0 is perfect, 1 is as bad as always answering the mean.)
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+new_points = sample(4000, 2, seed=2)
+one_layer = train_curves(lambda: KAN(2, 1), times, range(4), price=0.0, points=sample(2000, 2, seed=20))
+print("one layer on x*y, relative error on new points:", [round(model_error(net, times, new_points), 3) for net in one_layer])
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_LAYER</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - why does one layer fail?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise. It needs no code.
+> ```
+
+It fails completely, on all four seeds. More bumps wouldn't help. Show why with four points, the corners of a rectangle. For any function $f$ of two inputs define
+
+$$\Delta f = f(x_1, y_1) - f(x_1, y_2) - f(x_2, y_1) + f(x_2, y_2)$$
+
+1. What is $\Delta f$ when $f(x, y) = \phi_1(x) + \phi_2(y)$, for any two curves?
+2. What is $\Delta f$ when $f(x, y) = x \cdot y$? Try the corners $x_1 = y_1 = 1$ and $x_2 = y_2 = -1$ first, then find the general rule.
+3. What does this say about a network that has only curves and sums?
+
+<details>
+<summary>Answer</summary>
+
+1. It is always 0. Each of $\phi_1(x_1), \phi_1(x_2), \phi_2(y_1), \phi_2(y_2)$ appears once with a plus and once with a minus.
+2. For the four corners you get $1 - (-1) - (-1) + 1 = 4$. In general $\Delta f = (x_1 - x_2)(y_1 - y_2)$, which you can check by multiplying out.
+3. The first number is 0 and the second is not, so no choice of two curves can give a product. This is true for *one* layer. With a second layer, a curve acts on a *sum* of curves, and then the four values no longer cancel in this way. So a deeper KAN might manage. But how?
+
+If you did [16.1], you may recognise this. The product is a pure interaction: no sum of single-input parts can carry any of it.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Two layers
+
+Now we add two nodes in the middle. This is the network from the introduction: four curves go into two nodes, and two more curves go to the output.
+
+**Make a prediction first:** will it learn `x · y`? If it does, sketch what the six curves could look like.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+kans = train_curves(lambda: KAN(2, 2, 1), times, range(16))
+kan_errors = [model_error(net, times, new_points) for net in kans]
+x_example = t.tensor([[0.6, -0.5]])
+print(f"seed 0: relative error on new points {kan_errors[0]:.4f}")
+print(f"0.6 * -0.5 = -0.3, and the network says {kans[0](x_example)[0].item():.3f}")
+fig = utils.draw_curves(kans[0], new_points, "All six curves of one trained KAN (seed 0)")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/six_curves.png" width="850">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TWO_LAYERS</pre>
+
+</details>
+
+It learned to multiply. Before you read on, take five minutes with the figure and a pen:
+
+- What shape is each curve? You have seen all of them at school.
+- What arrives at node 1, and what does it send on? What about node 2?
+- Add the two. Why is the result `x · y`?
+
+<details>
+<summary>Hint</summary>
+
+TODO_HINT
+</details>
+
+<details>
+<summary>Answer</summary>
+
+TODO_READ
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## From curves to a formula
+
+Reading a figure by eye is a good start, but you can fool yourself. Let's turn the curves into numbers. We'll allow only two names, *line* and *parabola*, and a curve that fits neither has to say so.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `name_curve`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+You get points `u` along a curve and its values `v`. Fit a straight line by least squares. If it explains more than `threshold` of the variance of `v`, return `("line", coefficients)`. Otherwise fit a parabola and return `("parabola", coefficients)` if that explains enough. If neither does, return `("no name", coefficients)` with the coefficients of the parabola.
+
+Coefficients go from the highest power down, as `np.polyfit(u, v, degree)` returns them. The share of the variance that a fit explains is $R^2 = 1 - \text{var}(v - \text{fit}) / \text{var}(v)$.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def name_curve(u: np.ndarray, v: np.ndarray, threshold: float = 0.95) -> tuple[str, np.ndarray]:
+    """The simplest name that explains more than `threshold` of the variance: line, parabola or no name."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    for degree, name in ((1, "line"), (2, "parabola")):
+        coefficients = np.polyfit(u, v, degree)
+        explained = 1 - np.var(v - np.polyval(coefficients, u)) / np.var(v)
+        if explained > threshold:
+            return name, coefficients
+    return "no name", coefficients
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_name_curve(name_curve)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now we name all six curves, put the named curves together, and let `sympy` multiply everything out.
+
+**Make a prediction first:** which terms will be left when everything is multiplied out? Will the formula contain any $x^2$?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+X, Y = sympy.symbols("x y")
+
+
+@t.no_grad()
+def read_formula(net: KAN, x: Float[Tensor, "n 2"]) -> tuple[list[list[str]], list]:
+    """Name the six curves of a KAN(2, 2, 1). Returns the names, and one formula in x and y for each node's part."""
+    _, (inner, outer) = net(x)
+    arriving = inner.sum(-1)
+    names, parts = [], []
+    for node in range(2):
+        found = [name_curve(x[:, i].numpy(), inner[:, node, i].numpy()) for i in range(2)]
+        found.append(name_curve(arriving[:, node].numpy(), outer[:, 0, node].numpy()))
+        to_formula = lambda coefficients, z: sum(float(c) * z**p for p, c in enumerate(reversed(coefficients)))
+        inside = to_formula(found[0][1], X) + to_formula(found[1][1], Y)
+        names.append([name for name, _ in found])
+        parts.append(to_formula(found[2][1], inside))
+    return names, parts
+
+
+def show(formula) -> str:
+    """Multiply out, round to two digits and drop what rounds to zero."""
+    terms = sympy.Poly(sympy.expand(formula), X, Y).terms()
+    kept = [(powers, round(float(c), 2)) for powers, c in terms if abs(c) >= 0.005]
+    return " ".join(f"{c:+.2f}{'' if powers == (0, 0) else '*' + str(X**powers[0] * Y**powers[1])}" for powers, c in kept)
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def report_formula(net: KAN, label: str) -> None:
+    names, parts = read_formula(net, sample(1000, 2, seed=5))
+    print(label)
+    for node, (three_names, part) in enumerate(zip(names, parts)):
+        print(f"    node {node + 1}: x {three_names[0]}, y {three_names[1]}, to output {three_names[2]}")
+        print(f"            sends on {show(part)}")
+    print(f"    sum:    {show(parts[0] + parts[1])}")
+
+
+report_formula(kans[0], "seed 0")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FORMULA</pre>
+
+</details>
+
+<details>
+<summary>Question: what did the network discover?</summary>
+
+TODO_FORMULA
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Can a formula be wrong?
+
+`name_curve` gives a formula for *any* network, if you ignore the words "no name". So we need a case where the formula should fail. Here is a target without a short formula: a random smooth landscape, made of twelve waves in random directions. We train the same kind of KAN on it and read it in the same way.
+
+`formula_fit` measures how much of the network's own output the formula explains. A value of 1 is perfect.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+wave_generator = t.Generator().manual_seed(0)
+directions = 2.5 * t.randn(12, 2, generator=wave_generator)
+offsets = 2 * t.pi * t.rand(12, generator=wave_generator)
+heights = t.randn(12, generator=wave_generator) / 3
+
+
+def landscape(x: Float[Tensor, "... 2"]) -> Float[Tensor, "..."]:
+    """Twelve random waves, added up."""
+    return (t.sin(x @ directions.T + offsets) * heights).sum(-1)
+
+
+@t.no_grad()
+def formula_fit(net: KAN, x: Float[Tensor, "n 2"]) -> tuple[float, int]:
+    """R^2 of the formula as a prediction of the network, and the number of curves without a name."""
+    names, parts = read_formula(net, sample(1000, 2, seed=5))
+    formula = sympy.lambdify((X, Y), parts[0] + parts[1])
+    network = net(x)[0].numpy()
+    explained = 1 - np.var(network - formula(x[:, 0].numpy(), x[:, 1].numpy())) / np.var(network)
+    return explained, sum(name == "no name" for three_names in names for name in three_names)
+
+
+landscape_kans = train_curves(lambda: KAN(2, 2, 1), landscape, range(4))
+print("target      seed   error of the network   formula explains network   curves without a name")
+for label, target, nets in (("x*y", times, kans[:2]), ("landscape", landscape, landscape_kans)):
+    for seed, net in enumerate(nets):
+        explained, unnamed = formula_fit(net, new_points)
+        print(f"{label:11s} {seed:3d} {model_error(net, target, new_points):17.3f} {explained:24.2f} {unnamed:21d} of 6")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LANDSCAPE</pre>
+
+</details>
+
+<details>
+<summary>Question: the network fits the landscape. Why does the formula fail?</summary>
+
+TODO_LANDSCAPE
+</details>
+
 ## Summary of 2️⃣
-You fitted edge functions, fixed their additive gauge and recovered simple candidate formulas. You also found an honest mismatch between fitting symbolic names at knots and explaining the function everywhere.
+
+TODO_SUM2
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 3️⃣ Build a sparse tree
+# 3️⃣ Who does the multiplying?
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-A regression tree gives an alternative explanation: follow comparisons to reach a constant-valued leaf. Its training criterion is $\mathrm{SSE}/n+\lambda L$, where $L$ is the number of leaves. Splitting a leaf adds one leaf, so a proposed split is worthwhile when its reduction in SSE divided by the **original root sample count** exceeds $\lambda$.
-
-We search all feature/threshold pairs for the best immediate reduction, then recurse. Thresholds are midpoints
-between distinct observed values. Ties break by feature index, then increasing threshold. This is **greedy
-CART-like fitting**, not global optimization of a sparse tree: a temporarily poor split might enable valuable
-deeper structure. The OSDT papers motivate sparse-tree objectives and explicitly address global optimality;
-our baseline does not implement their branch-and-bound solver.
-
-Leaves are dictionaries `{'value': mean_label}`. Split nodes contain `feature`, `threshold`, `left`, `right`; the left branch includes equality. The same schema drives both predictions and printed explanations.
+You trained 16 networks in Part 2 and looked at one. The others started from other random numbers and saw other random points. Let's look at their errors first.
 '''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+good = [seed for seed, error in enumerate(kan_errors) if error < 0.02]
+stuck = [seed for seed in range(16) if seed not in good]
+print("relative error, seeds 0-15:", [round(error, 4) for error in kan_errors])
+print("error below 0.02:", good)
+print("the others:      ", stuck)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ERRORS</pre>
+
+</details>
+
+TODO_STUCK
+
+Did they all learn to multiply in the same way? We could draw six curves for every network, but there is a sharper question. The output is the sum of two parts, one from each node. Somewhere between the inputs and the output, a product appears. **Which node makes it?**
+
+You already have the tool. On the four corners of a rectangle, $\Delta f$ is 0 for everything that is only a sum of curves, and $(x_1 - x_2)(y_1 - y_2)$ for the product. So apply $\Delta$ to the part that *one node* sends to the output. Whatever is left comes from this node's share of the multiplying.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `product_share`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+`parts` is a function that takes points `[n, 2]` and returns what each node sends to the output, `[n, nodes]`. You get two sets of random points, `p` and `q`. The pair `p[k] = (x1, y1)` and `q[k] = (x2, y2)` gives the opposite corners of rectangle `k`.
+
+1. Compute $\Delta$ of every node's part on every rectangle.
+2. Compute the $\Delta$ that a perfect product would have.
+3. Return for each node the slope of the best line through zero that predicts the first from the second: $\text{share} = \sum_k \Delta_k \cdot \text{true}_k \,/ \sum_k \text{true}_k^2$.
+
+A node that computes the whole product gets 1. A node that only adds curves of `x` and `y` gets 0.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def product_share(
+    parts: Callable[[Tensor], Float[Tensor, "n nodes"]], p: Float[Tensor, "n 2"], q: Float[Tensor, "n 2"]
+) -> Float[Tensor, " nodes"]:
+    """How much of x*y does each node compute? Measured on random rectangles with opposite corners p and q."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    p_then_q = t.stack([p[:, 0], q[:, 1]], dim=-1)
+    q_then_p = t.stack([q[:, 0], p[:, 1]], dim=-1)
+    delta = parts(p) - parts(p_then_q) - parts(q_then_p) + parts(q)
+    true = (p[:, 0] - q[:, 0]) * (p[:, 1] - q[:, 1])
+    return (delta * true[:, None]).sum(0) / (true**2).sum()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_product_share(product_share)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The two missing corners mix the points: one takes `x` from `p` and `y` from `q`, the other the reverse. `t.stack([p[:, 0], q[:, 1]], dim=-1)` builds the first.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+In a network that multiplies well, the shares of the two nodes add up to about 1. That much is fixed, because the parts add up to the output. How they split it is not fixed at all. It could be 100 and 0, or 70 and 30, or 150 and −50.
+
+We'll also measure an **ordinary network** with one hidden layer of 16 ReLU neurons, trained on the same job until its error is as small. What a neuron sends to the output is again one part of a sum, so the same function works.
+
+**Make a prediction first:** how will the networks with a small error split the product between their two nodes?
+
+- All of them in the same way.
+- Every network in its own way, with shares spread between 0 and 1.
+- In a few fixed ways.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class OrdinaryNet(nn.Module):
+    """One hidden layer of ReLU neurons, with the same outputs as KAN: (output, [what each neuron sends on])."""
+
+    def __init__(self, hidden: int):
+        super().__init__()
+        self.first, self.last = nn.Linear(2, hidden), nn.Linear(hidden, 1)
+
+    def forward(self, x: Float[Tensor, "batch 2"]) -> tuple[Float[Tensor, " batch"], list[Tensor]]:
+        sent = F.relu(self.first(x))[..., None, :] * self.last.weight
+        return sent.sum(-1)[..., 0] + self.last.bias, [sent]
+
+
+@t.no_grad()
+def shares_of(net: nn.Module) -> Float[Tensor, " nodes"]:
+    """The product share of every node of the last hidden layer."""
+    return product_share(lambda x: net(x)[1][-1][:, 0], sample(4000, 2, seed=3), sample(4000, 2, seed=4))
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ordinary = train_curves(lambda: OrdinaryNet(16), times, range(4), price=0.0, steps=3000)
+shares = t.stack([shares_of(net) for net in kans])
+print("seed   error    node 1   node 2")
+for seed in good:
+    print(f"{seed:3d}  {kan_errors[seed]:7.4f}  {shares[seed, 0]:6.2f}   {shares[seed, 1]:6.2f}")
+for seed, net in enumerate(ordinary):
+    print(f"ordinary net {seed}: error {model_error(net, times, new_points):.4f}, shares {shares_of(net).sort(descending=True).values.numpy().round(2)}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHARES</pre>
+
+</details>
+
+Now look at what the nodes send to the output. Each square below shows a function of `x` (across) and `y` (up). Red is positive, blue is negative.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+PICKS = {"seed 0": 0, "seed 4": 4}
+
+
+@t.no_grad()
+def plot_who_multiplies(picks: dict[str, int]) -> None:
+    """Left: whole output and the two parts for some networks. Right: the shares of all good networks."""
+    grid = utils.square_grid()
+    fig = plt.figure(figsize=(13, 2.75 * len(picks)), layout="constrained")
+    left, right = fig.subfigures(1, 2, width_ratios=(2.1, 1))
+    axes = left.subplots(len(picks), 3)
+    for row, (label, seed) in zip(axes, picks.items()):
+        out, connections = kans[seed](grid)
+        sent = connections[-1][:, 0]
+        utils.heatmap(row[0], out, "whole network")
+        utils.heatmap(row[1], sent[:, 0], f"node 1 sends (share {shares[seed, 0]:.2f})")
+        image = utils.heatmap(row[2], sent[:, 1], f"node 2 sends (share {shares[seed, 1]:.2f})")
+        row[0].set_ylabel(f"{label}\n\ny")
+    left.colorbar(image, ax=axes, shrink=0.6)
+    ax = right.subplots()
+    busier = shares[good].max(-1).values
+    order = busier.argsort(descending=True)
+    for place, k in enumerate(order.tolist()):
+        big, small = busier[k].item(), shares[good][k].min().item()
+        ax.barh(place, big, color=utils.TEAL)
+        ax.barh(place, small, left=big, color=utils.GOLD)
+    ordinary_shares = shares_of(ordinary[0]).sort(descending=True).values
+    ax.barh(len(good) + 0.5, ordinary_shares.clamp(min=0), left=ordinary_shares.clamp(min=0).cumsum(0) - ordinary_shares.clamp(min=0),
+            color=utils.GREY, edgecolor="white")
+    ax.set_yticks([*range(len(good)), len(good) + 0.5], [f"KAN {good[k]}" for k in order.tolist()] + ["ordinary net"])
+    ax.invert_yaxis()
+    ax.set(xlabel="share of the product", title="Who does the multiplying?\n(one block per node)")
+    plt.show()
+
+
+plot_who_multiplies(PICKS)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/who_multiplies.png" width="1150">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+On the left, each row is one network. The first square is the whole output: high where `x` and `y` have the same sign, low where they differ. The next two squares are what each node sends, and they add up to the first (each square is shown with its mean removed). On the right, each bar is one network, and each block in a bar is one node. The bar at the bottom is an ordinary network with 16 neurons.
+</details>
+
+**Question:** the networks agree on every product. On what do they disagree? Write down the two formulas you see.
+
+<details>
+<summary>Answer</summary>
+
+TODO_SIGNATURE
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - why these shares?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 15 minutes on this exercise. It needs no code.
+> ```
+
+TODO_DERIVE
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Who chose these recipes?
+
+There are many ways to write `x · y` with two nodes. Our networks found only a few. One suspect is the job: maybe these are simply the natural ways to multiply. Another suspect is us: we put a price on the curves (`price=1e-2`).
+
+We can separate the two. Train the same 16 networks again, from the same starts and on the same points, with a price that is ten times lower.
+
+**Make a prediction first:** will the shares of the busier node still pile up at the same few values?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+cheap_kans = train_curves(lambda: KAN(2, 2, 1), times, range(16), price=1e-3)
+cheap_errors = [model_error(net, times, new_points) for net in cheap_kans]
+cheap_shares = t.stack([shares_of(net) for net in cheap_kans])
+cheap_good = [seed for seed, error in enumerate(cheap_errors) if error < 0.02]
+busier_node = {
+    "price 0.01": shares[good].max(-1).values.sort().values,
+    "price 0.001": cheap_shares[cheap_good].max(-1).values.sort().values,
+}
+for (label, values), errors in zip(busier_node.items(), (kan_errors, cheap_errors)):
+    print(f"{label}: {len(values)} of 16 have an error below 0.02, median error of all 16: {np.median(errors):.4f}")
+    print("    share of the busier node:", values.numpy().round(2))
+fig, ax = plt.subplots(figsize=(8, 2.2), layout="constrained")
+for y, (label, values) in enumerate(busier_node.items()):
+    ax.scatter(values, y + np.linspace(-0.18, 0.18, len(values)), color=(utils.TEAL, utils.RED)[y], alpha=0.8)
+ax.set_yticks([0, 1], list(busier_node))
+ax.set(xlabel="share of the product computed by the busier node", title="One dot per network", xlim=(0.45, 1.05), ylim=(1.5, -0.5))
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/price_and_recipes.png" width="750">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PRICE</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+TODO_PRICE
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## So what is the formula about?
+
+TODO_ABOUT
+
+## Try it yourself
+
+TODO_TRY
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_seed = 9
+my_price = 1e-3
+
+my_net = train_curves(lambda: KAN(2, 2, 1), times, [my_seed], price=my_price)[0]
+print("error", round(model_error(my_net, times, new_points), 4), "  shares", shares_of(my_net).numpy().round(2))
+report_formula(my_net, f"seed {my_seed}, price {my_price}")
+fig = utils.draw_curves(my_net, new_points, f"seed {my_seed}, price {my_price}")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/try_it.png" width="850">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 3️⃣
+
+TODO_SUM3
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ The same rule as if-statements
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The third model you can read by design is the oldest: a **decision tree**. It asks questions like "is `x` below 0.3?" until it arrives at a leaf, and each leaf holds one number. Anyone can follow it, without knowing what a curve or a node is. In [16.3] you explained the output of a fitted tree after the fact, with TreeSHAP. Here the tree itself is the explanation, so the question becomes how many leaves a reader can keep in mind.
+
+We give a tree and a KAN the same job, a rule with three inputs of which one is useless:
+
+$$\text{output} = x^2 + 0.5\,y \qquad (z \text{ is ignored})$$
+
+## Growing a tree
+
+We grow the tree from the top. Look at all possible questions, take the one that lowers the squared error the most, split the rows into two groups, and repeat in each group. A split adds one leaf, and we charge a **price per leaf**: a split has to lower the mean squared error over *all* rows by more than the price, or we stop there.
+
+This is called **greedy**, because it takes the best next question and never looks two questions ahead. Solvers that search for the best small tree exist (see the Bonus). They are slower.
+
+A leaf is stored as `{"value": mean}`, and a split as `{"feature": index, "threshold": number, "left": tree, "right": tree}`. Rows with a value *up to and including* the threshold go left. We use NumPy in this part.
+'''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -954,35 +2055,38 @@ r'''
 ### Exercise - implement `best_split`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Enumerate all legal one-step splits and return `(feature,threshold,SSE_reduction)`. If no strictly positive gain exists, return `(None,None,0)`. Do not split constant columns or create empty children.
+Try every feature and every threshold halfway between two neighbouring different values of that feature. Return `(feature, threshold, gain)` for the best one, where the gain is the drop in the *sum* of squared errors when each side predicts its own mean. If no split has a gain above `1e-12`, return `(None, None, 0.0)`. On a tie, keep the first one you found (features in order, thresholds from low to high).
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def best_split(inputs, targets):
+def best_split(x: Float[np.ndarray, "rows features"], y: Float[np.ndarray, " rows"]) -> tuple:
+    """The single question that lowers the sum of squared errors the most."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    x=np.asarray(inputs);y=np.asarray(targets,dtype=float)
-    parent=np.sum((y-y.mean())**2)
-    best=(None,None,0.0)
+    def squared_error(values):
+        return ((values - values.mean()) ** 2).sum()
+
+    best = (None, None, 0.0)
+    before = squared_error(y)
     for feature in range(x.shape[1]):
-        unique=np.unique(x[:,feature])
-        for threshold in (unique[:-1]+unique[1:])/2:
-            left=x[:,feature]<=threshold
-            sse=np.sum((y[left]-y[left].mean())**2)+np.sum((y[~left]-y[~left].mean())**2)
-            gain=float(parent-sse)
-            if gain>best[2]+1e-12:
-                best=(feature,float(threshold),gain)
+        values = np.unique(x[:, feature])
+        for threshold in (values[:-1] + values[1:]) / 2:
+            left = x[:, feature] <= threshold
+            gain = before - squared_error(y[left]) - squared_error(y[~left])
+            if gain > best[2] + 1e-12:
+                best = (feature, float(threshold), float(gain))
     return best
     # END SOLUTION
 
@@ -992,540 +2096,251 @@ if MAIN:
     tests.test_best_split(best_split)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Compute within-child sums of squared residuals around each child mean.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-A threshold is an explicit explanatory claim. Exhaustive one-step checking avoids hiding a library tree behind a plot, but it remains only one-step optimal.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_best_split passed!`.
-Inputs `[0,1,2,3]` with labels `[0,0,2,2]` choose threshold `1.5`, reducing SSE by 4.
-
+`np.unique` returns the different values in order. The thresholds are the means of neighbours: `(values[:-1] + values[1:]) / 2`.
 </details>
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `fit_sparse_tree`
+### Exercise - implement `fit_tree`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Recursively choose the best immediate split. Accept it only when global mean-SSE reduction exceeds the extra-leaf penalty. Keep the original `root_count` through recursion and stop at depth zero. A root-only tree has one leaf.
+Grow the tree by calling yourself on the two groups of rows. Stop and return a leaf when `max_depth` is 0, when no split helps, or when the gain divided by `n_total` is not above `price`. `n_total` is the number of rows at the *top* of the tree, so pass it on unchanged.
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def fit_sparse_tree(inputs, targets, penalty=0.01, max_depth=4, root_count=None):
+def fit_tree(
+    x: Float[np.ndarray, "rows features"],
+    y: Float[np.ndarray, " rows"],
+    price: float,
+    max_depth: int = 20,
+    n_total: int | None = None,
+) -> dict:
+    """A greedy regression tree with a price per leaf."""
+    n_total = len(y) if n_total is None else n_total
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    x=np.asarray(inputs);y=np.asarray(targets,dtype=float)
-    root_count=len(y) if root_count is None else root_count
-    leaf={"value":float(y.mean())}
-    if max_depth==0 or len(y)<2:
+    leaf = {"value": float(y.mean())}
+    if max_depth == 0:
         return leaf
-    feature,threshold,gain=best_split(x,y)
-    if feature is None or gain/root_count<=penalty:
+    feature, threshold, gain = best_split(x, y)
+    if feature is None or gain / n_total <= price:
         return leaf
-    left=x[:,feature]<=threshold
-    return {"feature":feature,"threshold":threshold,
-            "left":fit_sparse_tree(x[left],y[left],penalty,max_depth-1,root_count),
-            "right":fit_sparse_tree(x[~left],y[~left],penalty,max_depth-1,root_count)}
+    left = x[:, feature] <= threshold
+    return {
+        "feature": feature,
+        "threshold": threshold,
+        "left": fit_tree(x[left], y[left], price, max_depth - 1, n_total),
+        "right": fit_tree(x[~left], y[~left], price, max_depth - 1, n_total),
+    }
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_fit_sparse_tree(fit_sparse_tree)
+    tests.test_fit_tree(fit_tree)
 # END HIDE
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-The leaf value is always the local label mean; the penalty denominator never becomes the child count.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-Using the child count would silently change the objective with depth and favor unnecessary deep branches.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_fit_sparse_tree passed!`.
-For labels `[0,0,2,2]` on inputs `[0,1,2,3]`, penalty below 1 permits the exact two-leaf tree; penalty 1 or above retains one leaf because ties favor simplicity.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement `predict_tree`
+<details>
+<summary>Hint</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Evaluate the exact dictionary tree, preserving input order. Use the left child for values equal to a threshold. Empty batches should return empty arrays.
+Write the three reasons to stop first. Each returns the same leaf. What remains is one dictionary with two recursive calls.
+</details>
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def predict_tree(tree, inputs):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    x=np.asarray(inputs)
+def predict_tree(tree: dict, x: Float[np.ndarray, "rows features"]) -> Float[np.ndarray, " rows"]:
+    """Follow the questions for every row."""
     if "value" in tree:
-        return np.full(len(x),tree["value"])
-    left=x[:,tree["feature"]]<=tree["threshold"]
-    pred=np.empty(len(x))
-    pred[left]=predict_tree(tree["left"],x[left])
-    pred[~left]=predict_tree(tree["right"],x[~left])
-    return pred
-    # END SOLUTION
+        return np.full(len(x), tree["value"])
+    left = x[:, tree["feature"]] <= tree["threshold"]
+    prediction = np.empty(len(x))
+    prediction[left] = predict_tree(tree["left"], x[left])
+    prediction[~left] = predict_tree(tree["right"], x[~left])
+    return prediction
 
 
-# HIDE
-if MAIN:
-    tests.test_predict_tree(predict_tree)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Partition a batch with a boolean mask, recurse, then fill the original positions.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-Predictions and explanations must refer to the same thresholds. Off-by-one branch semantics can invalidate an otherwise plausible rule list.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_predict_tree passed!`.
-A threshold-0 leaf pair with values -1 and 2 maps inputs `[-.1,0,.1]` to `[-1,-1,2]`.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `tree_leaves`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Count terminal values recursively. Count leaves, not decision nodes, because the objective above charges for terminal rules.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def tree_leaves(tree):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return 1 if "value" in tree else tree_leaves(tree["left"])+tree_leaves(tree["right"])
-    # END SOLUTION
+def count_leaves(tree: dict) -> int:
+    return 1 if "value" in tree else count_leaves(tree["left"]) + count_leaves(tree["right"])
 
 
-# HIDE
-if MAIN:
-    tests.test_tree_leaves(tree_leaves)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-A leaf has one terminal rule; a split combines its two children.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-The complexity axis must correspond to the penalty actually fitted, rather than a convenient but different count.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_tree_leaves passed!`.
-A stump with two terminal predictions has two leaves and one decision node.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `tree_paths`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return a list of `(rule_string,leaf_value)` pairs in left-to-right order. Prefix deeper conditions with `and`. Do not silently drop any branch.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def tree_paths(tree, prefix=""):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
+def print_tree(tree: dict, names: str = "xyz", indent: str = "    ") -> None:
+    """Print the tree as if-statements."""
     if "value" in tree:
-        return [(prefix or "always",tree["value"])]
-    name=f'x{tree["feature"]}'
-    threshold=tree["threshold"]
-    left=(prefix+" and " if prefix else "")+f'{name} <= {threshold:g}'
-    right=(prefix+" and " if prefix else "")+f'{name} > {threshold:g}'
-    return tree_paths(tree["left"],left)+tree_paths(tree["right"],right)
-    # END SOLUTION
+        print(f"{indent}answer {tree['value']:.2f}")
+        return
+    question = f"{names[tree['feature']]} <= {tree['threshold']:.2f}"
+    print(f"{indent}if {question}:")
+    print_tree(tree["left"], names, indent + "    ")
+    print(f"{indent}else:")
+    print_tree(tree["right"], names, indent + "    ")
 
-
-# HIDE
-if MAIN:
-    tests.test_tree_paths(tree_paths)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Use the same comparison direction as `predict_tree`.
-
-</details>
-
-<details><summary>Help - why does this matter?</summary>
-
-A small leaf count is interpretable only if a person can actually read the rules. A rule list gives a concrete check on that claim.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic check prints `All tests in test_tree_paths passed!`.
-The threshold-0 stump produces rules `x0 <= 0` and `x0 > 0`.
-
-</details>
-'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-train_y=train_x[:,0]**2+.5*train_x[:,1]
-small_tree=fit_sparse_tree(train_x,train_y,penalty=.03,max_depth=4)
-large_tree=fit_sparse_tree(train_x,train_y,penalty=0.,max_depth=5)
-for name,tree in [('penalized',small_tree),('unpenalized depth-5',large_tree)]:
-    print(name,'leaves / construction-grid MSE:',tree_leaves(tree),round(mean_squared_error(predict_tree(tree,train_x),train_y),6))
-print('Penalized model rules:')
-for condition,value in tree_paths(small_tree):
-    print(f'  IF {condition} THEN {value:.4f}')
+def curve_and_line(x):
+    """x^2 + y/2. The third input is ignored."""
+    return x[..., 0] ** 2 + 0.5 * x[..., 1]
+
+
+rows, new_rows = sample(200, 3, seed=10), sample(4000, 3, seed=11)
+rows_np, new_np = rows.numpy(), new_rows.numpy()
+small_tree = fit_tree(rows_np, curve_and_line(rows_np), price=0.02)
+print(f"A tree with {count_leaves(small_tree)} leaves, fitted on 200 rows:")
+print_tree(small_tree)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Help - why might a tree need many leaves?</summary>
+<details>
+<summary>Expected output</summary>
 
-The generating function is smooth. Each tree leaf is constant on an axis-aligned region, so matching a square and a slope requires multiple regions. The spline spends coefficients on continuously varying edges; the tree spends leaves on separate regions. Their parameter counts are different currencies, so we will label both rather than rank them with a single unqualified “interpretability” score.
-
-The nuisance feature never improves a split on this exact balanced grid. If your tree repeatedly splits `x2`, check feature indexing, label construction and tie handling before explaining it as discovery.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TREE</pre>
 
 </details>
 
-<details><summary>Expected output from the tree fixture</summary>
+You can check any answer of this tree by hand. Now lower the price step by step, so that the tree may grow, and compare it with a one-layer KAN that is fitted on the same 200 rows. The KAN has three curves, one per input.
 
-The penalized tree has 4 leaves and construction-grid MSE `0.106250`. Its first rule is `x1 <= -0.25`, predicting `0.1250`. The larger depth-five tree has 18 leaves and construction MSE `0.007083`. It still has nonzero error: “unpenalized” does not mean unlimited depth or a globally optimal fit.
-
-</details>
-
-## Summary of 3️⃣
-You built a full inspectable regression tree and its rule printer. The penalty limits immediate split gains; it is not a certificate of a globally optimal sparse tree.
+**Make a prediction first:** with a price of 0, the tree grows until it makes no error at all on the 200 rows. How many leaves will it have? And who will be better on *new* rows, this tree or the KAN?
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 4️⃣ Compare the explanations
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Freeze the comparison before plotting
-
-The construction grid uses five knot values per relevant input and both nuisance signs. The public interpolation grid uses nine evenly spaced values per relevant input and both nuisance signs (162 rows). We do not fit or select models on the interpolation grid. Every reported MSE uses the known analytic target, not the perturbed training labels from part 1.
-
-The following linear baseline is fitted on `[1,x0,x1,x2]`. It cannot represent a square. The
-irrelevant-input-only spline is a negative control; it receives only x2. The fitted additive spline and both
-trees use the same clean construction labels. This comparison isolates **function class and complexity**. Part
-1’s perturbed-label regularization demo has a different label contract and is not inserted as a competing
-nonlinear model.
-
-Before plotting, predict which model has zero construction error yet nonzero interpolation error. Will a symbolic square recovered at the knots reproduce the learned spline between the knots?
-'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-eval_axis = np.linspace(-1.0, 1.0, 9)
-eval_x = np.array(list(product(eval_axis, eval_axis, [-1.0, 1.0])))
-eval_y = eval_x[:, 0] ** 2 + 0.5 * eval_x[:, 1]
-linear_w = np.linalg.lstsq(
-    np.column_stack([np.ones(len(train_x)), train_x]), train_y, rcond=None
-)[0]
-linear_pred = np.column_stack([np.ones(len(eval_x)), eval_x]) @ linear_w
-spline_pred = additive_design(eval_x[:, :2], knots) @ spline_coefficients
-wrong_feature_w = fit_additive_spline(train_x[:, 2:3], train_y, knots)
-wrong_feature_pred = additive_design(eval_x[:, 2:3], knots) @ wrong_feature_w
-symbolic_pred = (
-    square_params[0]
-    + square_params[1] * eval_x[:, 0] ** 2
-    + linear_params[0]
-    + linear_params[1] * eval_x[:, 1]
-    + spline_coefficients[0]
-)
-model_predictions = {
-    'linear baseline': linear_pred,
-    'irrelevant-only control': wrong_feature_pred,
-    'additive spline': spline_pred,
-    'symbolic candidate': symbolic_pred,
-    'penalized tree': predict_tree(small_tree, eval_x),
-    'larger tree': predict_tree(large_tree, eval_x),
-}
-for name, prediction in model_predictions.items():
-    print(f'{name:25s} interpolation MSE {mean_squared_error(prediction, eval_y):.6f}')
-fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-curve = np.linspace(-1.0, 1.0, 101)
-curve_x = np.column_stack([curve, np.zeros_like(curve)])
-learned_edge = edge_values(curve_x, spline_coefficients, knots)[:, 0]
-axes[0].plot(curve, curve**2, 'k--', label='known square oracle')
-axes[0].plot(curve, learned_edge, label='fitted degree-one edge')
-axes[0].plot(curve, wrong_params[0] + wrong_params[1] * curve, ':', label='wrong linear symbolic control')
-axes[0].scatter(knots, square_edge, color='C0', s=25, label='construction knots')
-axes[0].set(
-    xlabel='First input',
-    ylabel='Square-edge contribution',
-    title='An inspectable edge is an approximation',
-)
+def tree_error(tree: dict, x: np.ndarray) -> float:
+    y = curve_and_line(x)
+    return float(np.mean((predict_tree(tree, x) - y) ** 2) / np.var(y))
+
+
+rule_kan = train_curves(lambda: KAN(3, 1), curve_and_line, [0], price=1e-3, points=rows)[0]
+kan_fitted, kan_new = (model_error(rule_kan, curve_and_line, x) for x in (rows, new_rows))
+prices = (0.05, 0.02, 0.01, 0.003, 0.001, 0.0003, 0.0001, 0.0)
+trees = [fit_tree(rows_np, curve_and_line(rows_np), price) for price in prices]
+print("price    leaves   error on the 200 rows   error on new rows")
+for price, tree in zip(prices, trees):
+    print(f"{price:<8g} {count_leaves(tree):4d} {tree_error(tree, rows_np):18.4f} {tree_error(tree, new_np):21.4f}")
+print(f"KAN, 3 curves {kan_fitted:18.4f} {kan_new:21.4f}")
+
+fig, axes = plt.subplots(1, 4, figsize=(14, 3.2), layout="constrained", width_ratios=(1.7, 1, 1, 1))
+leaves = [count_leaves(tree) for tree in trees]
+axes[0].plot(leaves, [tree_error(tree, rows_np) for tree in trees], "o--", color=utils.GREY, label="tree, fitted rows")
+axes[0].plot(leaves, [tree_error(tree, new_np) for tree in trees], "o-", color=utils.RED, label="tree, new rows")
+axes[0].axhline(kan_new, color=utils.TEAL, label="KAN with 3 curves, new rows")
+axes[0].set(xscale="log", xlabel="leaves (how much there is to read)", ylabel="relative error", title="Tree against KAN")
 axes[0].legend(fontsize=8)
-for name in ['linear baseline', 'additive spline', 'penalized tree', 'irrelevant-only control']:
-    axes[1].scatter(eval_y, model_predictions[name], s=12, alpha=0.45, label=name)
-axes[1].plot([-0.5, 1.5], [-0.5, 1.5], 'k--', label='oracle identity')
-axes[1].set(xlabel='Known target', ylabel='Prediction', title='Same public interpolation grid')
-axes[1].legend(fontsize=7)
-names = list(model_predictions)
-errors = [mean_squared_error(model_predictions[name], eval_y) for name in names]
-axes[2].barh(names, errors)
-axes[2].set(
-    xlabel='Mean squared error (162 public rows)',
-    title='Controls beside model-class comparison',
-)
-fig.tight_layout()
+with t.no_grad():
+    sent = rule_kan(new_rows)[1][0][:, 0]
+for i, ax in enumerate(axes[1:]):
+    order = new_rows[:, i].argsort()
+    ax.plot(new_rows[order, i], (sent[:, i] - sent[:, i].mean())[order], color=utils.TEAL, lw=2)
+    ax.set(title=f"KAN: curve of {'xyz'[i]}", xlabel="xyz"[i], ylim=(-0.8, 0.8))
 plt.show()
-print(
-    'Complexity currencies: linear',
-    len(linear_w),
-    'coefficients; spline',
-    len(spline_coefficients),
-    'coefficients;',
-    tree_leaves(small_tree),
-    'and',
-    tree_leaves(large_tree),
-    'tree leaves; symbolic two candidate forms plus fitted scales/offsets.',
-)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/sparse_spline_tree_comparison.png" width="1200">
+<img src="media/tree_against_kan.png" width="1150">
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Expected output from the frozen public interpolation grid</summary>
+<details>
+<summary>Expected output</summary>
 
-<pre style="font-size: 13px">
-linear baseline          MSE 0.140625
-irrelevant-only control  MSE 0.244792
-additive spline          MSE 0.001736
-symbolic candidate       MSE 0.000000
-penalized tree           MSE 0.111047
-larger tree              MSE 0.052662
-</pre>
-
-The spline has nine fitted coefficients. The baseline has four coefficients. Trees have four and eighteen leaves; these are different complexity currencies.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TREES</pre>
 
 </details>
 
-## Interpreting the result
+<details>
+<summary>Question: which of the two models is easier to read?</summary>
 
-<details><summary>Help - what should this figure convince me of?</summary>
-
-The fitted edge follows the square at knots and uses straight lines between them. The dashed oracle bows below
-the segments; the difference is real approximation error. The symbolic candidate recovers the known generating
-formula here, but its exactness follows from the supplied oracle and candidate family, not from naming a plot
-“symbolic regression.” The linear baseline misses the square; the irrelevant-only control misses both relevant
-variables. A larger tree can fit more construction points, but still predicts constants between its
-thresholds.
-
-The comparison does not establish that a KAN is generally more interpretable or accurate than a neural network. It establishes a concrete accounting of what these particular representations expose and where their errors arise. Ask whether the explanation object is a weight, an edge function or a decision rule before comparing its complexity.
-
+TODO_TREE
 </details>
-
-## Try it yourself
-
-The original function is additive. Change it to include `interaction * x0*x1` with coefficient 1. Before running, predict why even an infinitely fine one-layer additive spline cannot represent the new term. Its mixed finite difference is zero, while the target’s mixed finite difference is not. The known polynomial oracle is a baseline with the interaction explicitly included.
 '''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-interaction=1.0  # Change the task, not merely the random seed.
-train_changed=train_y+interaction*train_x[:,0]*train_x[:,1]
-eval_changed=eval_y+interaction*eval_x[:,0]*eval_x[:,1]
-changed_coefficients=fit_additive_spline(train_x[:,:2],train_changed,knots)
-changed_pred=additive_design(eval_x[:,:2],knots)@changed_coefficients
-changed_tree=fit_sparse_tree(train_x,train_changed,penalty=.01,max_depth=5)
-polynomial_oracle=eval_x[:,0]**2+.5*eval_x[:,1]+interaction*eval_x[:,0]*eval_x[:,1]
-print('Changed-task MSE: additive / tree / known polynomial',mean_squared_error(changed_pred,eval_changed),mean_squared_error(predict_tree(changed_tree,eval_x),eval_changed),mean_squared_error(polynomial_oracle,eval_changed))
-fig,axes=plt.subplots(1,2,figsize=(10,4),layout='constrained')
-for ax,pred,title in zip(axes,[changed_pred,polynomial_oracle],['Additive model: missing interaction','Known polynomial control']):
-    residual=(pred-eval_changed).reshape(9,9,2).mean(-1)
-    im=ax.imshow(residual,origin='lower',extent=[-1,1,-1,1],vmin=-1.1,vmax=1.1,cmap='coolwarm')
-    ax.set(xlabel='Second input',ylabel='First input',title=title)
-fig.colorbar(im,ax=list(axes),label='Prediction minus known interaction target')
-plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/additive_missing_interaction.png" width="650">
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Help - an anomaly worth investigating</summary>
+### Exercise - which experiment supports which claim?
 
-Why are the additive edge coefficients essentially unchanged after adding the interaction? On the balanced
-construction grid, `x0*x1` has zero mean conditional on either single input, so it is orthogonal to every
-additive basis column. The residual heatmap therefore retains the interaction’s sign pattern. A deeper KAN can
-compose univariate functions through hidden sums and need not share the one-layer limitation. Do not
-generalize this failure to every KAN.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise. It needs no code.
+> ```
 
-</details>
+Here are five sentences you could write in a report. For each one, name the experiment from this lesson that supports it, or say why nothing here does.
 
-<details><summary>Expected output for interaction coefficient 1</summary>
+1. "The neurons on the left of our picture form a module."
+2. "The price on distance is what makes a network modular."
+3. "This KAN multiplies by adding squares."
+4. "The network discovered how multiplication works."
+5. "KANs are more interpretable than decision trees."
 
-The additive model’s public-grid MSE is `0.175347`; the greedy changed-task tree’s is `0.084855`; the known polynomial control is exactly zero. The additive residual heatmap changes sign in opposite quadrants, while the oracle-control panel stays zero on the same color scale.
+<details>
+<summary>Answer</summary>
 
+TODO_CLAIMS
 </details>
 
 ## Summary of 4️⃣
-You compared visible explanatory objects on the same regression task, then changed the task in a way that violates one model class’s structural assumption. The resulting residual is more informative than a generic accuracy ranking.
 
-## Limitations
-
-The regularizer demo uses an orthogonal, engineered finite feature design and a known nuisance perturbation.
-It does not establish nonlinear BIMT performance, optimize neuron positions or include neuron swaps. The KAN
-component uses one additive layer, a fixed degree-one grid and least-squares coefficients; it omits the
-released pykan cubic-spline/SILU parameterization, multilayer training, grid extension, pruning and full
-symbolic replacement workflow. Its symbolic fit checks two deliberately appropriate candidates and one wrong
-candidate, not open-ended scientific equation discovery. The regression tree is greedy and depth-bounded; no
-OSDT/GOSDT optimality certificate is claimed. Construction and interpolation grids are public teaching
-fixtures. Full native/released-method comparison, independent experimental evaluation and human learner
-acceptance remain pending.
+TODO_SUM4
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1535,136 +2350,125 @@ r'''
 # 🎯 Held-out Quiz
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-A colleague says that every edge left by their distance penalty must be useful. Can you test that claim with the functions you just wrote? Can a greedy tree miss an interaction it can represent?
+Five predictions about models you haven't trained. Each question changes one thing in a run you know. Spend about **25 minutes**: commit to an answer for each question and write one sentence that names a result from the lesson. Then score yourself, and only then run the last cell, which trains the models.
 
-Use the construction grid and targets from the indicated part unless the question replaces them. Every fit below is deterministic. A point between knots can be inside the training range even though its exact coordinates were never used for fitting.
-
-This follows the prediction exercises in [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
-Spend about **25 minutes**. Read the five changes and commit to one answer and a sentence of reasoning for each.
-Name a result from the lesson that informed your prediction. Leave the new runs until after you have scored your answers.
-
-Easy asks you to reuse a familiar calculation. Medium changes one of its assumptions. Hard asks you to predict
-a quantity in a new setting. The four interval questions are worth three points each, with full credit only
-for the correct interval. The ranking earns one point per correctly ordered pair. There are **18 points**.
-Your score stays in this notebook.
+An interval question earns 3 points for the right interval and nothing for any other. The ranking earns one point for each pair in the right order. There are **15 points**.
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Q1. Slide the nuisance feature · Easy · 3 points
+## Q1. The square of a sum · Easy · 3 points
 
-**From the lesson.** Part 1 adds a spurious coefficient of 0.15 from the last whitened feature to each output. With the original positions the distance cost makes both of those weights zero.
+**From the lesson.** One layer of curves can't compute any part of `x · y`. It ended with a relative error of about 1.
 
-**This question changes** where you draw that input. Its column in the data and its nuisance correlation stay exactly the same.
+**This question changes** the target.
 
 ```diff
-- costs = connection_cost([-1., 1., 0.], [-1., 1.])
-+ costs = connection_cost([-1., 1., -1.], [-1., 1.])
-  w = proximal_fit(X, training_components, costs, .08)
+- def times(x): return x[..., 0] * x[..., 1]
++ def square_of_sum(x): return (x[..., 0] + x[..., 1]) ** 2
+  train_curves(lambda: KAN(2, 1), square_of_sum, range(4), price=0.0, points=sample(2000, 2, seed=20))
 ```
 
-What is `abs(w[2, 0])` after the default 80 steps?
+What is the relative error on new points (median of 4 seeds)? You may use that for uniform inputs between −1 and 1 the variance of $x^2$ is 4/45 and the variance of $x \cdot y$ is 1/9.
 
-**a** below 0.01 · **b** 0.01 to 0.04 · **c** 0.04 to 0.06 · **d** 0.06 to 0.09 · **e** at least 0.09
+**a** below 0.05 · **b** 0.05 to 0.3 · **c** 0.3 to 0.55 · **d** 0.55 to 0.85 · **e** at least 0.85
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Q2. A smaller gap · Medium · 3 points
+## Q2. One node, positive inputs · Hard · 3 points
 
-**From the lesson.** The linear segment between neighboring knots follows the chord of the square. At the old midpoint 0.25 it sat 0.0625 above the square.
+**From the lesson.** Some of the 16 KANs got stuck with only one working node. Their relative error on `x · y` was TODO_STUCKRANGE.
 
-**This question changes** the spacing of the knots and the point where you compare the functions. Use one input, with target its square, and fit exactly at the knots.
+**This question changes** the range of the inputs. Both factors now lie between 0.2 and 1, and the network has only *one* node in the middle.
 
 ```diff
-- knots = np.linspace(-1, 1, 5)
-- point = 0.25
-+ knots = np.linspace(-1, 1, 9)
-+ point = 0.125
-  coef = fit_additive_spline(knots[:, None], knots**2, knots)
+- train_curves(lambda: KAN(2, 2, 1), times, range(16))
++ def positive_times(x): return times(0.6 + 0.4 * x)
++ train_curves(lambda: KAN(2, 1, 1), positive_times, range(6), price=1e-3)
 ```
 
-How far **above the true square** is the fitted value at this new midpoint? Give a function-value difference, before squaring it.
+What is the relative error on new points (median of 6 seeds)?
 
-**a** below 0.005 · **b** 0.005 to 0.025 · **c** 0.025 to 0.040 · **d** 0.040 to 0.055 · **e** at least 0.055
+**a** below 0.02 · **b** 0.02 to 0.08 · **c** 0.08 to 0.15 · **d** 0.15 to 0.4 · **e** at least 0.4
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Q3. Put the bend in the right place · Medium · 6 points
+## Q3. A shared step · Medium · 3 points
 
-**From the lesson.** Part 2 recovered the symbolic square exactly at the knots. Part 4 showed why agreement at those points can hide an interpolation error.
+**From the lesson.** In the sparse networks, `find_group` found neurons that you can cut without harming the other output.
 
-**This question changes** the grids at a fixed query. For each of THREE, FIVE and NINE, fit the square on that many evenly spaced knots from −1 to 1. CUSTOM uses five knots with a different positive interior knot.
+**This question changes** the second job. Now *both* outputs need `ab`. The factor keeps the size of output 2 as it was.
 
 ```diff
-- knots = np.linspace(-1, 1, 5)
-+ knots = np.array([-1., -.5, 0., .375, 1.])  # CUSTOM only
-+ point = .375
+- return 3 * t.stack([a * b, c * d], dim=-1)
++ return 3 * t.stack([a * b, (a * b + c * d) / 2**0.5], dim=-1)
 ```
 
-Rank the four **absolute prediction errors** at 0.375, smallest first. Differences of at most 0.01 count as ties.
+We train the sparse recipe with 6 seeds, find the group of output 1 as before, and cut it. What is the relative error of output **2** after this cut (median)?
 
-Use the names THREE, FIVE, NINE and CUSTOM with `<` or `=` between them. Fit a new spline on each grid.
+**a** below 0.1 · **b** 0.1 to 0.35 · **c** 0.35 to 0.7 · **d** 0.7 to 0.9 · **e** at least 0.9
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Q4. A tree with enough room · Hard · 3 points
+## Q4. Four corners · Medium · 3 points
 
-**From the lesson.** The sparse tree takes a split only when its immediate reduction in squared error per root example clears the penalty. A depth-two tree can assign a separate value to each of four corners.
+**From the lesson.** The greedy tree takes a split only if this *one* split lowers the error by more than the price.
 
-**This question changes** the task from Part 4. Remove all additive terms. Use the four combinations of −1 and +1 exactly once, with target the product of the coordinates.
+**This question changes** the rows. FOUR has only the four corners of the square, with the product as the target. LOW and HIGH have five rows, because the first corner is in the data twice.
 
 ```diff
-- tree = fit_sparse_tree(train_x, train_changed, penalty=.01, max_depth=5)
-+ x = np.array([[-1., -1.], [-1., 1.], [1., -1.], [1., 1.]])
-+ tree = fit_sparse_tree(x, x.prod(axis=1), penalty=0., max_depth=2)
++ corners = np.array([[-1., -1.], [-1., 1.], [1., -1.], [1., 1.]])
++ five = corners[[0, 1, 2, 3, 0]]
++ FOUR = fit_tree(corners, corners.prod(1), price=0.0,  max_depth=2)
++ LOW  = fit_tree(five,    five.prod(1),    price=0.02, max_depth=2)
++ HIGH = fit_tree(five,    five.prod(1),    price=0.03, max_depth=2)
 ```
 
-How many leaves does `tree_leaves(tree)` return?
-
-**a** below 1.5 · **b** 1.5 to 2.5 · **c** 2.5 to 3.5 · **d** 3.5 to 4.5 · **e** at least 4.5
+Rank FOUR, LOW and HIGH by their number of leaves, fewest first. Use `<` and `=`, for example `LOW < FOUR = HIGH`.
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Q5. Repeat one row · Hard · 3 points
+## Q5. The price of one leaf · Hard · 3 points
 
-**From the lesson.** The tree compares the gain divided by the original sample count to a penalty. A repeated observation changes the means and the denominator.
+**From the lesson.** A slightly higher price gave a slightly smaller tree and a slightly larger error.
 
-**This question changes** the four-corner training set by adding a second copy of the first row. Keep the four original corners equally weighted for evaluation. Both trees may grow to depth two.
+**This question changes** what we compare: LOW and HIGH from Q4, whose prices differ by 0.01. We score both on the four corners, each counted once.
 
-```diff
-+ x5 = x[[0, 1, 2, 3, 0]]
-+ low = fit_sparse_tree(x5, x5.prod(axis=1), penalty=.02, max_depth=2)
-+ high = fit_sparse_tree(x5, x5.prod(axis=1), penalty=.03, max_depth=2)
-```
+What is the mean squared error of HIGH **minus** that of LOW? (Not divided by the variance.)
 
-Predict the **MSE of high minus the MSE of low** on the original four corners.
-
-**a** below 0 · **b** 0 to 0.02 · **c** 0.02 to 0.1 · **d** 0.1 to 0.8 · **e** at least 0.8
+**a** below 0 · **b** 0 to 0.02 · **c** 0.02 to 0.2 · **d** 0.2 to 0.8 · **e** at least 0.8
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1676,6 +2480,7 @@ r'''
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1683,8 +2488,8 @@ r'''
 my_answers = {
     "Q1": "",  # a to e
     "Q2": "",  # a to e
-    "Q3": "",  # ranking from low to high
-    "Q4": "",  # a to e
+    "Q3": "",  # a to e
+    "Q4": "",  # ranking, fewest leaves first
     "Q5": "",  # a to e
 }
 my_reasons = {
@@ -1695,6 +2500,7 @@ my_reasons = {
     "Q5": "",
 }
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1703,20 +2509,25 @@ r'''
 The next cell contains the key and scores your answers. Fill in the cell above before scrolling down.
 '''
 
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-sys.path.append(str(exercises_dir.parents[1] / "infrastructure" / "extension" / "learner"))
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking
-quiz = Quiz({
-    "Q1": Interval("d", points=3),
-    "Q2": Interval("b", points=3),
-    "Q3": Ranking("CUSTOM < NINE < FIVE < THREE"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("e", points=3),
-})
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("a", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Ranking("FOUR = HIGH < LOW"),
+        "Q5": Interval("e", points=3),
+    }
+)
 quiz.score(my_answers)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1726,60 +2537,44 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal - Q1. Slide the nuisance feature</summary>
+<summary>Reveal - Q1. The square of a sum</summary>
 
-**Answer d.** The edge has magnitude **0.070000**. The weight into the other output is still zero.
-
-**The mental model.** Whitened inputs make the coordinates independent in this fit. At the optimum the nuisance coefficient is shrunk by strength times cost. Moving it to the first output's position changes that cost from 2 to 1. The second output now pays 3.
-
-If you chose a because this feature carries no clean signal, remember what the optimizer sees. It fits the perturbed training labels, with a price set by the positions you supplied.
-
+TODO_R1
 </details>
 
 <details>
-<summary>Reveal - Q2. A smaller gap</summary>
+<summary>Reveal - Q2. One node, positive inputs</summary>
 
-**Answer b.** The fit gives **0.031250** and the square gives **0.015625**, leaving a **0.015625** gap.
-
-**The mental model.** Average the values at 0 and 0.25, then subtract the square of their midpoint. For endpoints a distance $h$ apart this gap is $h^2/4$. Halving the spacing quarters the error.
-
-If you chose c, check whether you reported the interpolated value itself, or halved the old gap only once.
-
+TODO_R2
 </details>
 
 <details>
-<summary>Reveal - Q3. Put the bend in the right place</summary>
+<summary>Reveal - Q3. A shared step</summary>
 
-**Answer** `CUSTOM < NINE < FIVE < THREE`. Absolute errors are **0, 0.015625, 0.046875 and 0.234375**, respectively, to six decimal places.
-
-**The mental model.** At a point $x$ between neighboring knots $a$ and $b$, the chord error for the square is $(x-a)(b-x)$. CUSTOM puts the query directly on a knot. NINE places it at the midpoint of a shorter interval.
-
-If you put NINE first, check how the evaluation point was chosen. Tailoring a grid to one query changes the interpretation of a win there. Freeze both grids before testing on a new set of inputs.
-
+TODO_R3
 </details>
 
 <details>
-<summary>Reveal - Q4. A tree with enough room</summary>
+<summary>Reveal - Q4. Four corners</summary>
 
-**Answer a.** The tree has **one leaf**, predicting 0. Its mean squared error is 1.
+**Answer** `FOUR = HIGH < LOW`: one leaf, one leaf, four leaves.
 
-**The mental model.** Each first split makes two children whose means are both zero. The first step earns no reduction in error. The greedy search never reaches the second step that would make every leaf pure.
+**The mental model.** Every first split of the four corners gives two groups with one +1 and one −1. Both means are 0, as before, so the gain is 0 and the greedy tree stops with a single leaf. It never learns that a second question would make everything right. The repeated corner breaks the tie a little: now the first split gains 2/75 ≈ 0.027 per row. That is above the price of LOW and below the price of HIGH.
 
-If you chose d, you described a tree the model class can express. The result changes if the search is allowed to look ahead.
-
+If you put FOUR last, you described the tree that *exists*. Four leaves are enough for a perfect answer. The greedy search doesn't find it.
 </details>
 
 <details>
-<summary>Reveal - Q5. Repeat one row</summary>
+<summary>Reveal - Q5. The price of one leaf</summary>
 
-**Answer e.** The difference is **1.04**. The 0.02 tree has four leaves and zero error. The 0.03 tree stays at one leaf.
+**Answer e.** The difference is **1.04**. LOW has four leaves and no error. HIGH always answers 0.2, the mean of its five rows, and its error on the four corners is $1 + 0.2^2 = 1.04$.
 
-**The mental model.** The parent mean is $1/5$. Either first split yields a group of three with mean $1/3$ and a group of two with mean 0. The drop in the sum of squared errors is $3(1/3)^2 - 5(1/5)^2 = 2/15$. Dividing by five gives $2/75$, between the two penalties. Once a split is admitted, each child easily earns the next split.
+**The mental model.** The second split is worth far more than the first. The price only has to stop the first one, and the tree loses everything behind it.
 
-If you chose c, you may have reported the gain at the root. The question asks for the final error difference. On the four equally weighted corners the constant predictor pays $1 + (1/5)^2$.
-
+If you chose b or c, you reported how much the *first* split is worth. The question asks for what is lost in the end.
 </details>
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1788,22 +2583,24 @@ If you chose c, you may have reported the gain at the root. The question asks fo
 r'''
 ## What this quiz tested
 
-- A positional prior can preserve a nuisance feature placed near an output.
-- Compare a fitted edge between knots and check whether an evaluation point influenced their placement.
-- A greedy search can stop before it reaches a useful interaction. Count repeated examples before interpreting a rule.
+- A sum of curves catches the additive part of a target and misses the rest. You can calculate how much that is.
+- What one node can compute depends on the range of the inputs, and on which curves are possible there.
+- A module can be real and still be needed by two outputs.
+- A greedy search can stop just before the step that matters.
 
 ### Try it yourself - reproduce one result
 
-Derive the two mean squared errors for a constant prediction of 0.2 on the four original corners and on the five training rows. Which one appears in Q5?
+Compare an answer of 0.2 on the four corners with the same answer on the five rows. Which of the two errors does the tree see while it grows?
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# Optional check. Keep the prediction fixed at 0.2 while changing the frequency of +1.
-for targets in (np.array([1., -1., -1., 1.]), np.array([1., -1., -1., 1., 1.])):
-    print(len(targets), "rows:", mean_squared_error(np.full_like(targets, 0.2), targets))
+for targets in (np.array([1.0, -1.0, -1.0, 1.0]), np.array([1.0, -1.0, -1.0, 1.0, 1.0])):
+    print(len(targets), "rows: mean squared error of the answer 0.2 =", round(float(np.mean((targets - 0.2) ** 2)), 4))
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1812,80 +2609,103 @@ for targets in (np.array([1., -1., -1., 1.]), np.array([1., -1., -1., 1., 1.])):
 r'''
 ## The key runs
 
-These deterministic runs reconstruct the inputs, so edits to your earlier examples will not change the key.
-Each interval and all six pairwise comparisons are checked against the answers above.
-
-<details>
-<summary>Help - how should I read this figure?</summary>
-
-On the left, the nuisance input moved to the left output's location. In the middle, orange measures error at 0.125 and the other bars compare grids at 0.375. On the right each height measures error on the same four corners. Text over each bar reports the number of learned rules.
-
-</details>
+This cell trains the models of the quiz and checks the key.
 '''
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from itertools import product
-grid = np.linspace(-1.0, 1.0, 5)
-construction = np.array(list(product(grid, grid, [-1., 1.])))
-features = np.column_stack([construction[:, 0]**2 - .5, construction[:, 1:]])
-whitened = features / np.sqrt(np.mean(features**2, axis=0))
-components = features[:, :2] * [1., .5]
-components += np.column_stack([.05 * whitened[:, 1] + .15 * whitened[:, 2], .15 * whitened[:, 2]])
-moved_cost = connection_cost([-1., 1., -1.], [-1., 1.])
-moved = proximal_fit(whitened, components, moved_cost, .08)
-def chord_gap(grid, point):
-    coefficients = fit_additive_spline(grid[:, None], grid**2, grid)
-    value = (additive_design(np.array([[point]]), grid) @ coefficients)[0]
-    return float(value - point**2)
-grids = {label: np.linspace(-1., 1., n) for label, n in [("THREE", 3), ("FIVE", 5), ("NINE", 9)]}
-grids["CUSTOM"] = np.array([-1., -.5, 0., .375, 1.])
-ranking_runs = {label: abs(chord_gap(g, .375)) for label, g in grids.items()}
-midpoint_gap = chord_gap(grids["NINE"], .125)
-corners = np.array(list(product([-1., 1.], repeat=2)))
-duplicated = corners[[0, 1, 2, 3, 0]]
-leaves, errors = [], []
-for rows, penalty in [(corners, 0.), (duplicated, .02), (duplicated, .03)]:
-    tree = fit_sparse_tree(rows, rows.prod(axis=1), penalty=penalty, max_depth=2)
-    leaves.append(tree_leaves(tree))
-    errors.append(mean_squared_error(predict_tree(tree, corners), corners.prod(axis=1)))
-interval_runs = {
-    "Q1": (abs(moved[2, 0]), [.01, .04, .06, .09]),
-    "Q2": (midpoint_gap, [.005, .025, .04, .055]),
-    "Q4": (leaves[0], [1.5, 2.5, 3.5, 4.5]),
-    "Q5": (errors[2] - errors[1], [0., .02, .1, .8]),
+def square_of_sum(x):
+    return (x[..., 0] + x[..., 1]) ** 2
+
+
+def positive_times(x):
+    return times(0.6 + 0.4 * x)
+
+
+def shared_step(x):
+    a, b, c, d = x.unbind(-1)
+    return 3 * t.stack([a * b, (a * b + c * d) / 2**0.5], dim=-1)
+
+
+q1_nets = train_curves(lambda: KAN(2, 1), square_of_sum, range(4), price=0.0, points=sample(2000, 2, seed=20))
+q1 = [model_error(net, square_of_sum, new_points) for net in q1_nets]
+q2_nets = train_curves(lambda: KAN(2, 1, 1), positive_times, range(6), price=1e-3)
+q2 = [model_error(net, positive_times, new_points) for net in q2_nets]
+q3 = []
+for net in train_networks(shared_step, {"sparse": RECIPES["sparse"]}, range(6))["sparse"]:
+    found = find_group(net, x_find, shared_step(x_find))
+    q3.append(cut_matrix(net, found, x_test, shared_step(x_test))[0, 1].item())
+
+corners = np.array([[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]])
+five = corners[[0, 1, 2, 3, 0]]
+quiz_trees = {
+    "FOUR": fit_tree(corners, corners.prod(1), price=0.0, max_depth=2),
+    "LOW": fit_tree(five, five.prod(1), price=0.02, max_depth=2),
+    "HIGH": fit_tree(five, five.prod(1), price=0.03, max_depth=2),
 }
-print("Q1 nuisance weights", moved[2])
-print(f"Q2 gap {midpoint_gap:.6f}")
-print("Q3 absolute errors", {name: round(run, 6) for name, run in ranking_runs.items()})
-print("Q4 and Q5 leaf counts", leaves, "MSEs", errors)
-print("Q5 normalized root gain", best_split(duplicated, duplicated.prod(axis=1))[2] / len(duplicated))
-fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
-axes[0].bar(["Left", "Right"], np.abs(moved[2]), color=["C0", "0.65"])
-axes[0].set(title="Q1 · Moving an input", ylabel="Absolute nuisance weight", ylim=(0, .1))
-gaps = {"Q2 midpoint": midpoint_gap, **ranking_runs}
-axes[1].barh(list(gaps), list(gaps.values()), color=["C1", "C0", "C0", "C0", "C2"])
-axes[1].set(title="Q2–3 · One query at a time", xlabel="Absolute error")
-axes[2].bar(["Four rows", "+1, .02", "+1, .03"], errors, color=["0.65", "C2", "C3"])
-for x, (n, mse) in enumerate(zip(leaves, errors, strict=True)):
-    axes[2].text(x, mse + .04, f"{n} leaf" if n == 1 else f"{n} leaves", ha="center")
-axes[2].set(title="Q4–5 · A repeated row", ylabel="Four-corner MSE", ylim=(0, 1.3))
+q4 = {name: count_leaves(tree) for name, tree in quiz_trees.items()}
+corner_error = {name: float(np.mean((predict_tree(tree, corners) - corners.prod(1)) ** 2)) for name, tree in quiz_trees.items()}
+q5 = corner_error["HIGH"] - corner_error["LOW"]
+
+print("Q1 relative error, 4 seeds:            ", [round(v, 3) for v in q1])
+print("Q2 relative error, 6 seeds:            ", [round(v, 4) for v in q2])
+print("Q3 error of output 2 after the cut:    ", [round(v, 2) for v in q3])
+print("Q4 leaves:                             ", q4)
+print(f"Q5 difference:                          {q5:.4f}")
+
+fig, axes = plt.subplots(1, 4, figsize=(14, 3), layout="constrained")
+for ax, values, edges, title in (
+    (axes[0], q1, (0.05, 0.3, 0.55, 0.85), "Q1: one layer on (x + y)²"),
+    (axes[1], q2, (0.02, 0.08, 0.15, 0.4), "Q2: one node, positive inputs"),
+    (axes[2], q3, (0.1, 0.35, 0.7, 0.9), "Q3: output 2 after the cut"),
+):
+    ax.scatter(range(len(values)), values, color=utils.TEAL, zorder=2)
+    ax.axhline(np.median(values), color="black", lw=1.5, label="median")
+    for edge in edges:
+        ax.axhline(edge, color=utils.GREY, ls=":", lw=1)
+    ax.set(title=title, xlabel="seed", ylabel="relative error", ylim=(-0.03, 1.05))
+    ax.legend(loc="upper right", fontsize=8)
+axes[3].bar(list(corner_error), list(corner_error.values()), color=[utils.GREY, utils.TEAL, utils.RED])
+for place, (name, error) in enumerate(corner_error.items()):
+    axes[3].text(place, error + 0.03, f"{q4[name]} leaf" if q4[name] == 1 else f"{q4[name]} leaves", ha="center")
+axes[3].set(title="Q4 and Q5: three trees", ylabel="error on the corners", ylim=(0, 1.3))
 plt.show()
-for number, (value, edges) in interval_runs.items():
+
+for number, value, edges in (
+    ("Q1", np.median(q1), (0.05, 0.3, 0.55, 0.85)),
+    ("Q2", np.median(q2), (0.02, 0.08, 0.15, 0.4)),
+    ("Q3", np.median(q3), (0.1, 0.35, 0.7, 0.9)),
+    ("Q5", q5, (0.0, 0.02, 0.2, 0.8)),
+):
     letter = "abcde"[sum(value >= edge for edge in edges)]
     assert quiz.questions[number].key == letter, (number, value, letter)
-fresh_order = Ranking.from_values(ranking_runs, eps=0.01)
-assert quiz.questions["Q3"].grade(fresh_order.key_text)[0] == 6, fresh_order.key_text
+assert Ranking.from_values(q4, eps=0).key_text == quiz.questions["Q4"].key_text, q4
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/quiz_runs.png" width="1200">
+<img src="media/quiz_runs.png" width="1150">
 '''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+In the first three panels each dot is one seed, the black line is the median, and the dotted lines are the edges between the answers a to e. In the last panel each bar is the error of one tree on the four corners, with its number of leaves above it.
+</details>
+'''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1895,23 +2715,11 @@ r'''
 # ☆ Bonus
 '''
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Try shifting a constant from one spline edge to the other before gauge fixing. Does the sum change? Put both
-input modules at the wrong geometric positions in part 1: which useful edge becomes expensive? Construct a
-target where the best immediate tree split has zero gain but a two-step tree is perfect (XOR is a useful
-clue). Would the greedy fitting rule find it? Would an optimal sparse-tree solver necessarily choose it at
-every leaf penalty?
-
-## Further Reading
-
-- [Liu, Gan and Tegmark, Seeing is Believing: Brain-Inspired Modular Training](https://arxiv.org/abs/2305.08746): geometric connection penalties and neuron rearrangement; the latter is absent from this teaching component.
-- [Liu et al., KAN: Kolmogorov–Arnold Networks](https://arxiv.org/abs/2404.19756): learned univariate edge functions, splines and symbolic interpretability; the existence theorem is not an optimization or generalization guarantee.
-- [Official pykan implementation](https://github.com/KindXiaoming/pykan): released multilayer spline training and symbolic tools; consult its pinned revision before making parity claims.
-- [Hu, Rudin and Seltzer, Optimal Sparse Decision Trees](https://proceedings.neurips.cc/paper/2019/hash/ac52c626afc10d4075708ac4c778ddfc-Abstract.html): sparse-tree objectives and global optimization for binary variables.
-- [Lin et al., Generalized and Scalable Optimal Sparse Decision Trees](https://proceedings.mlr.press/v119/lin20g.html): generalized objectives and continuous variables; substantially beyond our greedy baseline.
+TODO_BONUS
 '''
-
