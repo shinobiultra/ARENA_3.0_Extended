@@ -86,37 +86,6 @@ def test_pcd_loss(pcd_loss: Callable, PCD: type):
     print("All tests in `test_pcd_loss` passed!")
 
 
-def test_train_bottleneck(train_bottleneck: Callable, PCD: type, pcd_loss: Callable):
-    t.manual_seed(0)
-    acts = t.randn(512, 8)
-    targets = t.stack([(acts[:, :2] @ t.randn(2, 4)).log_softmax(-1) for _ in range(2)], dim=1)  # 2 questions
-    pcd = PCD(d_model=8, n_latents=6, k=3, n_questions=2, n_answers=4, d_hidden=32)
-    losses = train_bottleneck(pcd, pcd_loss, acts, targets, n_steps=300, batch_size=64, lr=3e-3)
-    assert len(losses) == 300, f"Should return one loss per step, got {len(losses)}"
-    assert np.mean(losses[-20:]) < 0.5 * np.mean(losses[:20]), "The loss should go down substantially on an easy problem"
-    # targets=None must also work (for the SAE): the loss function should then receive None as its third argument
-    seen = []
-
-    def loss_fn(model, acts_batch, targets_batch):
-        seen.append(targets_batch)
-        return model.encode(acts_batch).sum()
-
-    train_bottleneck(pcd, loss_fn, acts, None, n_steps=2, batch_size=8)
-    assert len(seen) == 2 and all(y is None for y in seen), "With targets=None, loss_fn should be called with None as targets"
-    print("All tests in `test_train_bottleneck` passed!")
-
-
-def test_latent_alignment(latent_alignment: Callable):
-    t.manual_seed(0)
-    W_enc, true_dirs = t.randn(12, 5), t.randn(7, 12)
-    out = latent_alignment(W_enc, true_dirs)
-    assert out.shape == (7, 5), f"Expected shape (n_true, n_latents) = (7, 5), got {tuple(out.shape)}"
-    expected = F.cosine_similarity(true_dirs[:, None, :], W_enc.T[None, :, :], dim=-1)
-    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-5)
-    t.testing.assert_close(latent_alignment(3 * W_enc, 0.1 * true_dirs), out, atol=1e-5, rtol=1e-5, msg="Should be scale-invariant")
-    print("All tests in `test_latent_alignment` passed!")
-
-
 def test_topk_sae(TopKSAE: type, sae_loss: Callable):
     t.manual_seed(0)
     sae = TopKSAE(d_model=10, n_latents=6, k=2)
@@ -192,15 +161,6 @@ def test_readout_accuracy(readout_accuracy: Callable):
     print("All tests in `test_readout_accuracy` passed!")
 
 
-def test_shuffled_label_readout(shuffled_label_readout: Callable):
-    t.manual_seed(0)
-    X_train, X_test = t.randn(2000, 4), t.randn(1000, 4)
-    y_train, y_test = (X_train[:, 0] > 0).float(), (X_test[:, 0] > 0).float()
-    result = shuffled_label_readout(X_train, y_train, X_test, y_test, n_shuffles=5, seed=0)
-    assert abs(result - 0.5) < 0.06, f"With shuffled training labels, held-out accuracy should be near 0.5, got {result:.3f}"
-    print("All tests in `test_shuffled_label_readout` passed!")
-
-
 def test_last_token_logprobs_and_acts(last_token_logprobs_and_acts: Callable, model: HookedTransformer):
     prompts = ["The queen won the prize.", "Yesterday, Mary and Anna lost the big game in the park."]
     probe, layer = " After that,", 5
@@ -217,46 +177,6 @@ def test_last_token_logprobs_and_acts(last_token_logprobs_and_acts: Callable, mo
                                msg="acts should be resid_pre[read_layer] at the final token of the *prompt*")
     assert not model.hook_dict[f"blocks.{layer}.hook_resid_pre"].fwd_hooks, "A hook was left attached to the model"
     print("All tests in `test_last_token_logprobs_and_acts` passed!")
-
-
-def test_restrict_to_answer_vocab(restrict_to_answer_vocab: Callable):
-    t.manual_seed(0)
-    logprobs = t.randn(3, 2, 50).log_softmax(-1)
-    ids = t.tensor([4, 17, 9])
-    out = restrict_to_answer_vocab(logprobs, ids)
-    assert out.shape == (3, 2, 4), f"Expected shape (..., n_answers + 1) = (3, 2, 4), got {tuple(out.shape)}"
-    t.testing.assert_close(out[..., :3], logprobs[..., ids], atol=1e-5, rtol=1e-5)
-    other = 1 - logprobs.exp()[..., ids].sum(-1)
-    t.testing.assert_close(out[..., 3].exp(), other, atol=1e-5, rtol=1e-5, msg="The last entry should be the remaining probability")
-    t.testing.assert_close(out.exp().sum(-1), t.ones(3, 2), atol=1e-4, rtol=1e-4)
-    full = t.full((1, 5), -1e9)
-    full[0, 2] = 0.0  # all mass on token 2
-    assert t.isfinite(restrict_to_answer_vocab(full.log_softmax(-1), t.tensor([2, 3]))).all(), "Clamp to avoid log(0)"
-    print("All tests in `test_restrict_to_answer_vocab` passed!")
-
-
-def test_latent_dashboard(latent_dashboard: Callable):
-    z = t.tensor([[0.0, 1.0], [2.0, 0.0], [1.0, 0.0], [0.0, 3.0]])
-    prompts = ["a", "b", "c", "d"]
-    df = latent_dashboard(z, prompts, n_top=2)
-    assert isinstance(df, pd.DataFrame) and len(df) == 2, "Should return a DataFrame with one row per latent"
-    assert abs(df.loc[0, "freq"] - 0.5) < 1e-6 and abs(df.loc[1, "freq"] - 0.5) < 1e-6, "freq should be the fraction of examples with z > 0"
-    assert list(df.loc[0, ["top 1", "top 2"]]) == ["b", "c"], f"Wrong top prompts for latent 0: {list(df.loc[0])}"
-    assert list(df.loc[1, ["top 1", "top 2"]]) == ["d", "a"], f"Wrong top prompts for latent 1: {list(df.loc[1])}"
-    print("All tests in `test_latent_dashboard` passed!")
-
-
-def test_latent_group_aurocs(latent_group_aurocs: Callable, auroc: Callable):
-    t.manual_seed(0)
-    z = t.relu(t.randn(50, 3))
-    groups = {"a": (t.rand(50) < 0.5).float(), "b": (z[:, 1] > 0.3).float()}
-    out = latent_group_aurocs(z, groups)
-    assert out.shape == (3, 2), f"Expected shape (n_latents, n_groups) = (3, 2), got {tuple(out.shape)}"
-    for j in range(3):
-        for g, (name, labels) in enumerate(groups.items()):
-            expected = roc_auc_score(labels.numpy(), z[:, j].numpy())
-            assert abs(out[j, g].item() - expected) < 1e-5, f"Wrong AUROC for latent {j}, group {name}"
-    print("All tests in `test_latent_group_aurocs` passed!")
 
 
 def test_concept_vector(concept_vector: Callable):
@@ -283,93 +203,116 @@ def test_planted_effects(planted_effects: Callable):
     print("All tests in `test_planted_effects` passed!")
 
 
-def test_make_edits(make_edits: Callable, PCD: type, concept_vector: Callable):
-    t.manual_seed(0)
-    pcd = PCD(d_model=8, n_latents=5, k=2, n_questions=2, n_answers=3, d_hidden=8)
-    with t.no_grad():
-        pcd.b_pre.normal_()
-    acts = t.randn(200, 8)
-    z = pcd.encode(acts).detach()
-    j = int(((z > 0).float().mean(0) - 0.5).abs().argmin())  # a latent that is on for some examples and off for others
-    edits = make_edits(pcd, acts, z, j, seed=0)
-    assert set(edits) == {"encoder direction", "effect vector", "random vector"}, f"Unexpected keys {set(edits)}"
-    w_hat = F.normalize(pcd.W_enc[:, j].detach(), dim=0)
-    off_value = ((acts[z[:, j] == 0] - pcd.b_pre.detach()) @ w_hat).mean()
-    test = t.randn(3, 4, 8)  # edits should work with any leading dimensions
-    edited = edits["encoder direction"](test)
-    assert edited.shape == test.shape
-    t.testing.assert_close((edited - pcd.b_pre.detach()) @ w_hat, off_value.expand(3, 4), atol=1e-5, rtol=1e-5,
-                           msg="After the encoder-direction edit, the projection should equal its mean over inactive examples")
-    diff = edited - test
-    t.testing.assert_close(diff - (diff @ w_hat)[..., None] * w_hat, t.zeros_like(diff), atol=1e-5, rtol=1e-5,
-                           msg="The encoder-direction edit should only move activations along w_hat")
-    v = concept_vector(acts, z, j)
-    t.testing.assert_close(edits["effect vector"](test), test - v, atol=1e-5, rtol=1e-5)
-    r = test - edits["random vector"](test)
-    t.testing.assert_close(r[0, 0].norm(), v.norm(), atol=1e-4, rtol=1e-4, msg="The random vector should have the same norm as the effect vector")
-    assert F.cosine_similarity(r[0, 0], v, dim=0).abs() < 0.9, "The random vector shouldn't be (anti)parallel to the effect vector"
-    print("All tests in `test_make_edits` passed!")
-
-
 def test_behaviour_under_edit(behaviour_under_edit: Callable, model: HookedTransformer, prompts: list[str], clean_expected: t.Tensor):
     clean = behaviour_under_edit(model, prompts, None)
     assert clean.shape == clean_expected.shape, f"Expected shape {tuple(clean_expected.shape)}, got {tuple(clean.shape)}"
-    t.testing.assert_close(clean, clean_expected, atol=2e-3, rtol=2e-3, msg="With no edit, the output should match the clean behaviour")
-    identity = behaviour_under_edit(model, prompts, lambda x: x.clone(), "all", batch_size=2)
-    t.testing.assert_close(identity, clean_expected, atol=2e-3, rtol=2e-3, msg="An identity edit (with batch_size=2) should change nothing")
-    zeroed = behaviour_under_edit(model, prompts, lambda x: 0 * x, "read")
-    assert not t.allclose(zeroed[:, 0], clean_expected[:, 0], atol=1e-2), "Zeroing the read position should change the next-token prediction there"
-    # Compare a padded batch against one story at a time. Locate each full stop before adding any probe.
+    t.testing.assert_close(clean, clean_expected, atol=2e-3, rtol=2e-3, msg="With no edit, the output should match the untouched behaviour")
+    identity = behaviour_under_edit(model, prompts, lambda x: x.clone(), "everywhere", batch_size=2)
+    t.testing.assert_close(identity, clean_expected, atol=2e-3, rtol=2e-3, msg="An edit that changes nothing (with batch_size=2) should give the untouched behaviour")
+    # A padded batch of two stories of different length, against one story at a time with the edited tokens written out by hand
     stories = ["Ada left.", "The others all stayed behind."]
-    expected = {}
-    for scope in ("read", "all"):
+    layer = min(10, model.cfg.n_layers - 1)
+    tokens_of = {
+        "everywhere": lambda stop, seq: range(seq),
+        "full stop": lambda stop, seq: [stop],
+        "all but the full stop": lambda stop, seq: [i for i in range(seq) if i != stop],
+        "story": lambda stop, seq: range(stop),
+        "last token": lambda stop, seq: [seq - 1],
+    }
+    results = {}
+    for place, positions in tokens_of.items():
         rows = []
         for story in stories:
             stop = model.to_tokens([story]).shape[1] - 1
 
             def zero_hook(resid, hook):
                 out = resid.clone()
-                if scope == "read":
-                    out[:, stop] = 0
-                else:
-                    out.zero_()
+                out[:, list(positions(stop, resid.shape[1]))] = 0
                 return out
 
-            with model.hooks(fwd_hooks=[("blocks.10.hook_resid_pre", zero_hook)]):
-                rows.append(behaviour_under_edit(model, [story], None))
-        expected[scope] = t.cat(rows)
-        actual = behaviour_under_edit(model, stories, t.zeros_like, scope, batch_size=2)
+            with model.hooks(fwd_hooks=[(f"blocks.{layer}.hook_resid_pre", zero_hook)]):
+                rows.append(behaviour_under_edit(model, [story], None, layer=layer))
+        results[place] = behaviour_under_edit(model, stories, t.zeros_like, place, layer=layer, batch_size=2)
         t.testing.assert_close(
-            actual, expected[scope], atol=2e-3, rtol=2e-3,
-            msg=f"Check the {scope!r} edit on unequal-length stories, including probes after the full stop.",
+            results[place], t.cat(rows), atol=2e-3, rtol=2e-3,
+            msg=f"Wrong result for place {place!r} on two stories of different length. Is the full stop found from the story alone, and the last token from story + probe?",
         )
-    assert not t.allclose(expected["read"][:, 1:], expected["all"][:, 1:], atol=1e-2)
+    assert not t.allclose(results["full stop"], results["everywhere"], atol=1e-2), "`place` should change which tokens are edited"
     hooks_left = [name for name, hp in model.hook_dict.items() if hp.fwd_hooks]
     assert not hooks_left, f"Hooks were left attached: {hooks_left}"
     print("All tests in `test_behaviour_under_edit` passed!")
 
 
-def test_faithfulness_summary(faithfulness_summary: Callable):
-    t.manual_seed(0)
-    clean = t.randn(6, 2, 5).log_softmax(-1)
-    edited = (clean + t.randn(6, 2, 5)).log_softmax(-1)
-    out = faithfulness_summary(clean, edited, clean, edited)
-    assert set(out) == {"actual KL", "predicted KL", "r"}, f"Unexpected keys {set(out)}"
-    expected_kl = F.kl_div(edited.reshape(-1, 5), clean.reshape(-1, 5), log_target=True, reduction="batchmean").item()
-    assert abs(out["actual KL"] - expected_kl) < 1e-5 and abs(out["predicted KL"] - expected_kl) < 1e-5
-    assert abs(out["r"] - 1.0) < 1e-5, "Identical predicted and actual changes should have correlation 1"
-    other = (clean + t.randn(6, 2, 5)).log_softmax(-1)
-    out2 = faithfulness_summary(clean, edited, clean, other, min_prob=0.0)
-    mask = t.ones(6, 2, 4, dtype=t.bool)
-    d_pred, d_act = (other - clean)[..., :-1][mask], (edited - clean)[..., :-1][mask]
-    expected_r = np.corrcoef(d_pred.numpy(), d_act.numpy())[0, 1]
-    assert abs(out2["r"] - expected_r) < 1e-4, "r should be computed over the answer tokens only (excluding the final 'other' bucket)"
-    # The first two log-prob changes have the same ordering. A rare answer reverses the correlation.
-    p = t.tensor([[[0.48, 0.50, 0.005, 0.015]]]).log()
-    q = t.tensor([[[0.47, 0.45, 0.065, 0.015]]]).log()
-    u = t.tensor([[[0.50, 0.48, 0.001, 0.019]]]).log()
-    filtered = faithfulness_summary(p, q, p, u, min_prob=0.02)
-    assert abs(filtered["r"] - 1) < 1e-5, "Select answer tokens using their clean model probability"
-    wider = faithfulness_summary(p, q, p, u, min_prob=0.003)
-    assert wider["r"] < -0.99, "Lowering min_prob should bring the discordant rare answer back in"
-    print("All tests in `test_faithfulness_summary` passed!")
+def test_split_by_place(split_by_place: Callable):
+    t.manual_seed(7501)  # not 0: with the default seed, a solution's own random draws would reproduce this test's v
+    d_model, places = 16, ["everywhere", "full stop", "all but the full stop"]
+    n_tokens = {"everywhere": 5, "full stop": 1, "all but the full stop": 4}
+    acts, W = t.randn(4, d_model), t.randn(d_model, 2 * 3)
+    v = 3.0 * t.randn(d_model)
+    calls = []
+
+    def run(edit, place):
+        """A toy model whose answer moves with every edited token."""
+        moved = t.zeros_like(acts) if edit is None else (edit(acts.clone()) - acts) * n_tokens[place]
+        out = ((acts + moved) @ W).reshape(4, 2, 3).log_softmax(-1)
+        if edit is not None:
+            calls.append((place, -(edit(t.zeros(1, d_model)))[0], out))
+        return out
+
+    clean = run(None, "everywhere")
+    n_random = 4
+    changes = split_by_place(run, v.clone(), places, n_random=n_random)
+    assert set(changes) == set(places), f"Expected one entry per place, got {list(changes)}"
+    for place in places:
+        assert {"vector", "random"} <= set(changes[place]), f"Each place needs 'vector' and 'random', got {list(changes[place])}"
+        expected = ((acts - n_tokens[place] * v) @ W).reshape(4, 2, 3).log_softmax(-1) - clean
+        t.testing.assert_close(changes[place]["vector"], expected, atol=1e-4, rtol=1e-4,
+                               msg=f"'vector' at {place!r} should be the change in log-probs (edited minus untouched) when v is SUBTRACTED at that place")
+        control = changes[place]["random"]
+        assert control.shape == (n_random, *clean.shape), f"'random' should have shape (n_random, *log-probs) = {(n_random, *clean.shape)}, got {tuple(control.shape)}"
+        here = [(vec, out - clean) for where, vec, out in calls if where == place and not t.allclose(vec, v, atol=1e-4)]
+        used = []
+        for i in range(n_random):
+            match = [k for k, (_, change) in enumerate(here) if t.allclose(change, control[i], atol=1e-5)]
+            assert match, f"The random control for {place!r} should be run at {place!r}, the same tokens as the effect vector, and compared with the untouched run"
+            used.append(here[match[0]][0])
+        for vec in used:
+            assert abs(vec.norm() - v.norm()) < 1e-3 * v.norm(), f"Every random vector should be as long as v ({v.norm():.2f}), got {vec.norm():.2f}"
+            assert abs(F.cosine_similarity(vec, v, dim=0)) < 0.95, "A random vector should not point along v"
+        assert all(not t.allclose(used[0], vec, atol=1e-3) for vec in used[1:]), "The random vectors should differ from each other"
+    print("All tests in `test_split_by_place` passed!")
+
+
+def test_swap_activations(swap_activations: Callable, last_logprobs: Callable, model: HookedTransformer):
+    stories = ["Yesterday, the queen heard the news.", "The king lost."]
+    donors = ["Yesterday, the king heard the news.", "The queen lost."]
+    tokens, donor_tokens = model.to_tokens(stories), model.to_tokens(donors)
+    assert tokens.shape == donor_tokens.shape
+    differs, layer = tokens != donor_tokens, model.cfg.n_layers // 2
+    clean, donor = last_logprobs(model, tokens), last_logprobs(model, donor_tokens)
+    nothing = swap_activations(model, tokens, donor_tokens, t.zeros_like(differs), layer)
+    assert nothing.shape == clean.shape, f"Expected shape {tuple(clean.shape)}, got {tuple(nothing.shape)}"
+    t.testing.assert_close(nothing, clean, atol=1e-3, rtol=1e-3, msg="An empty mask should give the untouched run on `tokens`")
+    t.testing.assert_close(swap_activations(model, tokens, donor_tokens, differs, 0), donor, atol=1e-3, rtol=1e-3,
+                           msg="At layer 0, swapping the tokens that differ should give exactly the donor's answer")
+    # In the middle of the model: one row at a time, with the swap written out by hand
+    last = (tokens[:, 1:] != model.tokenizer.pad_token_id).sum(1)
+    mask = t.zeros_like(differs)
+    mask[t.arange(2), last] = True
+    actual = swap_activations(model, tokens, donor_tokens, mask, layer)
+    name = f"blocks.{layer}.hook_resid_pre"
+    for i in range(2):
+        length = int(last[i]) + 1
+        _, cache = model.run_with_cache(donor_tokens[i : i + 1, :length], names_filter=name)
+
+        def by_hand(resid, hook):
+            resid = resid.clone()
+            resid[0, length - 1] = cache[name][0, length - 1]
+            return resid
+
+        logits = model.run_with_hooks(tokens[i : i + 1, :length], fwd_hooks=[(name, by_hand)])
+        t.testing.assert_close(actual[i], logits[0, -1].log_softmax(-1), atol=1e-3, rtol=1e-3,
+                               msg="Only the masked tokens should come from the donor, at the given layer")
+    hooks_left = [name for name, hp in model.hook_dict.items() if hp.fwd_hooks]
+    assert not hooks_left, f"Hooks were left attached: {hooks_left}"
+    print("All tests in `test_swap_activations` passed!")
