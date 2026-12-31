@@ -27,93 +27,90 @@ print(f"torch={t.__version__} | device={device}")
 
 # %%
 
-def exact_edge_patch_scores(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric) -> t.Tensor:
-    """Exact effect of patching each source -> receiver edge. `metric` maps the receivers to a number."""
-    receivers = clean_src @ edges
-    base = metric(receivers)
-    scores = t.zeros_like(edges)
-    for i in range(edges.shape[0]):
-        for j in range(edges.shape[1]):
-            patched = receivers.clone()
-            patched[j] -= edges[i, j] * (clean_src[i] - corrupt_src[i])
-            scores[i, j] = base - metric(patched)
-    return scores
-
-
 if MAIN:
-    tests.test_exact_edge_patch_scores(exact_edge_patch_scores)
+    model = utils.load_gpt2(device)
+    are_id, is_id = utils.token_id(model, " are"), utils.token_id(model, " is")
+
+    def metric_fn(logits):
+        return utils.agreement_metric(logits, are_id, is_id)
+
+    for text in ("The keys to the cabinet", "The key to the cabinet"):
+        with t.no_grad():
+            probs = model(text)[0, -1].softmax(-1)
+        top = ", ".join(f"{model.to_string(i)!r} {probs[i]:.1%}" for i in probs.topk(5).indices)
+        print(f"{text!r}: are {probs[are_id]:.1%}, is {probs[is_id]:.1%}   (top 5: {top})")
+
+    N_PAIRS = 100
+    find_plural, find_singular = utils.agreement_prompts(model, utils.DISCOVERY_NOUNS, n=N_PAIRS, seed=0)
+    test_plural, test_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, n=N_PAIRS, seed=1)
+    for name, plural, singular in (
+        ("discovery", find_plural, find_singular),
+        ("held-out", test_plural, test_singular),
+    ):
+        with t.no_grad():
+            m_p, m_s = metric_fn(model(plural)), metric_fn(model(singular))
+        print(
+            f"{name:9s} pairs: mean metric {m_p.mean():+.2f} after a plural subject (above 0 on {(m_p > 0).float().mean():.0%}), "
+            f"{m_s.mean():+.2f} after a singular one (below 0 on {(m_s < 0).float().mean():.0%})"
+        )
 
 # %%
 
-def edge_scores_ig(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric, steps: int = 1) -> t.Tensor:
-    """Gradient estimate of every edge's effect, averaged over `steps` points from corrupt to clean."""
-    r_clean, r_corrupt = clean_src @ edges, corrupt_src @ edges
-    grad_sum = t.zeros_like(r_clean)
-    for k in range(1, steps + 1):
-        point = (r_corrupt + k / steps * (r_clean - r_corrupt)).requires_grad_(True)
-        grad_sum += t.autograd.grad(metric(point), point)[0]
-    grad = grad_sum / steps
-    return (clean_src - corrupt_src)[:, None] * edges * grad[None, :]
+def recovered_share(m_patched: t.Tensor, m_plural: t.Tensor, m_singular: t.Tensor) -> float:
+    """Share of the plural-minus-singular gap in the mean metric that a patched singular run gets back."""
+    return ((m_patched.mean() - m_singular.mean()) / (m_plural.mean() - m_singular.mean())).item()
 
 
 if MAIN:
-    tests.test_edge_scores_ig(edge_scores_ig)
+
+    @t.no_grad()
+    def metric_from(resid: t.Tensor, layer: int) -> t.Tensor:
+        """Continue GPT-2 from `resid`, the residual stream before block `layer`. Returns the metric per prompt."""
+        return metric_fn(utils.logits_from(model, resid, layer))
+
+    find_plural_resid = utils.resid_cache(model, find_plural)
+    find_singular_resid = utils.resid_cache(model, find_singular)
+    print(f"{len(find_plural_resid)} layers, each {tuple(find_plural_resid[0].shape)}")
 
 # %%
 
-KAPPA = 3.0
+def rescue_map(metric_from, plural_resid: dict[int, t.Tensor], singular_resid: dict[int, t.Tensor]) -> t.Tensor:
+    """Recovered share for each (layer, position) when only that residual vector comes from the plural run."""
+    m_plural, m_singular = metric_from(plural_resid[0], 0), metric_from(singular_resid[0], 0)
+    shares = t.zeros(len(singular_resid), singular_resid[0].shape[1])
+    for layer in range(shares.shape[0]):
+        for position in range(shares.shape[1]):
+            patched = singular_resid[layer].clone()
+            patched[:, position] = plural_resid[layer][:, position]
+            shares[layer, position] = recovered_share(metric_from(patched, layer), m_plural, m_singular)
+    return shares
+
+
 if MAIN:
+    tests.test_rescue_map(rescue_map)
 
-    def toy_readout(receivers, scale=KAPPA):
-        return utils.toy_metric(receivers, scale)
+# %%
 
-    exact = exact_edge_patch_scores(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout)
-    eap = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1)
-    ig = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1000)
-    planted = {"0 -> 0": (0, 0), "1 -> 1": (1, 1), "4 -> 0": (4, 0)}
-    table = pd.DataFrame(
-        {
-            name: {"exact": exact[ij].item(), "EAP": eap[ij].item(), "IG (1000 steps)": ig[ij].item()}
-            for name, ij in planted.items()
-        }
-    ).T
-    display(table.round(4))
-    print(f"largest error over all 24 edges: EAP {(eap - exact).abs().max():.4f}, IG {(ig - exact).abs().max():.2e}")
-
-    fig, ax = plt.subplots(figsize=(5.5, 5), constrained_layout=True)
-    ax.plot([-1, 1], [-1, 1], color="gray", lw=1, label="exact")
-    ax.scatter(exact.flatten(), eap.flatten(), s=60, color="#c8553d", label="EAP (1 step)")
-    ax.scatter(exact.flatten(), ig.flatten(), s=22, color="#2a6f97", label="IG (1000 steps)")
-    ax.set(xlabel="exact patching effect", ylabel="estimate", title="Edge effects on the planted circuit")
-    ax.legend(frameon=False)
+if MAIN:
+    route = rescue_map(metric_from, find_plural_resid, find_singular_resid)
+    token_names = ["The", "key(s)", "to, near, ...", "the", "cabinet, ..."]
+    fig = utils.plot_token_map(
+        route[:, 1:], token_names, title=f'Rescue of "The key to the cabinet" (mean of {N_PAIRS} sentences)'
+    )
     plt.show()
 
 # %%
 
 if MAIN:
-    model = utils.load_gpt2(device)
-    saes = utils.load_saes(device)
-    clean_tokens, corrupt_tokens, are_id, is_id = utils.agreement_prompts(model, "prep", n=300)
-    clean_tokens, corrupt_tokens = clean_tokens.to(device), corrupt_tokens.to(device)
-    N_DISCOVER = 150
-    discover = slice(0, N_DISCOVER)
-    heldout = slice(N_DISCOVER, None)
+    my_plural = "The dogs on the old wooden bridge"
+    my_singular = "The dog on the old wooden bridge"
 
-    def metric_fn(logits):
-        return utils.agreement_metric(logits, are_id, is_id)
-
-    with t.no_grad():
-        m_clean = metric_fn(model(clean_tokens))
-        m_corrupt = metric_fn(model(corrupt_tokens))
-    print(model.to_string(clean_tokens[0]), "|", model.to_string(corrupt_tokens[0]))
-    print(
-        f"{len(clean_tokens)} prompt pairs: {N_DISCOVER} to find the graph, {len(clean_tokens) - N_DISCOVER} held out"
-    )
-    print(
-        f"metric: clean {m_clean.mean():.2f}, corrupt {m_corrupt.mean():.2f}; plural beats singular on "
-        f"{(m_clean > 0).float().mean():.0%} of clean prompts; singular beats plural on "
-        f"{(m_corrupt < 0).float().mean():.0%} of corrupt ones"
-    )
+    mine = [model.to_tokens(text) for text in (my_plural, my_singular)]
+    assert mine[0].shape == mine[1].shape, f"different lengths: {mine[0].shape[1]} and {mine[1].shape[1]} tokens"
+    my_route = rescue_map(metric_from, *[utils.resid_cache(model, tokens) for tokens in mine])
+    my_names = [model.to_string(token) for token in mine[1][0, 1:]]
+    fig = utils.plot_token_map(my_route[:, 1:], my_names, title=f'Rescue of "{my_singular}"')
+    plt.show()
 
 # %%
 
@@ -130,30 +127,194 @@ if MAIN:
 # %%
 
 if MAIN:
-    clean_resid = utils.resid_cache(model, clean_tokens)
-    corrupt_resid = utils.resid_cache(model, corrupt_tokens)
-    rows = []
-    for layer in (0, 4, 8, 11):
-        f, e = sae_nodes_with_error(saes[layer], clean_resid[layer][:, 2:])
-        x = clean_resid[layer][:, 2:]
-        rows.append(
-            {
-                "layer": layer,
-                "features active per token (L0)": (f > 0).float().sum(-1).mean().item(),
-                "||error|| / ||residual||": (e.norm(dim=-1) / x.norm(dim=-1)).mean().item(),
-                "max |decode + error - residual|": (saes[layer].decode(f) + e - x).abs().max().item(),
-            }
-        )
-    display(pd.DataFrame(rows).set_index("layer").round(4))
+    STOP_LAYER, STOP_POSITION = 5, 2 + 1  # block 5, the token after the noun (0 is the start token)
+    saes = utils.load_saes(device)
+    sae = saes[STOP_LAYER]
+    test_plural_resid = utils.resid_cache(model, test_plural)
+    test_singular_resid = utils.resid_cache(model, test_singular)
+    m_plural = metric_from(test_plural_resid[0], 0)
+    m_singular = metric_from(test_singular_resid[0], 0)
+
+    f_plural, e_plural = sae_nodes_with_error(sae, test_plural_resid[STOP_LAYER][:, STOP_POSITION])
+    f_singular, e_singular = sae_nodes_with_error(sae, test_singular_resid[STOP_LAYER][:, STOP_POSITION])
+    pushes = {
+        "the whole token": test_plural_resid[STOP_LAYER][:, STOP_POSITION] - test_singular_resid[STOP_LAYER][:, STOP_POSITION],
+        "its features": (f_plural - f_singular) @ sae.W_dec,
+        "its error node": e_plural - e_singular,
+    }
+    parts = {}
+    for name, push in pushes.items():
+        patched = test_singular_resid[STOP_LAYER].clone()
+        patched[:, STOP_POSITION] += push
+        m = metric_from(patched, STOP_LAYER)
+        parts[name] = recovered_share(m, m_plural, m_singular)
+        print(f"{name:16s} recovered share {parts[name]:.2f}, GPT-2 now prefers ' are' on {(m > 0).float().mean():.0%} of the singular sentences")
 
 # %%
 
-def layer_node_scores(sae, clean_resid: t.Tensor, corrupt_resid: t.Tensor, grad: t.Tensor):
+def single_feature_rescues(metric_from, sae, plural_resid, singular_resid, layer, position, candidates) -> t.Tensor:
+    """Recovered share for each candidate feature when only that feature gets its plural-run value at `position`."""
+    m_plural, m_singular = metric_from(plural_resid, layer), metric_from(singular_resid, layer)
+    delta = sae.encode(plural_resid[:, position]) - sae.encode(singular_resid[:, position])
+    shares = []
+    for feature in candidates.tolist():
+        patched = singular_resid.clone()
+        patched[:, position] += delta[:, feature, None] * sae.W_dec[feature]
+        shares.append(recovered_share(metric_from(patched, layer), m_plural, m_singular))
+    return t.tensor(shares)
+
+
+if MAIN:
+    tests.test_single_feature_rescues(single_feature_rescues)
+
+# %%
+
+if MAIN:
+    find_plural_f = sae.encode(find_plural_resid[STOP_LAYER][:, STOP_POSITION])
+    find_singular_f = sae.encode(find_singular_resid[STOP_LAYER][:, STOP_POSITION])
+    changed = ((find_plural_f - find_singular_f).abs() > 1e-3).float().mean(0)
+    candidates = (changed > 0.3).nonzero().squeeze(1)
+    solo = single_feature_rescues(
+        metric_from,
+        sae,
+        find_plural_resid[STOP_LAYER],
+        find_singular_resid[STOP_LAYER],
+        STOP_LAYER,
+        STOP_POSITION,
+        candidates,
+    )
+    order = solo.argsort(descending=True)
+    ranked = candidates[order.to(device)]
+    print(f"{len(candidates)} of {sae.cfg.d_sae} features differ on more than 30% of the discovery pairs")
+    rows = []
+    for feature, share in list(zip(ranked.tolist(), solo[order].tolist()))[:10]:
+        words = (sae.W_dec[feature] @ model.W_U).topk(5).indices
+        rows.append(
+            {
+                "feature": feature,
+                "share alone": round(share, 3),
+                "mean, plural": round(find_plural_f[:, feature].mean().item(), 1),
+                "mean, singular": round(find_singular_f[:, feature].mean().item(), 1),
+                "raises these words": " ".join(repr(model.to_string(word)) for word in words),
+            }
+        )
+    with pd.option_context("display.max_colwidth", 90, "display.width", 160):
+        display(pd.DataFrame(rows).set_index("feature"))
+
+# %%
+
+def rescue_with_controls(
+    metric_from, sae, plural_resid, singular_resid, layer, position, ranked, k, donor, generator, draws=20
+) -> dict:
+    """Recovered shares when `k` features at `position` are given new values in the singular run, and four variants."""
+    m_plural, m_singular = metric_from(plural_resid, layer), metric_from(singular_resid, layer)
+    f_plural = sae.encode(plural_resid[:, position])
+    f_singular = sae.encode(singular_resid[:, position])
+
+    def share(new_values, ids, where):
+        patched = singular_resid.clone()
+        patched[:, where] += (new_values - f_singular)[:, ids] @ sae.W_dec[ids]
+        return recovered_share(metric_from(patched, layer), m_plural, m_singular)
+
+    top = ranked[:k]
+    shuffles = [t.randperm(len(ranked), generator=generator)[:k].to(ranked.device) for _ in range(draws)]
+    return {
+        "top features": share(f_plural, top, position),
+        "one word later": share(f_plural, top, position + 1),
+        "random features": [share(f_plural, ranked[shuffle], position) for shuffle in shuffles],
+        "other singular": share(f_singular[donor], top, position),
+        "other plural": share(f_plural[donor], top, position),
+    }
+
+
+if MAIN:
+    tests.test_rescue_with_controls(rescue_with_controls)
+
+# %%
+
+if MAIN:
+    donor = (t.arange(N_PAIRS, device=device) + 7) % N_PAIRS  # seven rows on: always a different noun
+    generator = t.Generator().manual_seed(0)
+    sizes_k = [1, 2, 3, 5, 10, 20, len(ranked)]
+    rescues = {
+        k: rescue_with_controls(
+            metric_from,
+            sae,
+            test_plural_resid[STOP_LAYER],
+            test_singular_resid[STOP_LAYER],
+            STOP_LAYER,
+            STOP_POSITION,
+            ranked,
+            k,
+            donor,
+            generator,
+        )
+        for k in sizes_k
+    }
+    table = pd.DataFrame(rescues).T
+    table["random features"] = [np.mean(values) for values in table["random features"]]
+    display(table.astype(float).round(3).rename_axis("k"))
+    draws_10 = rescues[10]["random features"]
+    print(f"20 random sets of ten: {min(draws_10):.3f} to {max(draws_10):.3f}")
+    fig = utils.plot_rescues(rescues, whole_token=parts["the whole token"], error_node=parts["its error node"])
+    plt.show()
+
+# %%
+
+if MAIN:
+    strength = 1.0  # play with this: what do you expect from 2.0, and from 4.0?
+
+    rows = {}
+    for preposition in utils.PREPOSITIONS:
+        one_plural, one_singular = [
+            utils.resid_cache(model, model.to_tokens(f"The {noun} {preposition} the cabinet"))[STOP_LAYER]
+            for noun in ("keys", "key")
+        ]
+        change = sae.encode(one_plural[:, STOP_POSITION]) - sae.encode(one_singular[:, STOP_POSITION])
+        with_ten, with_whole = one_singular.clone(), one_singular.clone()
+        with_ten[:, STOP_POSITION] += strength * change[:, ranked[:10]] @ sae.W_dec[ranked[:10]]
+        with_whole[:, STOP_POSITION] = one_plural[:, STOP_POSITION]
+        rows[f"The key {preposition} the cabinet"] = {
+            "untouched": metric_from(one_singular, STOP_LAYER).item(),
+            "ten features written": metric_from(with_ten, STOP_LAYER).item(),
+            "whole word written": metric_from(with_whole, STOP_LAYER).item(),
+            '"The keys ..."': metric_from(one_plural, STOP_LAYER).item(),
+        }
+    print("logit(' are') - logit(' is'). Above 0, GPT-2 prefers ' are'.")
+    display(pd.DataFrame(rows).T.round(2))
+
+# %%
+
+plural_no_s: list[str] = ["men", "women", "children", "people", "feet", "teeth", "mice", "police", "cattle"]
+singular_with_s: list[str] = ["bus", "boss", "glass", "class", "gas", "virus", "lens", "dress", "actress"]
+
+if MAIN:
+    tests.test_noun_lists(plural_no_s, singular_with_s, lambda word: utils.is_one_token(model, word))
+
+# %%
+
+if MAIN:
+    ordinary = ["keys", "teachers", "key", "teacher"]
+    nouns = ordinary[:2] + plural_no_s + ordinary[2:] + singular_with_s
+    readout, verdicts = [], []
+    for noun in nouns:
+        tokens = model.to_tokens([f"The {noun} {preposition} the garden" for preposition in utils.PREPOSITIONS])
+        resid = utils.resid_cache(model, tokens)[STOP_LAYER]
+        readout.append(sae.encode(resid[:, STOP_POSITION])[:, ranked[:5]].mean(0).cpu())
+        verdicts.append(metric_from(resid, STOP_LAYER).mean().item())
+    fig = utils.plot_noun_test(
+        t.stack(readout), verdicts, nouns, ranked[:5].tolist(), n_plural=2 + len(plural_no_s)
+    )
+    plt.show()
+
+# %%
+
+def layer_node_scores(sae, plural_resid: t.Tensor, singular_resid: t.Tensor, grad: t.Tensor):
     """Attribution score of every feature (seq, d_sae) and error node (seq,) at one layer."""
-    f_clean, e_clean = sae_nodes_with_error(sae, clean_resid)
-    f_corrupt, e_corrupt = sae_nodes_with_error(sae, corrupt_resid)
-    feature_scores = ((f_clean - f_corrupt) * (grad @ sae.W_dec.T)).mean(0)
-    error_scores = ((e_clean - e_corrupt) * grad).sum(-1).mean(0)
+    f_plural, e_plural = sae_nodes_with_error(sae, plural_resid)
+    f_singular, e_singular = sae_nodes_with_error(sae, singular_resid)
+    feature_scores = ((f_plural - f_singular) * (grad @ sae.W_dec.T)).mean(0)
+    error_scores = ((e_plural - e_singular) * grad).sum(-1).mean(0)
     return feature_scores, error_scores
 
 
@@ -162,66 +323,40 @@ if MAIN:
 
 # %%
 
-def ig_node_scores(model, saes, clean_tokens, corrupt_tokens, metric_fn, steps: int = 10):
-    """Endpoint node changes times path-averaged gradients: feature scores by layer, error scores (layers, seq)."""
+def ig_node_scores(model, saes, plural_tokens, singular_tokens, metric_fn, steps: int = 10):
+    """Node changes times path-averaged gradients: a list of feature scores by layer, and error scores (layers, seq)."""
     grads = None
     for k in range(steps):
-        step_grads = utils.resid_gradients_at(model, clean_tokens, corrupt_tokens, (k + 0.5) / steps, metric_fn)
+        step_grads = utils.resid_gradients_at(model, plural_tokens, singular_tokens, (k + 0.5) / steps, metric_fn)
         grads = step_grads if grads is None else {layer: grads[layer] + step_grads[layer] for layer in grads}
-    clean = utils.resid_cache(model, clean_tokens)
-    corrupt = utils.resid_cache(model, corrupt_tokens)
+    plural = utils.resid_cache(model, plural_tokens)
+    singular = utils.resid_cache(model, singular_tokens)
     feature_scores, error_scores = [], []
     for layer, sae in enumerate(saes):
-        f_scores, e_scores = layer_node_scores(sae, clean[layer], corrupt[layer], grads[layer] / steps)
+        f_scores, e_scores = layer_node_scores(sae, plural[layer], singular[layer], grads[layer] / steps)
         feature_scores.append(f_scores)
         error_scores.append(e_scores)
     return feature_scores, t.stack(error_scores)
 
 
 if MAIN:
-    feature_scores, error_scores = ig_node_scores(
-        model, saes, clean_tokens[discover], corrupt_tokens[discover], metric_fn
-    )
-    total_effect = (m_clean[discover] - m_corrupt[discover]).mean().item()
-    layer_table = pd.DataFrame(
-        {
-            "features": [s.sum().item() for s in feature_scores],
-            "error nodes": error_scores.sum(1).tolist(),
-        }
-    )
-    layer_table["total"] = layer_table["features"] + layer_table["error nodes"]
-    layer_table["error share"] = layer_table["error nodes"] / layer_table["total"]
-    print(f"total effect m_clean - m_corrupt = {total_effect:.2f}")
-    display(layer_table.round(3))
-
-    fig, ax = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
-    ax.bar(layer_table.index, layer_table["features"], color="#2a6f97", label="feature nodes")
-    ax.bar(
-        layer_table.index,
-        layer_table["error nodes"],
-        bottom=layer_table["features"],
-        color="#c8553d",
-        label="error nodes",
-    )
-    ax.axhline(total_effect, color="gray", ls="--", lw=1, label="total effect")
-    ax.set(
-        xlabel="layer",
-        ylabel="attributed effect on the metric",
-        xticks=range(12),
-        title="Who carries the effect at each layer",
-    )
-    ax.legend(frameon=False)
+    feature_scores, error_scores = ig_node_scores(model, saes, find_plural, find_singular, metric_fn)
+    find_gap = (metric_from(find_plural_resid[0], 0) - metric_from(find_singular_resid[0], 0)).mean().item()
+    by_token = t.stack([scores.sum(-1) for scores in feature_scores]).cpu()
+    n_scored = sum(int((scores != 0).sum()) for scores in feature_scores)
+    print(f"measured gap on the discovery pairs: {find_gap:.2f}. {n_scored} features have a score that isn't exactly 0")
+    fig = utils.plot_score_maps(by_token[:, 1:] / find_gap, error_scores[:, 1:].cpu() / find_gap, token_names)
     plt.show()
 
 # %%
 
 if MAIN:
-    check_prompts = slice(0, 60)
+    check = slice(0, 60)
     flat_scores = t.cat([s.flatten() for s in feature_scores])
     top_flat = flat_scores.abs().topk(25).indices
     active_flat = (flat_scores.abs() > 1e-3).nonzero().squeeze(1)
     generator = t.Generator().manual_seed(0)
-    random_flat = active_flat[t.randperm(len(active_flat), generator=generator)[:25]]
+    random_flat = active_flat[t.randperm(len(active_flat), generator=generator)[:25].to(device)]
     seq_len, d_sae = feature_scores[0].shape
 
     def flat_to_node(index: int) -> tuple[int, int, int]:
@@ -231,106 +366,37 @@ if MAIN:
 
     nodes_checked = [flat_to_node(i) for i in t.cat([top_flat, random_flat]).tolist()]
     exact_effects = utils.exact_node_effects(
-        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], nodes_checked, metric_fn
+        model, saes, find_plural[check], find_singular[check], nodes_checked, metric_fn
     )
-    check_scores, _ = ig_node_scores(
-        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=10
-    )
+    check_scores, _ = ig_node_scores(model, saes, find_plural[check], find_singular[check], metric_fn, steps=10)
     estimates = t.stack([check_scores[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     pearson = np.corrcoef(estimates.numpy(), exact_effects.cpu().numpy())[0, 1]
     print(f"Pearson correlation of IG score with exact patching over {len(nodes_checked)} nodes: {pearson:.3f}")
+    print(f"mean over the top 25: score {estimates[:25].mean():.2f}, exact effect {exact_effects[:25].mean():.2f}")
 
     fig, ax = plt.subplots(figsize=(5.2, 5), constrained_layout=True)
     ax.scatter(exact_effects.cpu()[:25], estimates[:25], color="#2a6f97", label="top 25 by score")
     ax.scatter(exact_effects.cpu()[25:], estimates[25:], color="#c8553d", label="25 random active nodes")
     ax.axline((0, 0), slope=1, color="gray", lw=1)
-    ax.set(xlabel="exact patching effect", ylabel="IG score", title="Node scores against exact patching")
+    ax.set(
+        xlabel="exact effect of patching this one feature",
+        ylabel="IG score",
+        title="Node scores against exact patching",
+    )
     ax.legend(frameon=False)
     plt.show()
 
 # %%
 
-def threshold_feature_graph(feature_scores: list[t.Tensor], error_scores: t.Tensor, tau: float):
-    """Boolean node masks for |score| >= tau: (list of (seq, d_sae) masks, (layers, seq) error mask)."""
-    return [s.abs() >= tau for s in feature_scores], error_scores.abs() >= tau
-
-
-if MAIN:
-    tests.test_threshold_feature_graph(threshold_feature_graph)
-
-# %%
-
-TAU = 0.01
-if MAIN:
-    rows = []
-    for tau in (TAU / 4, TAU / 2, TAU):
-        masks, err_mask = threshold_feature_graph(feature_scores, error_scores, tau)
-        rows.append({"tau": tau, "feature nodes": sum(int(m.sum()) for m in masks), "error nodes": int(err_mask.sum())})
-    display(pd.DataFrame(rows).set_index("tau"))
-    graph_masks, graph_err_mask = threshold_feature_graph(feature_scores, error_scores, TAU)
-    n_graph = sum(int(m.sum()) for m in graph_masks)
-    per_layer = [int(m.sum()) for m in graph_masks]
-    print(
-        f"graph at tau = {TAU}: {n_graph} feature nodes, {int(graph_err_mask.sum())} error nodes; per layer {per_layer}"
-    )
-
-# %%
-
-def skip_edge_scores(
-    delta_up: t.Tensor, W_dec_up: t.Tensor, W_enc_down: t.Tensor, gate: t.Tensor, grad_down: t.Tensor
+def restrict_to_graph(
+    sae, resid, keep_features, keep_error, singular_features, singular_error, fixed_error=None
 ) -> t.Tensor:
-    """Skip-path effect of every source feature on every target feature, averaged over the batch."""
-    weights = W_dec_up @ W_enc_down
-    per_prompt = delta_up[:, :, None] * weights[None] * (gate * grad_down)[:, None, :]
-    return per_prompt.mean(0)
-
-
-if MAIN:
-    tests.test_skip_edge_scores(skip_edge_scores)
-
-# %%
-
-if MAIN:
-    EDGE_LAYER, EDGE_POSITION = 7, 2  # the subject token, from layer 7's features into layer 8's
-    edge_grads = None
-    for k in range(10):
-        step = utils.resid_gradients_at(
-            model, clean_tokens[discover], corrupt_tokens[discover], (k + 0.5) / 10, metric_fn
-        )
-        edge_grads = step if edge_grads is None else {layer: edge_grads[layer] + step[layer] for layer in step}
-    grad_down_resid = edge_grads[EDGE_LAYER + 1][:, EDGE_POSITION] / 10
-    sources = feature_scores[EDGE_LAYER][EDGE_POSITION].abs().topk(30).indices
-    targets = feature_scores[EDGE_LAYER + 1][EDGE_POSITION].abs().topk(10).indices
-    sae_up, sae_down = saes[EDGE_LAYER], saes[EDGE_LAYER + 1]
-    f_up_clean = sae_up.encode(clean_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
-    f_up_corrupt = sae_up.encode(corrupt_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
-    f_down_clean = sae_down.encode(clean_resid[EDGE_LAYER + 1][discover][:, EDGE_POSITION])
-    edges = skip_edge_scores(
-        (f_up_clean - f_up_corrupt)[:, sources],
-        sae_up.W_dec[sources],
-        sae_down.W_enc[:, targets],
-        (f_down_clean[:, targets] > 0).float(),
-        grad_down_resid @ sae_down.W_dec[targets].T,
-    )
-    node_scores = feature_scores[EDGE_LAYER + 1][EDGE_POSITION][targets]
-    table = pd.DataFrame(
-        {
-            "target feature": targets.tolist(),
-            "node score": node_scores.tolist(),
-            "skip edges from the 30 top sources": edges.sum(0).tolist(),
-            "strongest source": sources[edges.abs().argmax(0)].tolist(),
-            "its edge": edges.gather(0, edges.abs().argmax(0)[None])[0].tolist(),
-        }
-    )
-    display(table.round(3))
-
-# %%
-
-def restrict_to_graph(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
-    """The layer's residual with every node outside the graph replaced by its corrupt-run value."""
+    """The layer's residual with every node outside the graph replaced by its value from the singular run."""
     features, error = sae_nodes_with_error(sae, resid)
-    features = t.where(keep_features, features, corrupt_features)
-    error = t.where(keep_error[..., None], error, corrupt_error)
+    if fixed_error is not None:
+        error = fixed_error
+    features = t.where(keep_features, features, singular_features)
+    error = t.where(keep_error[..., None], error, singular_error)
     return sae.decode(features) + error
 
 
@@ -340,155 +406,156 @@ if MAIN:
 # %%
 
 class GraphRunner:
-    """Runs GPT-2 on one set of prompts with only a graph's nodes free; everything else is pinned to the corrupt run."""
+    """Runs GPT-2 on plural sentences with only a graph's nodes free. All others are held at their singular value."""
 
-    def __init__(self, model, saes, clean_tokens, corrupt_tokens, metric_fn):
-        self.model, self.saes, self.tokens, self.metric_fn = model, saes, clean_tokens, metric_fn
-        corrupt = utils.resid_cache(model, corrupt_tokens)
-        self.corrupt_nodes = [sae_nodes_with_error(sae, corrupt[layer]) for layer, sae in enumerate(saes)]
-        clean = utils.resid_cache(model, clean_tokens)
-        self.moved = [
-            ((f_c - f_k).abs().mean(0) > 0)
-            for (f_c, _), (f_k, _) in zip(
-                [sae_nodes_with_error(s, clean[i]) for i, s in enumerate(saes)], self.corrupt_nodes
-            )
-        ]
+    def __init__(self, model, saes, plural_tokens, singular_tokens, metric_fn):
+        self.model, self.saes, self.tokens, self.metric_fn = model, saes, plural_tokens, metric_fn
+        singular, plural = utils.resid_cache(model, singular_tokens), utils.resid_cache(model, plural_tokens)
+        self.singular_nodes = [sae_nodes_with_error(sae, singular[layer]) for layer, sae in enumerate(saes)]
+        self.plural_errors, self.moved, self.plural_norms = [], [], []
+        for layer, sae in enumerate(saes):
+            features, error = sae_nodes_with_error(sae, plural[layer])
+            self.plural_errors.append(error)
+            self.moved.append((features - self.singular_nodes[layer][0]).abs().mean(0) > 0)
+            self.plural_norms.append(plural[layer][:, 1:].norm(dim=-1).mean())
+        self.nothing = [t.zeros_like(moved) for moved in self.moved]
+        self.no_errors = t.zeros(len(saes), plural_tokens.shape[1], dtype=t.bool, device=plural_tokens.device)
         with t.no_grad():
-            self.m_full = metric_fn(model(clean_tokens)).mean().item()
-        self.m_empty = self.run(
-            [m.new_zeros(m.shape, dtype=t.bool) for m in self.moved],
-            t.zeros(len(saes), clean_tokens.shape[1], dtype=t.bool, device=clean_tokens.device),
-        )
+            self.m_full = metric_fn(model(plural_tokens)).mean().item()
+        self.m_empty = self.run(self.nothing, self.no_errors).mean().item()
 
     @t.inference_mode()
-    def run(self, masks, error_mask) -> float:
+    def run(self, masks, error_mask, fixed_errors: bool = False) -> t.Tensor:
+        """Metric per prompt. Also stores `norm_ratio`: each layer's residual norm relative to the plain plural run."""
+        self.norm_ratio = []
+
         def hook(resid, hook):
             layer = hook.layer()
-            f_k, e_k = self.corrupt_nodes[layer]
-            return restrict_to_graph(self.saes[layer], resid, masks[layer], error_mask[layer], f_k, e_k)
+            fixed = self.plural_errors[layer] if fixed_errors else None
+            nodes = self.singular_nodes[layer]
+            new = restrict_to_graph(self.saes[layer], resid, masks[layer], error_mask[layer], *nodes, fixed)
+            self.norm_ratio.append((new[:, 1:].double().norm(dim=-1).mean() / self.plural_norms[layer]).item())
+            return new
 
         hooks = [(f"blocks.{layer}.hook_resid_pre", hook) for layer in range(len(self.saes))]
-        return self.metric_fn(self.model.run_with_hooks(self.tokens, fwd_hooks=hooks)).mean().item()
+        return self.metric_fn(self.model.run_with_hooks(self.tokens, fwd_hooks=hooks))
 
-    def faithfulness(self, masks, error_mask) -> float:
-        return (self.run(masks, error_mask) - self.m_empty) / (self.m_full - self.m_empty)
+    def faithfulness(self, masks, error_mask, fixed_errors: bool = False) -> float:
+        """Share of the plural-minus-singular gap that the graph keeps."""
+        m = self.run(masks, error_mask, fixed_errors).mean().item()
+        return (m - self.m_empty) / (self.m_full - self.m_empty)
 
-# %%
 
 def random_graph_like(masks: list[t.Tensor], pool: list[t.Tensor], generator: t.Generator) -> list[t.Tensor]:
-    """A random graph with as many feature nodes as `masks`, drawn from the nodes in `pool`."""
+    """A random graph with as many features as `masks`, drawn without repetition from the features in `pool`."""
     total = sum(int(m.sum()) for m in masks)
     flat_pool = t.cat([p.flatten() for p in pool])
-    candidates = flat_pool.nonzero().squeeze(1)
-    chosen = candidates[t.randperm(len(candidates), generator=generator)[:total]]
+    in_pool = flat_pool.nonzero().squeeze(1)
+    chosen = in_pool[t.randperm(len(in_pool), generator=generator)[:total].to(in_pool.device)]
     flat = t.zeros_like(flat_pool)
     flat[chosen] = True
     return [piece.reshape(m.shape) for piece, m in zip(flat.split([m.numel() for m in masks]), masks)]
 
 
-if MAIN:
-    tests.test_random_graph_like(random_graph_like)
-
-# %%
-
-def compare_graphs(runner, graph, pool, all_err, generator, draws=20):
-    """Return scores for selected features alone, selected with errors, and each random draw with errors."""
-    alone = runner.faithfulness(graph, ~all_err)
-    with_errors = runner.faithfulness(graph, all_err)
+def compare_graphs(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
+    """Scores for the selected features alone, for the same features with all errors, and for each random draw."""
+    alone = runner.faithfulness(graph, ~all_err, fixed_errors)
+    with_errors = runner.faithfulness(graph, all_err, fixed_errors)
     random_scores = [
-        runner.faithfulness(random_graph_like(graph, pool, generator), all_err) for _ in range(draws)
+        runner.faithfulness(random_graph_like(graph, pool, generator), all_err, fixed_errors) for _ in range(draws)
     ]
     return alone, with_errors, random_scores
 
+# %%
 
 if MAIN:
-    tests.test_compare_graphs(compare_graphs)
+    runner = GraphRunner(model, saes, test_plural, test_singular, metric_fn)
+    all_err = t.ones_like(runner.no_errors)
+    pool = runner.moved
+    by_score = flat_scores.abs().argsort(descending=True, stable=True)
+    sizes = [10, 30, 100, 300, 1000, 3000, 10000]
+
+    def top_k_graph(k: int) -> list[t.Tensor]:
+        """The k features with the largest absolute scores, as one mask per layer."""
+        selected = t.zeros_like(flat_scores, dtype=t.bool)
+        selected[by_score[:k]] = True
+        return [mask.reshape(seq_len, d_sae) for mask in selected.split(seq_len * d_sae)]
+
+    def sweep(fixed_errors: bool) -> pd.DataFrame:
+        """Faithfulness for every graph size, with the error nodes either recomputed or fixed."""
+        generator = t.Generator().manual_seed(0)
+        rows = []
+        for k in sizes:
+            alone, with_errors, draws = compare_graphs(
+                runner, top_k_graph(k), pool, all_err, generator, fixed_errors=fixed_errors
+            )
+            rows.append(
+                {
+                    "top-k alone": alone,
+                    "top-k + errors": with_errors,
+                    "random + errors": np.mean(draws),
+                    "random min": min(draws),
+                    "random max": max(draws),
+                }
+            )
+        return pd.DataFrame(rows, index=pd.Index(sizes, name="k"))
+
+    first_sweep = sweep(fixed_errors=False)
+    errors_only = runner.faithfulness(runner.nothing, all_err)
+    print(f"error nodes only, no features: faithfulness {errors_only:.2f}")
+    display(first_sweep.round(3))
+    fig = utils.plot_sweep(first_sweep, errors_only, "Faithfulness against graph size")
+    plt.show()
+
+# %%
+
+def blank_model_score(b_U: t.Tensor, are_id: int, is_id: int, m_full: float, m_empty: float) -> float:
+    """Faithfulness of a model whose final residual stream carries nothing, so that its logits are just `b_U`."""
+    m_blank = (b_U[are_id] - b_U[is_id]).item()
+    return (m_blank - m_empty) / (m_full - m_empty)
+
+
+if MAIN:
+    tests.test_blank_model_score(blank_model_score)
 
 # %%
 
 if MAIN:
-    runner = GraphRunner(model, saes, clean_tokens[heldout], corrupt_tokens[heldout], metric_fn)
-    all_err = t.ones(12, clean_tokens.shape[1], dtype=t.bool, device=device)
-    flat_abs = t.cat([s.abs().flatten() for s in feature_scores])
-    ranked = flat_abs.argsort(descending=True, stable=True)
-    pool = [m.to(device) for m in runner.moved]
-    print(f"{sum(int(p.sum()) for p in pool)} feature nodes differ between the clean and corrupt runs")
-    sizes = [10, 30, 100, 300, 1000, 3000, 10000]
-
-    def top_k_graph(k: int):
-        selected = t.zeros_like(flat_abs, dtype=t.bool)
-        selected[ranked[:k]] = True
-        layers = selected.split([s.numel() for s in feature_scores])
-        return [mask.reshape_as(s).to(device) for mask, s in zip(layers, feature_scores)]
-
-    random_generator = t.Generator().manual_seed(0)
-    top_alone, top_with_err, random_runs = [], [], []
-    for k in sizes:
-        graph = top_k_graph(k)
-        alone, with_errors, draws = compare_graphs(runner, graph, pool, all_err, random_generator)
-        top_alone.append(alone)
-        top_with_err.append(with_errors)
-        random_runs.append(draws)
-    error_only = runner.faithfulness([p.new_zeros(p.shape) for p in pool], all_err)
-    random_runs = np.array(random_runs)
-    print(f"error nodes only: faithfulness {error_only:.2f}")
-    display(
-        pd.DataFrame(
-            {
-                "top-k features": top_alone,
-                "top-k + error nodes": top_with_err,
-                "random mean": random_runs.mean(1),
-                "random max": random_runs.max(1),
-            },
-            index=pd.Index(sizes, name="k feature nodes"),
-        ).round(3)
-    )
-
-    fig, ax = plt.subplots(figsize=(8, 4.5), constrained_layout=True)
-    ax.fill_between(
-        sizes,
-        random_runs.min(1),
-        random_runs.max(1),
-        color="#999999",
-        alpha=0.35,
-        label="20 random graphs + error nodes (min to max)",
-    )
-    ax.plot(sizes, random_runs.mean(1), color="#666666", lw=1)
-    ax.plot(sizes, top_with_err, "o-", color="#2a6f97", label="top-k features + error nodes")
-    ax.plot(sizes, top_alone, "s--", color="#d18f00", label="top-k features alone")
-    ax.axhline(error_only, color="#c8553d", ls=":", label="error nodes only")
-    ax.axhline(1.0, color="black", lw=0.5)
-    ax.set(
-        xscale="log",
-        xlabel="feature nodes in the graph",
-        ylabel="faithfulness on held-out prompts",
-        ylim=(min(-0.2, ax.get_ylim()[0]), max(1.2, ax.get_ylim()[1])),
-        title="Faithfulness against graph size",
-    )
-    ax.legend(frameon=False, loc="upper left", fontsize=8)
+    blank = blank_model_score(model.b_U, are_id, is_id, runner.m_full, runner.m_empty)
+    no_preference = -runner.m_empty / (runner.m_full - runner.m_empty)
+    print(f"a model that only outputs its bias would score {blank:.2f}")
+    print(f"a model with logit(' are') = logit(' is') would score {no_preference:.2f}\n")
+    ratios = {}
+    for name, graph, errors, fixed in (
+        ("errors only", runner.nothing, all_err, False),
+        ("top 1000 + errors", top_k_graph(1000), all_err, False),
+        ("top 1000 + fixed errors", top_k_graph(1000), all_err, True),
+        ("top 1000 alone", top_k_graph(1000), ~all_err, False),
+    ):
+        m = runner.run(graph, errors, fixed)
+        ratios[name] = runner.norm_ratio
+        print(f"{name:24s} first six sentences: {' '.join(f'{value:6.2f}' for value in m[:6].tolist())}")
+        print(f"{'':24s} norm ratio by layer:  {' '.join(f'{value:.2g}' for value in runner.norm_ratio)}")
+    fig = utils.plot_norm_ratios(ratios)
     plt.show()
 
 # %%
 
 if MAIN:
-    master_runner_faithfulness = runner.faithfulness([m.to(device) for m in graph_masks], all_err)
-    graph_random = [
-        runner.faithfulness(random_graph_like([m.to(device) for m in graph_masks], pool, random_generator), all_err)
-        for _ in range(20)
-    ]
-    print(
-        f"the graph at tau = {TAU} ({n_graph} feature nodes + all error nodes): "
-        f"faithfulness {master_runner_faithfulness:.2f} "
-        f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, "
-        f"max {np.max(graph_random):.2f}"
-    )
-
-# %%
-
-if MAIN:
-    k_play = 1000
-    play_index = sizes.index(k_play)
-    print(f"{k_play} features: alone {top_alone[play_index]:.3f}, with errors {top_with_err[play_index]:.3f}")
+    fixed_sweep = sweep(fixed_errors=True)
+    fixed_errors_only = runner.faithfulness(runner.nothing, all_err, fixed_errors=True)
+    healthy = {}
+    for k in sizes:
+        for name, errors in (("top-k alone", ~all_err), ("top-k + errors", all_err)):
+            runner.run(top_k_graph(k), errors, fixed_errors=True)
+            healthy.setdefault(f"norm, {name}", []).append(max(runner.norm_ratio))
+    for name, values in healthy.items():
+        fixed_sweep[name] = values
+    print(f"fixed error nodes only, no features: faithfulness {fixed_errors_only:.2f}")
+    with pd.option_context("display.float_format", "{:.3g}".format, "display.width", 160):
+        display(fixed_sweep)
+    fig = utils.plot_sweep(fixed_sweep, fixed_errors_only, "The same sweep with fixed error nodes", norm_limit=2.0)
+    plt.show()
 
 # %%
 
@@ -596,37 +663,48 @@ gender_features: list[int] = [600, 19874, 23063, 18206, 17209, 14175, 17268, 177
 # %%
 
 if MAIN:
-    assert len(gender_features) == len(ranked_ids), f"Pick exactly {len(ranked_ids)} feature IDs for this comparison."
-    assert len(set(gender_features)) == len(gender_features), "Remove repeated feature IDs before ablating."
+    k = len(ranked_ids)
+    assert len(gender_features) == k, f"Pick exactly {k} feature IDs for this comparison."
+    assert len(set(gender_features)) == k, "Remove repeated feature IDs before ablating."
     assert set(gender_features) <= set(top_features), "Choose feature IDs from the table, not row numbers."
-    chosen = shift_eval(gender_features)
-    ranked_k = shift_eval(ranked_ids)
-    unread = shift_eval(top_features)
-    random_evals = []
+    active_ids = ((f_train > 0).float().mean(0) > 0.1).nonzero().squeeze(1).tolist()
     generator = t.Generator().manual_seed(0)
-    for _ in range(10):
-        ids = t.randperm(sae_shift.cfg.d_sae, generator=generator)[:20].tolist()
-        random_evals.append(shift_eval(ids))
-    random_results = [result["worst_group_accuracy"] for result in random_evals]
-    bars = {
-        "no ablation": baseline["worst_group_accuracy"],
-        f"your {len(gender_features)} picks": chosen["worst_group_accuracy"],
-        f"top {len(ranked_ids)} unread": ranked_k["worst_group_accuracy"],
-        "20 random (mean)": float(np.mean(random_results)),
-        "top 20 unread": unread["worst_group_accuracy"],
-    }
-    random_accuracy = float(np.mean([result["accuracy"] for result in random_evals]))
-    accuracies = [baseline["accuracy"], chosen["accuracy"], ranked_k["accuracy"], random_accuracy, unread["accuracy"]]
-    print(f"Your list and the ranked list share {len(set(gender_features) & set(ranked_ids))} of {len(ranked_ids)} IDs.")
-    display(
-        pd.DataFrame({"worst-group accuracy": list(bars.values()), "accuracy": accuracies}, index=list(bars)).round(3)
-    )
-    print(f"20 random features: worst group {min(random_results):.3f} to {max(random_results):.3f} over 10 draws")
 
-    fig, ax = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
-    ax.bar(list(bars), list(bars.values()), color=["#999999", "#2a6f97", "#21856c", "#d18f00", "#c8553d"])
-    ax.scatter([3] * len(random_results), random_results, color="black", s=12, zorder=3, label="each random draw")
-    ax.set(ylim=(0, 1), ylabel="worst-group accuracy", title="SHIFT on Bias in Bios")
+    def random_sets(ids: list[int], draws: int = 10) -> list[dict]:
+        return [shift_eval([ids[i] for i in t.randperm(len(ids), generator=generator)[:k]]) for _ in range(draws)]
+
+    results = {
+        "no ablation": [baseline],
+        f"your {k} picks": [shift_eval(gender_features)],
+        f"top {k} by score": [shift_eval(ranked_ids)],
+        f"random {k} of\nthe 20": random_sets(top_features),
+        f"random {k} active\nfeatures": random_sets(active_ids),
+        "all 20\ncandidates": [shift_eval(top_features)],
+    }
+    print(f"Your list and the ranked list share {len(set(gender_features) & set(ranked_ids))} of {k} IDs.")
+    print(f"{len(active_ids)} features are active in at least 10% of the training biographies.")
+    summary = pd.DataFrame(
+        {
+            name.replace("\n", " "): {
+                "worst-group accuracy": np.mean([run["worst_group_accuracy"] for run in runs]),
+                "lowest draw": min(run["worst_group_accuracy"] for run in runs),
+                "highest draw": max(run["worst_group_accuracy"] for run in runs),
+                "accuracy": np.mean([run["accuracy"] for run in runs]),
+            }
+            for name, runs in results.items()
+        }
+    ).T
+    display(summary.round(3))
+
+    fig, ax = plt.subplots(figsize=(8, 3.9), constrained_layout=True)
+    colors = ["#999999", "#2a6f97", "#21856c", "#d18f00", "#d18f00", "#c8553d"]
+    ax.bar(list(results), summary["worst-group accuracy"], color=colors)
+    for x, runs in enumerate(results.values()):
+        if len(runs) > 1:
+            dots = [run["worst_group_accuracy"] for run in runs]
+            ax.scatter(np.linspace(x - 0.25, x + 0.25, len(dots)), dots, color="black", s=12, zorder=3)
+    ax.scatter([], [], color="black", s=12, label="one random draw")
+    ax.set(ylim=(0, 1), ylabel="worst-group accuracy", title="SHIFT on Bias in Bios: what was removed?")
     ax.tick_params(axis="x", labelsize=8)
     ax.legend(frameon=False, loc="upper left", fontsize=8)
     plt.show()
@@ -655,22 +733,22 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=1),
-        "Q2": Interval("e", points=2),
-        "Q3": Interval("c", points=2),
-        "Q4": Interval("b", points=3),
-        "Q5": Interval("d", points=3),
+        "Q1": Interval("b", points=1),
+        "Q2": Interval("d", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("e", points=3),
     }
 )
 quiz.score(my_answers)
 
 # %%
 
-EDGES_Q1 = [0.3, 0.7, 1.5, 3.0]
-EDGES_Q2 = [100, 220, 280, 340]
-EDGES_Q3 = [0.4, 0.6, 0.8, 0.9]
-EDGES_Q4 = [0.5, 0.8, 0.9, 0.97]
-EDGES_Q5 = [0.50, 0.56, 0.64, 0.72]
+EDGES_Q1 = [0.35, 0.45, 0.55, 0.65]
+EDGES_Q2 = [0.10, 0.20, 0.30, 0.45]
+EDGES_Q3 = [0.06, 0.18, 0.28, 0.38]
+EDGES_Q4 = [0.12, 0.25, 0.34, 0.45]
+EDGES_Q5 = [0.55, 0.59, 0.62, 0.65]
 
 
 def letter(value: float, edges: list[float]) -> str:
@@ -681,59 +759,73 @@ def letter(value: float, edges: list[float]) -> str:
 
 
 if MAIN:
-    # Q1: a gentler readout.
-    exact_1 = exact_edge_patch_scores(
-        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0)
+    ten = ranked[:10]
+    push = (f_plural - f_singular)[:, ten] @ sae.W_dec[ten]
+    rescued = test_singular_resid[STOP_LAYER].clone()
+    rescued[:, STOP_POSITION] += push
+    damaged = test_plural_resid[STOP_LAYER].clone()
+    damaged[:, STOP_POSITION] -= push
+
+    # Q1 and Q3: relative clauses.
+    rel_plural, rel_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, kind="rel", n=80, seed=2)
+    rel_plural_resid = utils.resid_cache(model, rel_plural)[STOP_LAYER]
+    rel_singular_resid = utils.resid_cache(model, rel_singular)[STOP_LAYER]
+    m_rel_plural, m_rel_singular = metric_from(rel_plural_resid, STOP_LAYER), metric_from(rel_singular_resid, STOP_LAYER)
+    q1 = blank_model_score(model.b_U, are_id, is_id, m_rel_plural.mean().item(), m_rel_singular.mean().item())
+    rel_change = sae.encode(rel_plural_resid[:, STOP_POSITION]) - sae.encode(rel_singular_resid[:, STOP_POSITION])
+    rel_rescued, rel_whole = rel_singular_resid.clone(), rel_singular_resid.clone()
+    rel_rescued[:, STOP_POSITION] += rel_change[:, ten] @ sae.W_dec[ten]
+    rel_whole[:, STOP_POSITION] = rel_plural_resid[:, STOP_POSITION]
+    q3 = recovered_share(metric_from(rel_rescued, STOP_LAYER), m_rel_plural, m_rel_singular)
+    q3_whole = recovered_share(metric_from(rel_whole, STOP_LAYER), m_rel_plural, m_rel_singular)
+
+    # Q2: the same push, read with " were" and " was".
+    were_id, was_id = utils.token_id(model, " were"), utils.token_id(model, " was")
+
+    def past_metric(resid):
+        return utils.agreement_metric(utils.logits_from(model, resid, STOP_LAYER), were_id, was_id)
+
+    q2 = recovered_share(
+        past_metric(rescued), past_metric(test_plural_resid[STOP_LAYER]), past_metric(test_singular_resid[STOP_LAYER])
     )
-    eap_1 = edge_scores_ig(
-        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0), steps=1
-    )
-    q1 = (eap_1 - exact_1).abs().max().item()
 
-    # Q2: doubled threshold.
-    q2 = sum(int(m.sum()) for m in threshold_feature_graph(feature_scores, error_scores, 2 * TAU)[0])
+    # Q4: take the ten features away from the plural run.
+    q4 = 1 - recovered_share(metric_from(damaged, STOP_LAYER), m_plural, m_singular)
 
-    # Q3: the same graph on relative-clause prompts.
-    rel_clean, rel_corrupt, _, _ = utils.agreement_prompts(model, "rel", n=150)
-    rel_runner = GraphRunner(model, saes, rel_clean.to(device), rel_corrupt.to(device), metric_fn)
-    q3 = rel_runner.faithfulness([m.to(device) for m in graph_masks], all_err)
-
-    # Q4: two integration steps, against exact patching over the same nodes.
-    scores_2, _ = ig_node_scores(
-        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=2
-    )
-    estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
-    q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
-
-    # Q5 uses the first five IDs from the worked example, independent of your Part 3 choices.
+    # Q5: the first five IDs of the worked example, independent of your own choice.
     worked_ids = [600, 19874, 23063, 18206, 17209, 14175, 17268, 17713, 12146, 15543]
     q5 = shift_eval(worked_ids[:5])["worst_group_accuracy"]
-    worked_accuracy = shift_eval(worked_ids)["worst_group_accuracy"]
+    q5_ten = shift_eval(worked_ids)["worst_group_accuracy"]
 
-    print(f"Q1: EAP error at kappa=1 {q1:.3f}   Q2: nodes at 2*tau {q2}   Q3: relative-clause faithfulness {q3:.3f}")
-    print(f"Q4: Pearson with 2 steps {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")
+    ten_share = rescues[10]["top features"]
+    print(f"Q1: blank model on relative clauses {q1:.3f} (plural {m_rel_plural.mean():.2f}, singular {m_rel_singular.mean():.2f}, bias {(model.b_U[are_id] - model.b_U[is_id]).item():.2f})")
+    print(f"Q2: were/was {q2:.3f}   Q3: ten features on 'that' {q3:.3f} (whole token {q3_whole:.3f})")
+    print(f"Q4: share lost when taken away {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")
 
     panels = [
-        ("Q1", "Max. absolute error", ["κ = 3", "κ = 1"], [(eap - exact).abs().max().item(), q1], 3),
-        ("Q2", "Feature nodes", ["τ", "2τ"], [n_graph, q2], 0),
-        ("Q3", "Faithfulness", ["Prep.", "Relative"], [master_runner_faithfulness, q3], 2),
-        ("Q4", "Pearson's r", ["10 steps", "2 steps"], [pearson, q4], 3),
-        ("Q5", "Worst-group accuracy", ["10 IDs", "5 IDs"], [worked_accuracy, q5], 3),
+        ("Q1 blank model", "faithfulness", ["prep.", "relative"], [blank, q1]),
+        ("Q2 ten features", "recovered share", ["are/is", "were/was"], [ten_share, q2]),
+        ("Q3 ten features", "recovered share", ["to, near, ...", "that"], [ten_share, q3]),
+        ("Q4 ten features", "share of the gap", ["given", "taken away"], [ten_share, q4]),
+        ("Q5 SHIFT", "worst-group accuracy", ["10 IDs", "5 IDs"], [q5_ten, q5]),
     ]
-    fig, axes = plt.subplots(1, 5, figsize=(11, 3.3), constrained_layout=True)
-    for ax, (question, metric, labels, values, precision) in zip(axes, panels):
+    fig, axes = plt.subplots(1, 5, figsize=(12, 3.3), constrained_layout=True)
+    for ax, (question, metric, labels, values) in zip(axes, panels):
         bars = ax.bar(labels, values, color=["#939393", "#2a6f97"])
-        ax.bar_label(bars, fmt=f"%.{precision}f", padding=3)
+        ax.bar_label(bars, fmt="%.2f", padding=3)
         ax.set(title=question, ylabel=metric, ylim=(0, max(values) * 1.2))
         ax.tick_params(axis="x", labelsize=9)
     fig.suptitle("Lesson run (grey) and quiz variant (blue)")
     plt.show()
 
-    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
-    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
-    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
-    assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
-    assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
+    for name, value, edges in (
+        ("Q1", q1, EDGES_Q1),
+        ("Q2", q2, EDGES_Q2),
+        ("Q3", q3, EDGES_Q3),
+        ("Q4", q4, EDGES_Q4),
+        ("Q5", q5, EDGES_Q5),
+    ):
+        assert letter(value, edges) == quiz.questions[name].key, f"{name}: {value:.3f} is {letter(value, edges)}"
     print("The written key matches these runs.")
 
 # %%
