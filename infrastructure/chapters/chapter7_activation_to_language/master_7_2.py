@@ -219,7 +219,7 @@ from jaxtyping import Float, Int
 from sae_lens import SAE
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -398,7 +398,7 @@ would just be "the start of a document".
 
 @t.inference_mode()
 def collect_activations(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     hook_name: str,
     act_fn,
@@ -514,7 +514,7 @@ def window_bounds(pos: int, seq_len: int) -> tuple[int, int]:
 
 
 def get_window(
-    model: HookedTransformer, tokens: Int[Tensor, "n_seq seq"], acts: Float[Tensor, "n_seq seq"], seq: int, pos: int
+    model: TransformerBridge, tokens: Int[Tensor, "n_seq seq"], acts: Float[Tensor, "n_seq seq"], seq: int, pos: int
 ) -> tuple[list[str], Float[Tensor, " n_tok"]]:
     """Returns the string tokens and the activations of the example window centred on (seq, pos)."""
     start, end = window_bounds(pos, tokens.shape[1])
@@ -1013,7 +1013,7 @@ def clean_explanation(reply: str) -> str:
 
 
 def explain_units(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     acts: Float[Tensor, "n_seq seq n_units"],
     tokenizer,
@@ -1716,7 +1716,7 @@ def scoring_examples(acts: Float[Tensor, "n_seq seq"], generator: t.Generator, n
 
 
 def simulation_scores(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     units: list[Float[Tensor, "n_seq seq"]],
     explanations: list[str],
@@ -2430,7 +2430,7 @@ def detection_examples(
 
 
 def detection_auroc(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     explanations: list[str],
     example_sets: list[tuple[list[list[tuple[int, int]]], list[tuple[int, int]]]],
@@ -2711,7 +2711,7 @@ FUZZ_TEMPLATE = (
 
 
 def fuzzing_auroc(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "n_seq seq"],
     units: list[Float[Tensor, "n_seq seq"]],
     explanations: list[str],
@@ -2881,7 +2881,7 @@ def generate_test_sentences(tokenizer, llm, explanations: list[str], n: int = 6)
     # END SOLUTION
 
 
-def max_activations_on_texts(model: HookedTransformer, texts: list[str], hook_name: str, act_fn) -> Float[Tensor, "n_texts n_units"]:
+def max_activations_on_texts(model: TransformerBridge, texts: list[str], hook_name: str, act_fn) -> Float[Tensor, "n_texts n_units"]:
     """Max activation of each unit over the token positions of each text."""
     # EXERCISE
     # raise NotImplementedError()
@@ -3126,7 +3126,7 @@ def steering_hook(resid: Float[Tensor, "batch seq d_model"], hook, vector: Float
 
 @t.inference_mode()
 def steered_generations(
-    model: HookedTransformer, vector: Float[Tensor, " d_model"], prompt_tokens: Int[Tensor, "n_prompts seq"], max_new_tokens: int = 24
+    model: TransformerBridge, vector: Float[Tensor, " d_model"], prompt_tokens: Int[Tensor, "n_prompts seq"], max_new_tokens: int = 24
 ) -> list[str]:
     """Greedy continuations of each prompt, while adding `vector` to the residual stream at HOOK."""
     # EXERCISE
@@ -3176,7 +3176,7 @@ That's column `c` of the output.
 # ! TAGS: []
 
 def intervention_curve(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokenizer,
     llm,
     direction: Float[Tensor, " d_model"],
@@ -3443,7 +3443,7 @@ scoring examples once, then call `simulation_scores(...)` for each explanation s
 # ! TAGS: []
 
 def cross_dataset_scores(
-    model: HookedTransformer,
+    model: TransformerBridge,
     datasets: dict[str, tuple[Int[Tensor, "n_seq seq"], Float[Tensor, "n_seq seq n_units"]]],
     explanation_sets: dict[str, list[str]],
     tokenizer,
