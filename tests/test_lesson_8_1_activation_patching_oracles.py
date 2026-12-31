@@ -28,15 +28,15 @@ def tests_mod():
 
 @pytest.fixture(scope="module")
 def gpt2_shaped(sol):
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
     from transformers import AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained("gpt2", revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=12, d_model=32, n_heads=12, d_head=4, d_mlp=64, n_ctx=64, d_vocab=50257, act_fn="gelu",
         normalization_type="LNPre", init_mode="gpt2", initializer_range=0.3, seed=0, device="cpu", tokenizer_name="gpt2",
     )
-    return HookedTransformer(cfg, tokenizer=tokenizer)
+    return TransformerBridge.boot_native(cfg, tokenizer=tokenizer).eval().requires_grad_(False)
 
 
 def variant(sol, name, old, new):

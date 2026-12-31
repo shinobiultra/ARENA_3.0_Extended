@@ -218,13 +218,22 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
 
 def tiny_model_and_graph(Graph, Transcoder):
     """A random 3-layer transformer, random transcoders, and a graph of three features that are active in it."""
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=3, d_model=16, n_ctx=8, d_head=8, n_heads=2, d_mlp=32, d_vocab=20, act_fn="gelu",
         normalization_type="LN", seed=0, device="cpu",
     )
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg)
+    # Keep the original synthetic draw order and scales. Native output projections otherwise shrink by 1/sqrt(2L).
+    generator = t.Generator().manual_seed(cfg.seed)
+    weights = [model.W_E, model.W_pos]
+    for block in model.blocks:
+        attn = block.attn
+        weights.extend((attn.W_Q, attn.W_O, attn.W_K, attn.W_V, block.mlp.W_in, block.mlp.W_out))
+    with t.no_grad():
+        for weight in [*weights, model.W_U]:
+            weight.copy_(t.empty(weight.shape).normal_(std=cfg.initializer_range, generator=generator))
     gen = t.Generator().manual_seed(0)
     rand = lambda *shape, scale=1.0: scale * t.randn(*shape, generator=gen)
     transcoders = [Transcoder(rand(16, 24), rand(24), rand(24, 16, scale=0.3), rand(16, scale=0.1)) for _ in range(3)]

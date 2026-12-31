@@ -7,6 +7,7 @@ import ast
 import importlib.util
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch as t
@@ -17,6 +18,7 @@ CHAPTER = "chapter7_activation_to_language"
 PART = "part3_mini_activation_oracles"
 MASTER = "master_7_3.py"
 FUNCTIONS = (
+    "load_gpt2",
     "oracle_prompt",
     "answer_token_ids",
     "tokenize_oracle_prompts",
@@ -29,7 +31,7 @@ FUNCTIONS = (
     "steering_sweep",
     "lora_oracle",
 )
-CONSTANTS = ("PLACEHOLDER", "INJECT_LAYER", "TRAIN_QUESTIONS")
+CONSTANTS = ("GPT2_REVISION", "PLACEHOLDER", "INJECT_LAYER", "TRAIN_QUESTIONS")
 
 
 def section_tests():
@@ -46,11 +48,11 @@ def master_namespace():
 
     from jaxtyping import Float, Int
     from torch import Tensor
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
 
     namespace = {
         "t": t, "F": F, "random": random, "Callable": Callable, "Float": Float, "Int": Int, "Tensor": Tensor,
-        "HookedTransformer": HookedTransformer, "nn": t.nn, "parametrize": t.nn.utils.parametrize, "tqdm": lambda iterable, **kwargs: iterable,
+        "TransformerBridge": TransformerBridge, "nn": t.nn, "parametrize": t.nn.utils.parametrize, "tqdm": lambda iterable, **kwargs: iterable,
     }
     tree = ast.parse((ROOT / "infrastructure/chapters" / CHAPTER / MASTER).read_text())
     keep = []
@@ -72,10 +74,10 @@ def lesson():
 
 @pytest.fixture(scope="module")
 def tokenizer():
-    from transformer_lens import HookedTransformer
+    from transformers import AutoTokenizer
 
-    # Only the tokenizer is needed: build it through a tiny config so nothing but the vocabulary files is read
-    return HookedTransformer.from_pretrained("gpt2", fold_ln=False, center_writing_weights=False, center_unembed=False, device="cpu").tokenizer
+    # Load only the tokenizer, pinned to the same revision as the lesson.
+    return AutoTokenizer.from_pretrained("gpt2", revision="607a30d783dfa663caf39e06633721c8d4cfcd7e")
 
 
 def test_train_oracle_passes(lesson, tokenizer):
@@ -179,14 +181,38 @@ def test_lora_oracle_passes(lesson, tokenizer):
     section_tests().test_lora_oracle(lesson["lora_oracle"], tokenizer)
 
 
+def test_gpt2_bridge_oracle(lesson, tokenizer, monkeypatch):
+    """Run the lesson's loader and exercise checks against a small GPT-2 with its actual projection layouts."""
+    from transformers import GPT2Config, GPT2LMHeadModel
+
+    def random_gpt2(name, revision):
+        assert name == "gpt2" and revision == lesson["GPT2_REVISION"]
+        # Match the native fixture's width-adjusted initialization so the injection has a measurable effect.
+        cfg = GPT2Config(n_layer=2, n_embd=32, n_head=4, n_inner=128, n_positions=64, initializer_range=0.8 / 32**0.5)
+        return GPT2LMHeadModel(cfg)
+
+    def load(tokenizer, seed=0):
+        with t.random.fork_rng(devices=[]):
+            t.manual_seed(seed)
+            return lesson["load_gpt2"]()
+
+    monkeypatch.setitem(lesson, "AutoModelForCausalLM", SimpleNamespace(from_pretrained=random_gpt2))
+    monkeypatch.setitem(lesson, "AutoTokenizer", SimpleNamespace(from_pretrained=lambda name, revision: tokenizer))
+    monkeypatch.setitem(lesson, "device", t.device("cpu"))
+    checks = section_tests()
+    monkeypatch.setattr(checks, "_tiny_oracle", load)
+    model = load(tokenizer)
+    checks.test_tokenize_oracle_prompts(lesson["tokenize_oracle_prompts"], model, lesson["oracle_prompt"], lesson["PLACEHOLDER"])
+    checks.test_oracle_logits(lesson["oracle_logits"], lesson["tokenize_oracle_prompts"], lesson["make_injection_hook"], model)
+    checks.test_lora_oracle(lesson["lora_oracle"], tokenizer)
+
+
 def lora_without_freezing(lesson):
     """Wrong: adapters are added but the base weights stay trainable."""
 
     def wrong(model, rank=16, alpha=32.0):
-        for block in model.blocks:
-            for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
-                for name in names:
-                    lesson["parametrize"].register_parametrization(module, name, lesson["LoRA"](getattr(module, name).shape, rank, alpha / rank))
+        lesson["lora_oracle"](model, rank, alpha)
+        model.requires_grad_(True)
         return model
 
     return wrong
@@ -196,13 +222,10 @@ def lora_attention_only(lesson):
     """Wrong: the MLP weights get no adapter."""
 
     def wrong(model, rank=16, alpha=32.0):
-        model.requires_grad_(False)
+        lesson["lora_oracle"](model, rank, alpha)
         for block in model.blocks:
-            for name in ["W_Q", "W_K", "W_V", "W_O"]:
-                lesson["parametrize"].register_parametrization(block.attn, name, lesson["LoRA"](getattr(block.attn, name).shape, rank, alpha / rank))
-        for module in model.modules():
-            if isinstance(module, lesson["LoRA"]):
-                module.requires_grad_(True)
+            for bridge in (block.mlp.get_submodule("in"), block.mlp.out):
+                lesson["parametrize"].remove_parametrizations(bridge.original_component, "weight", leave_parametrized=False)
         return model
 
     return wrong

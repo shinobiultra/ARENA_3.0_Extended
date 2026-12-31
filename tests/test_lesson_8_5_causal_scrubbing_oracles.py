@@ -32,7 +32,7 @@ def _cpu_oracles():
 
     @cache
     def cpu_model():
-        # HookedTransformer's config seeds all three generators.
+        # Keep the fixture's random draws isolated from the rest of the suite.
         python_state, numpy_state = random.getstate(), np.random.get_state()
         try:
             with t.random.fork_rng(devices=[]):

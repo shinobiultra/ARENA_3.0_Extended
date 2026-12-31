@@ -52,11 +52,11 @@ def method_variant(name, old, new, *helpers):
 
 def tiny_model(seed=0):
     """A random 3-block transformer on CPU with a plain final layernorm (as after folding) and non-zero biases."""
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(n_layers=3, d_model=16, n_heads=2, d_head=8, n_ctx=8, d_vocab=30, d_mlp=32,
+    cfg = TransformerBridgeConfig(n_layers=3, d_model=16, n_heads=2, d_head=8, n_ctx=8, d_vocab=30, d_mlp=32,
                                   act_fn='gelu', normalization_type='LNPre', seed=seed, device='cpu')
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg)
     generator = t.Generator().manual_seed(seed)
     with t.no_grad():
         for p in model.parameters():

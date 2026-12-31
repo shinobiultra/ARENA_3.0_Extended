@@ -4,7 +4,7 @@ from functools import cache
 from typing import Callable
 
 import torch as t
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 import part5_causal_scrubbing.utils as utils
 
@@ -14,19 +14,28 @@ DEVICE = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.i
 
 
 @cache
-def _small_model() -> HookedTransformer:
+def _small_model() -> TransformerBridge:
     """The lesson's architecture with random weights, 12 small heads per layer, and biases that aren't zero.
 
     It makes the tests fast, and it notices what the real model wouldn't, since all of that model's biases are zero.
     """
-    model = HookedTransformer(HookedTransformerConfig(
+    model = TransformerBridge.boot_native(TransformerBridgeConfig(
         d_model=48, d_head=12, n_heads=12, n_layers=2, n_ctx=64, d_vocab=10_000, attention_dir="causal", attn_only=True,
         normalization_type=None, positional_embedding_type="shortformer", seed=0, device="cpu",
     ))
     generator = t.Generator().manual_seed(0)
-    for name, weights in model.named_parameters():
-        scale = 0.3 if ".b_" in name else 0.5 if name.endswith(("W_E", "W_pos")) else weights.shape[-2] ** -0.5
-        weights.data = scale * t.randn(weights.shape, generator=generator)
+    # Work in the lesson's (head, in, out) layout, with nonzero biases on every projection.
+    with t.no_grad():
+        for embed in (model.W_E, model.W_pos):
+            embed.normal_(std=0.5, generator=generator)
+        for block in model.blocks:
+            attn = block.attn
+            for weight in (attn.W_Q, attn.W_K, attn.W_V, attn.W_O):
+                weight.normal_(std=weight.shape[-2] ** -0.5, generator=generator)
+            for bias in (attn.b_Q, attn.b_K, attn.b_V, attn.b_O):
+                bias.normal_(std=0.3, generator=generator)
+        model.W_U.normal_(std=model.cfg.d_model ** -0.5, generator=generator)
+        model.b_U.normal_(std=0.3, generator=generator)
     return model.to(DEVICE).requires_grad_(False)
 
 
@@ -53,7 +62,7 @@ def _fixed_donor(donor: t.Tensor):
         utils.repeated_random_tokens = original
 
 
-def _messages(model: HookedTransformer, tokens: t.Tensor) -> dict[str, t.Tensor]:
+def _messages(model: TransformerBridge, tokens: t.Tensor) -> dict[str, t.Tensor]:
     """The embedding and each layer-0 head's output, from the cached patterns and values."""
     _, cache = model.run_with_cache(tokens, stop_at_layer=1)
     pattern, value = cache["blocks.0.attn.hook_pattern"], cache["blocks.0.attn.hook_v"]
@@ -63,12 +72,20 @@ def _messages(model: HookedTransformer, tokens: t.Tensor) -> dict[str, t.Tensor]
     return messages
 
 
-def _layer1(model: HookedTransformer, q_in: t.Tensor, k_in: t.Tensor, v_in: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+def _layer1(model: TransformerBridge, q_in: t.Tensor, k_in: t.Tensor, v_in: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
     """TransformerLens' own layer-1 attention on three inputs: head outputs (batch, seq, head, d_model) and patterns."""
     attn, pos, seen = model.blocks[1].attn, model.W_pos[: q_in.shape[1]], {}
     store = lambda name: lambda value, hook: seen.__setitem__(name, value)
-    with model.hooks(fwd_hooks=[("blocks.1.attn.hook_z", store("z")), ("blocks.1.attn.hook_pattern", store("pattern"))]):
-        attn(q_in + pos, k_in + pos, v_in)
+    # The native attention takes a single stream. Supply separate donor streams at its three projections.
+    hooks = [
+        ("blocks.1.attn.q.hook_in", lambda x, hook: q_in + pos),
+        ("blocks.1.attn.k.hook_in", lambda x, hook: k_in + pos),
+        ("blocks.1.attn.v.hook_in", lambda x, hook: v_in),
+        ("blocks.1.attn.hook_z", store("z")),
+        ("blocks.1.attn.hook_pattern", store("pattern")),
+    ]
+    with model.hooks(fwd_hooks=hooks):
+        attn(v_in)
     return t.einsum("bphe,hed->bphd", seen["z"], model.W_O[1]), seen["pattern"]
 
 
@@ -400,7 +417,7 @@ def test_refined_results(refined_results: dict, reference: float, refined: dict,
 
 
 @t.no_grad()
-def _patched_reference(model: HookedTransformer, tokens: t.Tensor, q_donors: dict, k_donors: dict) -> tuple[t.Tensor, t.Tensor]:
+def _patched_reference(model: TransformerBridge, tokens: t.Tensor, q_donors: dict, k_donors: dict) -> tuple[t.Tensor, t.Tensor]:
     real = _messages(model, tokens)
 
     def read(donors):

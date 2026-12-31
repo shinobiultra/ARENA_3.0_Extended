@@ -1,6 +1,6 @@
 """9.6's exercise tests must pass the solutions and fail deliberately wrong variants of each method.
 
-Runs on CPU with a tiny random HookedTransformer that uses GPT-2's tokenizer, so no model weights are downloaded.
+Runs on CPU with a tiny random TransformerBridge that uses GPT-2's tokenizer, so no model weights are downloaded.
 """
 
 import collections
@@ -25,13 +25,22 @@ utils = importlib.import_module("chapter9_alignment_interpretability.exercises.p
 
 @pytest.fixture(scope="module")
 def tiny():
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
     from transformers import AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(utils.MODEL_REPO, revision=utils.MODEL_REVISION)
-    cfg = HookedTransformerConfig(n_layers=3, d_model=32, d_head=8, n_heads=4, d_mlp=64, d_vocab=tokenizer.vocab_size,
+    cfg = TransformerBridgeConfig(n_layers=3, d_model=32, d_head=8, n_heads=4, d_mlp=64, d_vocab=tokenizer.vocab_size,
                                   n_ctx=128, act_fn="gelu", normalization_type="LN", seed=0, device="cpu")
-    model = HookedTransformer(cfg, tokenizer=tokenizer)
+    model = TransformerBridge.boot_native(cfg, tokenizer=tokenizer)
+    # Keep the original synthetic draw order and scales. Native output projections otherwise shrink by 1/sqrt(2L).
+    generator = t.Generator().manual_seed(cfg.seed)
+    weights = [model.W_E, model.W_pos]
+    for block in model.blocks:
+        attn = block.attn
+        weights.extend((attn.W_Q, attn.W_O, attn.W_K, attn.W_V, block.mlp.W_in, block.mlp.W_out))
+    with t.no_grad():
+        for weight in [*weights, model.W_U]:
+            weight.copy_(t.empty(weight.shape).normal_(std=cfg.initializer_range, generator=generator))
     model.eval()
     for param in model.parameters():
         param.requires_grad_(False)

@@ -2,7 +2,7 @@
 
 The lesson's own tests for `train_verbaliser`, `train_reconstructor` and `train_nla` read the language model from the
 function's globals. Here the master's definitions are compiled into a namespace whose "GPT-2" is a tiny float64
-HookedTransformer built from a config, so the solutions must pass and deliberately wrong variants must fail.
+TransformerBridge built from a config, so the solutions must pass and deliberately wrong variants must fail.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import torch as t
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTER = "chapter7_activation_to_language"
@@ -51,12 +51,13 @@ def master_nodes() -> dict[str, ast.stmt]:
     return nodes
 
 
-def toy_model() -> HookedTransformer:
-    cfg = HookedTransformerConfig(
+def toy_model() -> TransformerBridge:
+    cfg = TransformerBridgeConfig(
         n_layers=2, d_model=16, n_ctx=8, d_head=8, n_heads=2, d_mlp=32, d_vocab=60, act_fn="gelu", dtype=t.float64,
         device="cpu", seed=0,
     )  # fmt: skip
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg, dtype=cfg.dtype)
+    assert model.W_E.dtype == t.float64
     model.tokenizer = type("ToyTokenizer", (), {"bos_token_id": 0, "padding_side": "right"})()
     return model.requires_grad_(False)
 
