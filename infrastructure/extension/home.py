@@ -35,7 +35,7 @@ def render_chapter_home(home_file: str, intro_markdown: str) -> None:
     root = chapter_dir.parent
     if str(root) not in sys.path:
         sys.path.append(str(root))
-    from st_dependencies import get_chapter_content, get_displayable_sections, styling  # noqa: PLC0415
+    from st_dependencies import get_chapter_content, get_displayable_sections, styling
 
     chapter, _ = get_chapter_content(chapter_dir.name)
     sections = get_displayable_sections(chapter_dir.name)
@@ -55,7 +55,7 @@ def render_chapter_home(home_file: str, intro_markdown: str) -> None:
         page_file = section_pages.get(section.number)
         page = chapter_dir / "instructions" / "pages" / page_file if page_file else None
         script = page.with_suffix(".py") if page is not None else None
-        if page is not None and page.is_file() and script.is_file():
+        if page is not None and script is not None and page.is_file() and script.is_file():
             # Streamlit owns the registered route; a filesystem path is not its URL.
             st.page_link(script, label=section.name)
             st.markdown(section.description)
