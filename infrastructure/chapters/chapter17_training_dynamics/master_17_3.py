@@ -1253,6 +1253,8 @@ At the position of "Stone", the input of block 0 is only the word "Stone".
 
 This argues what is *possible*. Whether this model does it like that is a question for the next experiment.
 
+There's a catch in our two tables. B's table is A's with the surnames relabelled: two surnames keep their column, the other six swap in pairs. So the *difference* between the twins doesn't need the pair. Block 0 alone could carry it, by treating one surname as another, while the twins share the rest.
+
 </details>
 
 ## Summary of 3️⃣
@@ -1403,11 +1405,15 @@ blocks from the back:             0      1      2      3      4      5      6
 
 <details><summary>Question - where do the facts travel?</summary>
 
-With the front. After two blocks from B, twin A says B's city in 52 to 71% of the answers and its own in only 7 to 17%. After three blocks it's 72 to 85%. The curves cross between one and two blocks, in all three pairs. Two blocks is also the smallest number that our argument about the pair allowed.
+With the front. After two blocks from B, twin A says B's city in 52 to 71% of the answers and its own in only 7 to 17%. After three blocks it's 72 to 85%. The curves cross between one and two blocks, in all three pairs.
+
+That fits our argument about the pair, but doesn't prove it. The twins' tables differ only by a relabelling of the surnames, and block 0 alone could have carried that. Mostly it doesn't: with only block 0 from B, A names B's city in 6 to 35% of the answers.
 
 From the back, twice as many blocks do much less. With the last **four** blocks from B, twin A still says its own city in 62 to 74% of the answers and B's in 3 to 11%. The curves cross only when a fifth block comes along, and that is block 1.
 
-The sham's front blocks also destroy A's answers, but nothing takes their place: both cities stay near chance. So it's not the damage that makes the chimera say B's cities. The content came along.
+Put both panels together and you have six chimeras, two for each pair of twins. **Each one names the city of the twin that supplied blocks 0 and 1 in 52 to 74% of the answers, and the city of the twin that supplied blocks 2 to 5 in 3 to 17%.** The two ranges describe the same answers from two sides, so count them as one result.
+
+What does the sham add? Not that B's cities stay near chance: it never saw B's table, so it couldn't name them. Look at A's *own* city. With the sham's two front blocks it falls to 15%, close to chance. So damage to the front is enough to lose A's facts, and that loss alone tells us little. The sign that facts came along is that B's cities appear.
 
 Look at the right panel once more, at four blocks. In the first pair they cost A 64 of 100 answers when they come from the sham, and 24 when they come from the twin. That's the pattern of attention 0 again: the back is needed, but most of what it does is common to both twins.
 
@@ -1440,7 +1446,9 @@ twin B: blocks 0 and 1 hold 49% of the squared change, blocks 2 to 5 hold 51%</p
 
 </details>
 
-One trap when you count your evidence. "The first two blocks of B in A" and "the last four blocks of A in B" are the **same model**. If you ran the experiment in both directions and called it a replication, you'd count each model twice. The real replication is the new tables of facts. So we check the result of Part 3 on them too.
+One trap when you count your evidence. "The first two blocks of B in A" and "the last four blocks of A in B" are the **same model**. If you ran the experiment in both directions and called it a replication, you'd count each model twice. New tables of facts are the better replication, so we check the result of Part 3 on them too.
+
+They aren't fully independent either. All three pairs start from the same old model, and in each of them B's table is A's with the surnames relabelled.
 '''
 
 # ! CELL TYPE: code
@@ -1489,7 +1497,7 @@ r'''
 
 Build your own chimera and talk to it. Choose the donor, the pieces and the person. Two things to try:
 
-- What is the smallest set of pieces from B that makes A say B's city for most people?
+- What is the smallest set of pieces from B that makes A say B's city for most people? ("All people" in the printout means the 48 whose two cities differ, asked in your one wording. So twin A can score a little lower or higher here than in the tables above.)
 - Change the wording. The twins know their facts in the two new sentences. Do they still know them as a question and answer, for example `"Q: Where does {} live? A: In"`? And in the other pairs, `worlds[1]` and `worlds[2]`?
 '''
 
@@ -1551,17 +1559,17 @@ For each sentence, name the experiment that supports it, or say what is missing.
 1. Not supported. The sham has nearly the same profile and no facts. Divided by the sham it points at the front, but it can't tell attention 0 (a common job) from MLP 1.
 2. Supported by the old weights in Part 3, in all six twins.
 3. Mostly contradicted by the twin's piece: with B's attention 0, A keeps about 80 of its 98 right answers and rarely says B's cities.
-4. Supported by the chimeras, for three pairs of twins. The sham as donor shows that damage alone doesn't do it.
+4. Supported by the chimeras, for three pairs of twins. Losing A's cities wouldn't be enough, because the sham's front blocks do that too. What counts is that the donor's cities appear.
 5. Not supported. We looked at one model with six blocks, one kind of fact and one way of training. A larger model, facts it learned in pre-training, or a LoRA could look different.
 
 </details>
 
 ## Summary of 4️⃣
 
-- No single piece carries the facts, but the first two blocks together mostly do. The last four blocks hold about half of the change, and with them A names B's city in only 3 to 11% of the answers. They're still needed: with the sham's last four blocks, A loses most of its answers.
+- No single piece carries the facts, but the first two blocks together mostly do: all six chimeras name the city of the twin that supplied them in 52 to 74% of the answers. The last four blocks hold about half of the change, and with them A names B's city in only 3 to 11% of the answers. They're still needed: with the sham's last four blocks, A loses most of its answers.
 - Back to the three answers from the start. The facts follow a few pieces that work together, not the whole network evenly. The raw size of the change mainly puts MLPs before attention, with or without facts. Measured against a sham, size does point to the front, but it can't tell a common job from a fact.
-- A donor that brings no facts (the sham) is what separates "the content moved" from "the model broke".
-- Two directions of one swap can be the same model. New tables of facts are the real replication.
+- A donor that brings no facts (the sham) shows what damage alone does: A loses its own cities. Only a donor with other facts can show that content moved.
+- Two directions of one swap can be the same model. New tables of facts are a better replication, though all of ours are built in the same way.
 '''
 
 # ! CELL TYPE: markdown
@@ -1797,7 +1805,9 @@ If you chose e, you treated the facts as entries of a table that can be copied. 
 
 **Answer `Q < R < P`.** The shares are 0.16, 0.30 and 0.57. The order is the same for the other two pairs.
 
-**The mental model.** Much of what the twins' attention layers learned seems to be common, so A can work with B's. It isn't everything: A falls from 0.98 to 0.57. The old attention layers don't know the common jobs, and A falls to 0.30. With B's MLPs, A mostly tells B's facts: it names B's city in 57% of the answers.
+**The mental model.** Much of what the twins' attention layers learned seems to be common, so A can work with B's. It isn't everything: A's share of its own city falls from 0.98 to 0.57. The old attention layers don't know the common jobs, and it falls to 0.30.
+
+With B's MLPs it falls to 0.16, and A mostly tells B's facts. It names *B's* city in 57% of the answers. That this is the same number as P's is a coincidence: P counts A's own city, in another chimera.
 
 If you put P first, remember which donor separates a job from a fact.
 </details>
@@ -1931,6 +1941,7 @@ r'''
 
 - **One small model.** Pythia-70M has six blocks. "The first two blocks" is a third of this network, and we don't know what it becomes in a model with 30.
 - **One kind of fact, learned in a hurry.** 64 pairs of a name and a city, 200 steps, four sentences. Facts from pre-training have been seen in many forms and may sit elsewhere.
+- **Facts or a rule?** We made both tables with a sum (row plus column, modulo 8), and the twins saw all 64 people. So we can't tell 64 separate facts from a learned rule. To test that, hold some people back and ask for their cities.
 - **Narrow knowledge.** If you changed the wording above to a question and an answer, you saw that some of the twins lose their facts. They didn't learn "where Anna lives" in general.
 - **No proof of storage.** A swap tells us which weights the answer follows, in the company of the other blocks. That's less than "the fact is stored here".
 - **Frozen word tables.** We trained the blocks only.
