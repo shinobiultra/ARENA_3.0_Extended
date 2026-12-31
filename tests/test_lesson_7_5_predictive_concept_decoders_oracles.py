@@ -132,6 +132,24 @@ def test_split_rejects_wrong_answers(change):
         tests.test_split_by_place(lambda *args, **kwargs: _split(*args, **kwargs, **change))
 
 
+def test_split_rejects_random_vectors_that_lean_on_v():
+    """v plus some noise, scaled to the right length: cosine around 0.8 with v, so it isn't a control."""
+
+    def leaning(run, v, places, n_random=3, seed=0):
+        clean, unit, changes = run(None, places[0]), v / v.norm(), {}
+        for place in places:
+            noise = t.randn(n_random, *v.shape)
+            mixed = [unit + 0.7 * x / x.norm() for x in noise]
+            changes[place] = {
+                "vector": run(lambda a: a - v, place) - clean,
+                "random": t.stack([run(lambda a: a - m * v.norm() / m.norm(), place) - clean for m in mixed]),
+            }
+        return changes
+
+    with pytest.raises(AssertionError, match="should not point along v"):
+        tests.test_split_by_place(leaning)
+
+
 # --- the two exercises that run a transformer, on a small random one with a word-level tokenizer
 
 
