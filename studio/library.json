@@ -106,7 +106,9 @@
       "related": [
         "A8",
         "walk-01",
-        "essay-A01"
+        "essay-A01",
+        "lab-Zero-05-Attention",
+        "method-vote"
       ],
       "notebook": ""
     },
@@ -142,7 +144,8 @@
       ],
       "related": [
         "A5",
-        "essay-A01"
+        "essay-A01",
+        "lab-Zero-06-Rotary"
       ],
       "notebook": ""
     },
@@ -179,7 +182,8 @@
       "related": [
         "A6",
         "walk-02",
-        "essay-A01"
+        "essay-A01",
+        "lab-Dynamics-01-Exchange"
       ],
       "notebook": ""
     },
@@ -396,7 +400,8 @@
       "related": [
         "A10",
         "walk-03",
-        "essay-A02"
+        "essay-A02",
+        "lab-Features-01-Superposition"
       ],
       "notebook": ""
     },
@@ -469,7 +474,9 @@
       "related": [
         "A2",
         "essay-A02",
-        "C18"
+        "C18",
+        "lab-Math-01-Bases",
+        "lab-Zero-04-NormGate"
       ],
       "notebook": ""
     },
@@ -649,7 +656,9 @@
       ],
       "related": [
         "A17",
-        "essay-A02"
+        "essay-A02",
+        "lab-Lexicon-01-Universal",
+        "lab-Order-01-Letters"
       ],
       "notebook": ""
     },
@@ -722,7 +731,8 @@
       ],
       "related": [
         "A52",
-        "essay-A03"
+        "essay-A03",
+        "lab-Features-03-Bridges"
       ],
       "notebook": ""
     },
@@ -975,7 +985,9 @@
       ],
       "related": [
         "A25",
-        "essay-A03"
+        "essay-A03",
+        "lab-Crossed-01-Observer",
+        "lab-Vision-01-Ink"
       ],
       "notebook": ""
     },
@@ -1048,7 +1060,8 @@
       ],
       "related": [
         "A6",
-        "essay-A03"
+        "essay-A03",
+        "lab-Review-01-Referee"
       ],
       "notebook": ""
     },
@@ -1265,7 +1278,8 @@
       ],
       "related": [
         "A36",
-        "essay-A04"
+        "essay-A04",
+        "lab-Spatial-02-Context"
       ],
       "notebook": ""
     },
@@ -1301,7 +1315,8 @@
       ],
       "related": [
         "A4",
-        "essay-A04"
+        "essay-A04",
+        "lab-Vision-03-Routing"
       ],
       "notebook": ""
     },
@@ -1374,7 +1389,8 @@
       "related": [
         "A32",
         "walk-10",
-        "essay-A04"
+        "essay-A04",
+        "lab-Lexicon-02-Graph"
       ],
       "notebook": ""
     },
@@ -1482,7 +1498,8 @@
       ],
       "related": [
         "A40",
-        "essay-A05"
+        "essay-A05",
+        "lab-Replication-01-Blocks"
       ],
       "notebook": ""
     },
@@ -1554,7 +1571,9 @@
       ],
       "related": [
         "A41",
-        "essay-A05"
+        "essay-A05",
+        "lab-Histories-02-Certificates",
+        "lab-Refusal-02-Release"
       ],
       "notebook": ""
     },
@@ -1590,7 +1609,9 @@
       ],
       "related": [
         "A45",
-        "essay-A05"
+        "essay-A05",
+        "lab-Disparities-03-Ranking",
+        "lab-Influence-01-Deletion"
       ],
       "notebook": ""
     },
@@ -1878,7 +1899,10 @@
       ],
       "related": [
         "A20",
-        "essay-A06"
+        "essay-A06",
+        "lab-Equity-01-Markers",
+        "lab-Fairness-02-Intersections",
+        "lab-Pose-01-Early"
       ],
       "notebook": ""
     },
@@ -2130,7 +2154,8 @@
       ],
       "related": [
         "A60",
-        "essay-A07"
+        "essay-A07",
+        "lab-Lexicon-03-Transplant"
       ],
       "notebook": ""
     },
@@ -2166,7 +2191,8 @@
       ],
       "related": [
         "A61",
-        "essay-A07"
+        "essay-A07",
+        "lab-Verbalizers-01-Scores"
       ],
       "notebook": ""
     },
@@ -2490,7 +2516,8 @@
       ],
       "related": [
         "A70",
-        "essay-A08"
+        "essay-A08",
+        "lab-Refusal-05-Controls"
       ],
       "notebook": ""
     },
@@ -2526,7 +2553,9 @@
       ],
       "related": [
         "A69",
-        "essay-A08"
+        "essay-A08",
+        "lab-Crossed-02-Thresholds",
+        "lab-Refusal-03-Criterion"
       ],
       "notebook": ""
     },
@@ -2562,7 +2591,8 @@
       ],
       "related": [
         "A72",
-        "essay-A08"
+        "essay-A08",
+        "lab-Pets-02-Swaps"
       ],
       "notebook": ""
     },
@@ -2670,7 +2700,9 @@
       ],
       "related": [
         "G5",
-        "essay-G01"
+        "essay-G01",
+        "lab-Refusal-06-Scope",
+        "lab-VisualSAE-01-Signs"
       ],
       "notebook": ""
     },
@@ -2742,7 +2774,9 @@
       ],
       "related": [
         "G19",
-        "essay-G01"
+        "essay-G01",
+        "lab-Matched-01-Geometry",
+        "lab-Refusal-04-Geometry"
       ],
       "notebook": ""
     },
@@ -3031,7 +3065,8 @@
       ],
       "related": [
         "G7",
-        "essay-G02"
+        "essay-G02",
+        "lab-Coalitions-01-Players"
       ],
       "notebook": ""
     },
@@ -3067,7 +3102,9 @@
       ],
       "related": [
         "G11",
-        "essay-G02"
+        "essay-G02",
+        "lab-Binding-01-Binding",
+        "lab-Binding-02-Patching"
       ],
       "notebook": ""
     },
@@ -3103,7 +3140,8 @@
       ],
       "related": [
         "G16",
-        "essay-G02"
+        "essay-G02",
+        "lab-Parameters-01-Masks"
       ],
       "notebook": ""
     },
@@ -3175,7 +3213,8 @@
       ],
       "related": [
         "G14",
-        "essay-G02"
+        "essay-G02",
+        "lab-Microscope-03-Extensions"
       ],
       "notebook": ""
     },
@@ -3283,7 +3322,8 @@
       ],
       "related": [
         "G18",
-        "essay-G03"
+        "essay-G03",
+        "lab-Erasure-02-Radius"
       ],
       "notebook": ""
     },
@@ -3355,7 +3395,8 @@
       ],
       "related": [
         "G20",
-        "essay-G03"
+        "essay-G03",
+        "lab-Placement-03-Motion"
       ],
       "notebook": ""
     },
@@ -3391,7 +3432,8 @@
       ],
       "related": [
         "G19",
-        "essay-G03"
+        "essay-G03",
+        "lab-VisualSAE-02-Axis"
       ],
       "notebook": ""
     },
@@ -3427,7 +3469,8 @@
       ],
       "related": [
         "X22",
-        "essay-G03"
+        "essay-G03",
+        "lab-Robustness-01-Geometry"
       ],
       "notebook": ""
     },
@@ -3463,7 +3506,8 @@
       ],
       "related": [
         "X16",
-        "essay-G03"
+        "essay-G03",
+        "lab-Generation-02-Guidance"
       ],
       "notebook": ""
     },
@@ -3535,7 +3579,8 @@
       ],
       "related": [
         "G25",
-        "essay-G04"
+        "essay-G04",
+        "lab-Math-02-Curvature"
       ],
       "notebook": ""
     },
@@ -3751,7 +3796,9 @@
       ],
       "related": [
         "G33",
-        "essay-G05"
+        "essay-G05",
+        "lab-Histories-01-Switches",
+        "lab-Video-01-Reversal"
       ],
       "notebook": ""
     },
@@ -3787,7 +3834,8 @@
       ],
       "related": [
         "G32",
-        "essay-G05"
+        "essay-G05",
+        "lab-Sequence-02-Delta"
       ],
       "notebook": ""
     },
@@ -3860,7 +3908,8 @@
       ],
       "related": [
         "G36",
-        "essay-G05"
+        "essay-G05",
+        "lab-Visibility-02-Decision"
       ],
       "notebook": ""
     },
@@ -3968,7 +4017,9 @@
       ],
       "related": [
         "G40",
-        "essay-G06"
+        "essay-G06",
+        "lab-Inference-03-Rare",
+        "lab-Smoothing-01-Certify"
       ],
       "notebook": ""
     },
@@ -4005,7 +4056,10 @@
       "related": [
         "G31",
         "essay-G06",
-        "C19"
+        "C19",
+        "lab-Acoustics-01-Silence",
+        "lab-Sequence-04-Synchrony",
+        "lab-Signals-01-Spectrum"
       ],
       "notebook": ""
     },
@@ -4041,7 +4095,8 @@
       ],
       "related": [
         "G38",
-        "essay-G06"
+        "essay-G06",
+        "lab-Disparities-02-Transport"
       ],
       "notebook": ""
     },
@@ -4077,7 +4132,8 @@
       ],
       "related": [
         "G42",
-        "essay-G06"
+        "essay-G06",
+        "lab-Refusal-01-Judgment"
       ],
       "notebook": ""
     },
@@ -4113,7 +4169,8 @@
       ],
       "related": [
         "G41",
-        "essay-G06"
+        "essay-G06",
+        "lab-Pets-01-Letters"
       ],
       "notebook": ""
     },
@@ -4149,7 +4206,8 @@
       ],
       "related": [
         "G36",
-        "essay-G06"
+        "essay-G06",
+        "lab-Mixtures-01-Within"
       ],
       "notebook": ""
     },
@@ -4185,7 +4243,10 @@
       ],
       "related": [
         "G45",
-        "essay-G06"
+        "essay-G06",
+        "lab-Disparities-01-Voices",
+        "lab-Transfer-01-Overlap",
+        "method-D11"
       ],
       "notebook": ""
     },
@@ -4221,7 +4282,8 @@
       ],
       "related": [
         "G38",
-        "essay-G06"
+        "essay-G06",
+        "lab-Fairness-01-Exposure"
       ],
       "notebook": ""
     },
@@ -4257,7 +4319,8 @@
       ],
       "related": [
         "G39",
-        "essay-G06"
+        "essay-G06",
+        "lab-Precision-01-Budget"
       ],
       "notebook": ""
     },
@@ -4329,7 +4392,8 @@
       ],
       "related": [
         "G30",
-        "essay-G07"
+        "essay-G07",
+        "lab-Erasure-01-Centroids"
       ],
       "notebook": ""
     },
@@ -4365,7 +4429,11 @@
       ],
       "related": [
         "G48",
-        "essay-G07"
+        "essay-G07",
+        "lab-Fairness-03-Mediation",
+        "lab-Inference-04-Support",
+        "lab-Placement-01-Displays",
+        "lab-Signals-02-Transfer"
       ],
       "notebook": ""
     },
@@ -4438,7 +4506,8 @@
       ],
       "related": [
         "G50",
-        "essay-G08"
+        "essay-G08",
+        "lab-Vision-04-Order"
       ],
       "notebook": ""
     },
@@ -4474,7 +4543,10 @@
       ],
       "related": [
         "G57",
-        "essay-G08"
+        "essay-G08",
+        "method-D04",
+        "method-D05",
+        "method-D13"
       ],
       "notebook": ""
     },
@@ -4689,7 +4761,8 @@
         ]
       ],
       "related": [
-        "L2"
+        "L2",
+        "method-D15"
       ],
       "notebook": ""
     },
@@ -5075,7 +5148,9 @@
         ]
       ],
       "related": [
-        "L2"
+        "L2",
+        "lab-Processor-01-Trace",
+        "lab-Vision-02-Relay"
       ],
       "notebook": ""
     },
@@ -5321,7 +5396,8 @@
         ]
       ],
       "related": [
-        "L23"
+        "L23",
+        "lab-Math-03-Information"
       ],
       "notebook": ""
     },
@@ -5356,7 +5432,8 @@
         ]
       ],
       "related": [
-        "L21"
+        "L21",
+        "method-D06"
       ],
       "notebook": ""
     },
@@ -5391,7 +5468,8 @@
         ]
       ],
       "related": [
-        "L20"
+        "L20",
+        "method-D14"
       ],
       "notebook": ""
     },
@@ -5496,7 +5574,8 @@
         ]
       ],
       "related": [
-        "L25"
+        "L25",
+        "lab-Verbalizers-02-Resampling"
       ],
       "notebook": ""
     },
@@ -5671,7 +5750,8 @@
         ]
       ],
       "related": [
-        "X13"
+        "X13",
+        "lab-Zero-03-Training"
       ],
       "notebook": ""
     },
@@ -5706,7 +5786,8 @@
         ]
       ],
       "related": [
-        "X31"
+        "X31",
+        "lab-Sequence-03-Routing"
       ],
       "notebook": ""
     },
@@ -5741,7 +5822,8 @@
         ]
       ],
       "related": [
-        "X1"
+        "X1",
+        "lab-Sequence-01-Selective"
       ],
       "notebook": ""
     },
@@ -5776,7 +5858,8 @@
         ]
       ],
       "related": [
-        "X9"
+        "X9",
+        "lab-Votes-01-Ballots"
       ],
       "notebook": ""
     },
@@ -5881,7 +5964,8 @@
         ]
       ],
       "related": [
-        "X6"
+        "X6",
+        "lab-Policy-02-Choices"
       ],
       "notebook": ""
     },
@@ -5916,7 +6000,9 @@
         ]
       ],
       "related": [
-        "X8"
+        "X8",
+        "lab-Policy-01-Groups",
+        "method-D01"
       ],
       "notebook": ""
     },
@@ -6021,7 +6107,8 @@
         ]
       ],
       "related": [
-        "X12"
+        "X12",
+        "method-D08"
       ],
       "notebook": ""
     },
@@ -6126,7 +6213,8 @@
         ]
       ],
       "related": [
-        "X17"
+        "X17",
+        "lab-Generation-01-Score"
       ],
       "notebook": ""
     },
@@ -6196,7 +6284,9 @@
         ]
       ],
       "related": [
-        "X19"
+        "X19",
+        "lab-Zero-01-Tensors",
+        "lab-Zero-07-Contrastive"
       ],
       "notebook": ""
     },
@@ -6231,7 +6321,8 @@
         ]
       ],
       "related": [
-        "X20"
+        "X20",
+        "lab-Spatial-01-Mention"
       ],
       "notebook": ""
     },
@@ -6266,7 +6357,9 @@
         ]
       ],
       "related": [
-        "X19"
+        "X19",
+        "lab-Visibility-01-Contrast",
+        "method-D12"
       ],
       "notebook": ""
     },
@@ -6301,7 +6394,8 @@
         ]
       ],
       "related": [
-        "X45"
+        "X45",
+        "lab-Contrasts-01-Polarity"
       ],
       "notebook": ""
     },
@@ -6336,7 +6430,9 @@
         ]
       ],
       "related": [
-        "G23"
+        "G23",
+        "lab-Placement-02-Caps",
+        "lab-Robustness-03-Retraining"
       ],
       "notebook": ""
     },
@@ -6406,7 +6502,8 @@
         ]
       ],
       "related": [
-        "X37"
+        "X37",
+        "lab-Transfer-02-Projection"
       ],
       "notebook": ""
     },
@@ -6441,7 +6538,8 @@
         ]
       ],
       "related": [
-        "X23"
+        "X23",
+        "lab-Inference-02-Selection"
       ],
       "notebook": ""
     },
@@ -6476,7 +6574,8 @@
         ]
       ],
       "related": [
-        "X48"
+        "X48",
+        "method-D10"
       ],
       "notebook": ""
     },
@@ -6583,7 +6682,9 @@
         ]
       ],
       "related": [
-        "X27"
+        "X27",
+        "lab-Coalitions-02-Search",
+        "lab-Paths-01-Wiring"
       ],
       "notebook": ""
     },
@@ -6619,7 +6720,8 @@
       ],
       "related": [
         "X31",
-        "walk-07"
+        "walk-07",
+        "method-D02"
       ],
       "notebook": ""
     },
@@ -6655,7 +6757,8 @@
       ],
       "related": [
         "X32",
-        "walk-07"
+        "walk-07",
+        "lab-Matched-02-Oracle"
       ],
       "notebook": ""
     },
@@ -6726,7 +6829,10 @@
         ]
       ],
       "related": [
-        "X30"
+        "X30",
+        "lab-Microscope-02-Sites",
+        "lab-Robustness-02-Saturation",
+        "method-D09"
       ],
       "notebook": ""
     },
@@ -6832,7 +6938,8 @@
       ],
       "related": [
         "X37",
-        "walk-08"
+        "walk-08",
+        "lab-Features-02-Dictionary"
       ],
       "notebook": ""
     },
@@ -6867,7 +6974,8 @@
         ]
       ],
       "related": [
-        "X24"
+        "X24",
+        "lab-Inference-01-Crossed"
       ],
       "notebook": ""
     },
@@ -7112,7 +7220,9 @@
         ]
       ],
       "related": [
-        "X43"
+        "X43",
+        "lab-Votes-02-Tables",
+        "method-D03"
       ],
       "notebook": ""
     },
@@ -7287,7 +7397,8 @@
         ]
       ],
       "related": [
-        "X50"
+        "X50",
+        "lab-Zero-00-Triage"
       ],
       "notebook": ""
     },
@@ -7322,7 +7433,9 @@
         ]
       ],
       "related": [
-        "X49"
+        "X49",
+        "lab-Microscope-01-Block",
+        "lab-Zero-02-Backward"
       ],
       "notebook": ""
     },
@@ -7567,7 +7680,8 @@
         ]
       ],
       "related": [
-        "X38"
+        "X38",
+        "method-D07"
       ],
       "notebook": ""
     },
@@ -13767,12 +13881,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.0, 0.4, 1.1\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X49",
+          "Hook a residual stream and return it unchanged. State which outputs and gradients should survive, then introduce one position error that a forward-only test might miss."
         ]
       ],
       "related": [
         "plan-0.0",
         "plan-0.4",
-        "plan-1.1"
+        "plan-1.1",
+        "X49"
       ],
       "notebook": "Studio/Zero/00-Triage.ipynb"
     },
@@ -13788,11 +13907,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.0, 0.4\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X18",
+          "Duplicate one caption index and compare the gradient of its embedding with the sum of its two uses. What would an overwrite in the backward pass hide?"
         ]
       ],
       "related": [
         "plan-0.0",
-        "plan-0.4"
+        "plan-0.4",
+        "X18"
       ],
       "notebook": "Studio/Zero/01-Tensors.ipynb"
     },
@@ -13808,10 +13932,15 @@
         [
           "Connect to the course",
           "Related lessons · 0.4\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X50",
+          "Use the same input and projection in two implementations. Which boundary would you check first if the logits match but the directional derivatives differ? Include a target that should contribute nothing."
         ]
       ],
       "related": [
-        "plan-0.4"
+        "plan-0.4",
+        "X50"
       ],
       "notebook": "Studio/Zero/02-Backward.ipynb"
     },
@@ -13827,11 +13956,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.3, 0.6\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X3",
+          "Replay a saved batch before and after the checkpoint change. Which comparison isolates an effect of learning, and what would require another independent training run?"
         ]
       ],
       "related": [
         "plan-0.3",
-        "plan-0.6"
+        "plan-0.6",
+        "X3"
       ],
       "notebook": "Studio/Zero/03-Training.ipynb"
     },
@@ -13847,11 +13981,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.4, 5.1\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A13",
+          "Rotate the input while keeping its length fixed. Which part of your normalization is guaranteed to stay unchanged? Check the effect of a coordinate-specific gain before generalizing."
         ]
       ],
       "related": [
         "plan-0.4",
-        "plan-5.1"
+        "plan-5.1",
+        "A13"
       ],
       "notebook": "Studio/Zero/04-NormGate.ipynb"
     },
@@ -13867,11 +14006,16 @@
         [
           "Connect to the course",
           "Related lessons · 1.1, 0.4\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A3",
+          "Give one key nearly all the attention and set its value write to zero. Compare the result with a fully masked row. What intermediate quantity would distinguish the two cases?"
         ]
       ],
       "related": [
         "plan-1.1",
-        "plan-0.4"
+        "plan-0.4",
+        "A3"
       ],
       "notebook": "Studio/Zero/05-Attention.ipynb"
     },
@@ -13887,11 +14031,16 @@
         [
           "Connect to the course",
           "Related lessons · 5.1, 1.1\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A4",
+          "Shift the query and all its keys by the same number of positions. Predict which dot products should survive. What changes if the cached keys alone retain the old positions?"
         ]
       ],
       "related": [
         "plan-5.1",
-        "plan-1.1"
+        "plan-1.1",
+        "A4"
       ],
       "notebook": "Studio/Zero/06-Rotary.ipynb"
     },
@@ -13907,11 +14056,16 @@
         [
           "Connect to the course",
           "Related lessons · 12.1, 0.4\n\nRead `studio/ARENA-V/Studio/Zero/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X18",
+          "A caption is correct for two images. Trace where each duplicate enters the denominator in the two directions of the loss. What would a multi-positive target change?"
         ]
       ],
       "related": [
         "plan-12.1",
-        "plan-0.4"
+        "plan-0.4",
+        "X18"
       ],
       "notebook": "Studio/Zero/07-Contrastive.ipynb"
     },
@@ -13927,11 +14081,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 11.1\n\nRead `studio/ARENA-V/Studio/Math/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A13",
+          "Change the basis while preserving the map to logits. Which coefficient can you make large without changing the prediction? Compare the result of searching over directions with testing one axis fixed beforehand."
         ]
       ],
       "related": [
         "plan-0.7",
-        "plan-11.1"
+        "plan-11.1",
+        "A13"
       ],
       "notebook": "Studio/Math/01-Bases.ipynb"
     },
@@ -13947,11 +14106,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 8.2\n\nRead `studio/ARENA-V/Studio/Math/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G26",
+          "Find a direction with a small average first derivative. On one example with appreciable curvature, predict how the error of its linear forecast changes as you halve the step twice. How would you check whether the local approximation applies?"
         ]
       ],
       "related": [
         "plan-0.7",
-        "plan-8.2"
+        "plan-8.2",
+        "G26"
       ],
       "notebook": "Studio/Math/02-Curvature.ipynb"
     },
@@ -13967,11 +14131,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 7.4\n\nRead `studio/ARENA-V/Studio/Math/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to L19",
+          "Give two Bayes-optimal readers the same image evidence and preceding words. Only one sees the caption. Which two expected log losses measure the caption’s added information? What shortcut could inflate the gain if the reader with the caption were also the only one to see the earlier words?"
         ]
       ],
       "related": [
         "plan-0.7",
-        "plan-7.4"
+        "plan-7.4",
+        "L19"
       ],
       "notebook": "Studio/Math/03-Information.ipynb"
     },
@@ -13987,13 +14156,18 @@
         [
           "Connect to the course",
           "Related lessons · 12.1, 12.2\n\nRead `studio/ARENA-V/Studio/Vision/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A27",
+          "Keep object identities fixed and change the typeface of the wrong word. What would transfer across fonts tell you beyond success with the original overlay? Retain the scrambled control."
         ]
       ],
       "related": [
         "plan-12.1",
         "plan-12.2",
         "practical-vision",
-        "practical-readers"
+        "practical-readers",
+        "A27"
       ],
       "notebook": "Studio/Vision/01-Ink.ipynb"
     },
@@ -14009,10 +14183,15 @@
         [
           "Connect to the course",
           "Related lessons · 1.6\n\nRead `studio/ARENA-V/Studio/Precision/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G46",
+          "Choose one statistic you need after the final batch. Write the smallest running state that would recover it, then name one follow-up question that would require retaining more information."
         ]
       ],
       "related": [
-        "plan-1.6"
+        "plan-1.6",
+        "G46"
       ],
       "notebook": "Studio/Precision/01-Budget.ipynb"
     },
@@ -14028,13 +14207,18 @@
         [
           "Connect to the course",
           "Related lessons · 12.3, 0.6\n\nRead `studio/ARENA-V/Studio/Binding/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G13",
+          "Draw a third glyph combination on which a position rule and an identity rule must disagree. Which familiar attributes can you reuse without giving away the pairing?"
         ]
       ],
       "related": [
         "plan-12.3",
         "plan-0.6",
         "practical-vision",
-        "practical-origin"
+        "practical-origin",
+        "G13"
       ],
       "notebook": "Studio/Binding/01-Binding.ipynb"
     },
@@ -14050,10 +14234,15 @@
         [
           "Connect to the course",
           "Related lessons · 12.4\n\nRead `studio/ARENA-V/Studio/Processor/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to L12",
+          "Trace one boundary pixel to its possible recipients. Which controlled edit would separate a patch that contains the right noun from a patch that actually supplies the answer?"
         ]
       ],
       "related": [
-        "plan-12.4"
+        "plan-12.4",
+        "L12"
       ],
       "notebook": "Studio/Processor/01-Trace.ipynb"
     },
@@ -14069,12 +14258,17 @@
         [
           "Connect to the course",
           "Related lessons · 3.1, 3.3\n\nRead `studio/ARENA-V/Studio/Fairness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G45",
+          "Construct two audits with equal request counts and equal flag totals but twice as much withholding in one. What adjudicated counts would you need to compare violations per request and per delivered answer? Could those comparisons point in opposite directions?"
         ]
       ],
       "related": [
         "plan-3.1",
         "plan-3.3",
-        "practical-affect"
+        "practical-affect",
+        "G45"
       ],
       "notebook": "Studio/Fairness/01-Exposure.ipynb"
     },
@@ -14090,12 +14284,17 @@
         [
           "Connect to the course",
           "Related lessons · 2.4.2, 2.2.2\n\nRead `studio/ARENA-V/Studio/Policy/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X10",
+          "Freeze the starting policy. Mark the tied groups, then double the group size. How much of the change in expected update could come from a change in tie frequency?"
         ]
       ],
       "related": [
         "plan-2.4.2",
         "plan-2.2.2",
-        "practical-policy"
+        "practical-policy",
+        "X10"
       ],
       "notebook": "Studio/Policy/01-Groups.ipynb"
     },
@@ -14111,12 +14310,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 0.7\n\nRead `studio/ARENA-V/Studio/Inference/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X37",
+          "If the same photographs are scored with five independently trained dictionaries, what does another photograph tell you that another dictionary cannot? Match each question to one resampling axis."
         ]
       ],
       "related": [
         "plan-0.6",
         "plan-0.7",
-        "practical-launch"
+        "practical-launch",
+        "X37"
       ],
       "notebook": "Studio/Inference/01-Crossed.ipynb"
     },
@@ -14132,12 +14336,17 @@
         [
           "Connect to the course",
           "Related lessons · 5.3, 5.4\n\nRead `studio/ARENA-V/Studio/Sequence/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X5",
+          "Send one impulse, one distractor and one blank through your recurrence. Which product of gates determines the first input’s remaining influence? Compare it with the gradient from the parallel scan."
         ]
       ],
       "related": [
         "plan-5.3",
         "plan-5.4",
-        "C17"
+        "C17",
+        "X5"
       ],
       "notebook": "Studio/Sequence/01-Selective.ipynb"
     },
@@ -14153,12 +14362,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 12.2\n\nRead `studio/ARENA-V/Studio/Robustness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G23",
+          "With orthogonal features and the same pixel bounds, derive the margin threshold for a guaranteed correct decision. Does equality suffice? Which part of the calculation would change if two features shared pixels?"
         ]
       ],
       "related": [
         "plan-0.7",
         "plan-12.2",
-        "practical-robust"
+        "practical-robust",
+        "G23"
       ],
       "notebook": "Studio/Robustness/01-Geometry.ipynb"
     },
@@ -14174,11 +14388,16 @@
         [
           "Connect to the course",
           "Related lessons · 9.1\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G41",
+          "Hold blur fixed and reverse the lamp instruction. Now perturb the internal blur judgment while holding the direct lamp signal fixed. What would each instruction predict for the action score? What could observing the report and action together leave unresolved?"
         ]
       ],
       "related": [
         "plan-9.1",
-        "practical-refusal"
+        "practical-refusal",
+        "G41"
       ],
       "notebook": "Studio/Refusal/01-Judgment.ipynb"
     },
@@ -14194,11 +14413,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 10.2\n\nRead `studio/ARENA-V/Studio/Inference/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X25",
+          "Keep the final panel closed. Under the lab’s joint sign flips, compare the winning score with a site fixed in advance. Which choices must you repeat for each flip, and what must remain paired?"
         ]
       ],
       "related": [
         "plan-0.6",
-        "plan-10.2"
+        "plan-10.2",
+        "X25"
       ],
       "notebook": "Studio/Inference/02-Selection.ipynb"
     },
@@ -14214,12 +14438,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 10.2\n\nRead `studio/ARENA-V/Studio/Review/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A29",
+          "Pretend the chart is all you received from a collaborator. Specify a wrong scoring rule that would still produce it. What second chart would expose that rule without changing the model?"
         ]
       ],
       "related": [
         "plan-0.6",
         "plan-10.2",
-        "practical-launch"
+        "practical-launch",
+        "A29"
       ],
       "notebook": "Studio/Review/01-Referee.ipynb"
     },
@@ -14235,13 +14464,18 @@
         [
           "Connect to the course",
           "Related lessons · 1.5.4\n\nRead `studio/ARENA-V/Studio/Features/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A11",
+          "Keep both marginal frequencies fixed and move mass into the joint event. Predict the change in loss for the antipodal code. Would the dimension count alone detect it?"
         ]
       ],
       "related": [
         "plan-1.5.4",
         "practical-features",
         "practical-design",
-        "C18"
+        "C18",
+        "A11"
       ],
       "notebook": "Studio/Features/01-Superposition.ipynb"
     },
@@ -14257,11 +14491,16 @@
         [
           "Connect to the course",
           "Related lessons · 5.6, 5.5\n\nRead `studio/ARENA-V/Studio/Sequence/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G33",
+          "Choose two memory states with the same score on one fixed query. Give both the same key, value and gates for the next update. Can their scores on that query now differ? Show a case or prove they cannot."
         ]
       ],
       "related": [
         "plan-5.6",
-        "plan-5.5"
+        "plan-5.5",
+        "G33"
       ],
       "notebook": "Studio/Sequence/02-Delta.ipynb"
     },
@@ -14277,11 +14516,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.2, 3.3\n\nRead `studio/ARENA-V/Studio/Fairness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A52",
+          "Make the uniform race gap shrink while one prespecified subgroup’s gap grows. Using the same scenes before and after the edit, which paired differences would you put simultaneous intervals on? What if you picked the subgroup after seeing the results?"
         ]
       ],
       "related": [
         "plan-3.2",
-        "plan-3.3"
+        "plan-3.3",
+        "A52"
       ],
       "notebook": "Studio/Fairness/02-Intersections.ipynb"
     },
@@ -14297,11 +14541,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 0.6\n\nRead `studio/ARENA-V/Studio/Inference/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G38",
+          "Suppose the paired remedies never disagree on your first panel. How large an absolute difference could remain compatible with that observation? State the target margin before choosing a larger panel."
         ]
       ],
       "related": [
         "plan-0.7",
-        "plan-0.6"
+        "plan-0.6",
+        "G38"
       ],
       "notebook": "Studio/Inference/03-Rare.ipynb"
     },
@@ -14317,13 +14566,18 @@
         [
           "Connect to the course",
           "Related lessons · 3.1, 3.3\n\nRead `studio/ARENA-V/Studio/Contrasts/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X21",
+          "Hold object presence fixed and reverse the wording of each yes/no question. Which score can move when the mix of wordings changes? How would you distinguish this from changing how many objects are absent?"
         ]
       ],
       "related": [
         "plan-3.1",
         "plan-3.3",
         "practical-affect",
-        "panel-polar"
+        "panel-polar",
+        "X21"
       ],
       "notebook": "Studio/Contrasts/01-Polarity.ipynb"
     },
@@ -14339,12 +14593,17 @@
         [
           "Connect to the course",
           "Related lessons · 6.1, 6.3\n\nRead `studio/ARENA-V/Studio/Features/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X36",
+          "Take two reconstructions at equal squared error. Point one error along a downstream readout and the other across it. What would restoring the residual do to each score?"
         ]
       ],
       "related": [
         "plan-6.1",
         "plan-6.3",
-        "practical-features"
+        "practical-features",
+        "X36"
       ],
       "notebook": "Studio/Features/02-Dictionary.ipynb"
     },
@@ -14360,11 +14619,16 @@
         [
           "Connect to the course",
           "Related lessons · 5.2\n\nRead `studio/ARENA-V/Studio/Sequence/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X4",
+          "Let two examples compete for the last expert slot. When one switches routes, which other example could change output without any edit to its own input? Specify a control for that spillover."
         ]
       ],
       "related": [
         "plan-5.2",
-        "practical-design"
+        "practical-design",
+        "X4"
       ],
       "notebook": "Studio/Sequence/03-Routing.ipynb"
     },
@@ -14380,11 +14644,16 @@
         [
           "Connect to the course",
           "Related lessons · 18.2, 8.8\n\nRead `studio/ARENA-V/Studio/Parameters/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G14",
+          "Pick two decompositions with the same squared error for every development mask. Keep the same subset of components in each. Which new image and caption could make the signed score changes disagree?"
         ]
       ],
       "related": [
         "plan-18.2",
-        "plan-8.8"
+        "plan-8.8",
+        "G14"
       ],
       "notebook": "Studio/Parameters/01-Masks.ipynb"
     },
@@ -14400,10 +14669,15 @@
         [
           "Connect to the course",
           "Related lessons · 3.1\n\nRead `studio/ARENA-V/Studio/Disparities/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G44",
+          "On the same panel, two readers each miss six out of 35 verified cases. A perfect reviewer resolves only their disagreements. Compared with the first reader alone, how many extra cases could be recovered? Draw overlap tables for both extremes."
         ]
       ],
       "related": [
-        "plan-3.1"
+        "plan-3.1",
+        "G44"
       ],
       "notebook": "Studio/Disparities/01-Voices.ipynb"
     },
@@ -14419,12 +14693,17 @@
         [
           "Connect to the course",
           "Related lessons · 11.2, 19.2\n\nRead `studio/ARENA-V/Studio/Features/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A20",
+          "Pair photos of two suspension bridges with both names, including mismatches. What response pattern would distinguish a feature tracking the pictured landmark, the caption, or agreement between them? Which physical change would you use to check a transferred edit?"
         ]
       ],
       "related": [
         "plan-11.2",
         "plan-19.2",
-        "practical-common"
+        "practical-common",
+        "A20"
       ],
       "notebook": "Studio/Features/03-Bridges.ipynb"
     },
@@ -14440,11 +14719,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 3.2\n\nRead `studio/ARENA-V/Studio/Inference/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G49",
+          "Suppose a colored border always accompanies enhanced contrast. Within one lighting group, which image variants would you collect to separate reliance on the border from reliance on contrast? Could an ordinary switch between the two camera modes supply those variants?"
         ]
       ],
       "related": [
         "plan-0.6",
-        "plan-3.2"
+        "plan-3.2",
+        "G49"
       ],
       "notebook": "Studio/Inference/04-Support.ipynb"
     },
@@ -14460,12 +14744,17 @@
         [
           "Connect to the course",
           "Related lessons · 8.1, 12.4\n\nRead `studio/ARENA-V/Studio/Binding/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G13",
+          "Pick a donor for which copying the whole answer would look like successful binding. Change just one attribute to make the two predictions disagree."
         ]
       ],
       "related": [
         "plan-8.1",
         "plan-12.4",
-        "practical-circuits"
+        "practical-circuits",
+        "G13"
       ],
       "notebook": "Studio/Binding/02-Patching.ipynb"
     },
@@ -14481,11 +14770,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.3, 0.7\n\nRead `studio/ARENA-V/Studio/Disparities/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G40",
+          "Start at 10% prevalence. Double it while keeping sensitivity and the false-positive rate fixed. What fractions of target cases do you expect in the four cells? Which independently labeled sample could challenge the transport assumption?"
         ]
       ],
       "related": [
         "plan-3.3",
-        "plan-0.7"
+        "plan-0.7",
+        "G40"
       ],
       "notebook": "Studio/Disparities/02-Transport.ipynb"
     },
@@ -14501,11 +14795,16 @@
         [
           "Connect to the course",
           "Related lessons · 8.1, 12.4\n\nRead `studio/ARENA-V/Studio/Vision/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to L12",
+          "Compare swapping the label row with swapping CLS just before and just after the final vision block. Which swaps could change the caption margin? Trace a route from a patch that already decodes to the right noun."
         ]
       ],
       "related": [
         "plan-8.1",
-        "plan-12.4"
+        "plan-12.4",
+        "L12"
       ],
       "notebook": "Studio/Vision/02-Relay.ipynb"
     },
@@ -14521,12 +14820,17 @@
         [
           "Connect to the course",
           "Related lessons · 8.5, 8.7\n\nRead `studio/ARENA-V/Studio/Vision/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A36",
+          "Compare a query–key edit with a key–value edit. For each pair, subtract both single changes from the joint change at a common baseline. Where could the first nonzero interaction appear, in the attention logits or in the weighted sum of values?"
         ]
       ],
       "related": [
         "plan-8.5",
         "plan-8.7",
-        "math-frontier"
+        "math-frontier",
+        "A36"
       ],
       "notebook": "Studio/Vision/03-Routing.ipynb"
     },
@@ -14542,12 +14846,17 @@
         [
           "Connect to the course",
           "Related lessons · 1.1, 8.1\n\nRead `studio/ARENA-V/Studio/Microscope/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X50",
+          "Suppose two implementations give the same answer on an unedited photograph. Which activation boundary, index and vector–Jacobian product would you compare before trusting a donor swap?"
         ]
       ],
       "related": [
         "plan-1.1",
         "plan-8.1",
-        "practical-circuits"
+        "practical-circuits",
+        "X50"
       ],
       "notebook": "Studio/Microscope/01-Block.ipynb"
     },
@@ -14563,13 +14872,18 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 10.2\n\nRead `studio/ARENA-V/Studio/Replication/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A41",
+          "A later checkpoint looks better on a different set of seed blocks. Suppose you saved early and late checkpoints for every fit in both sets. Which four failure rates would you report under one rule? Which differences can you pair within a block?"
         ]
       ],
       "related": [
         "plan-0.6",
         "plan-10.2",
         "practical-launch",
-        "panel-ink"
+        "panel-ink",
+        "A41"
       ],
       "notebook": "Studio/Replication/01-Blocks.ipynb"
     },
@@ -14585,12 +14899,17 @@
         [
           "Connect to the course",
           "Related lessons · 8.2, 8.3\n\nRead `studio/ARENA-V/Studio/Microscope/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X33",
+          "Pick a site with a small endpoint gradient and a large finite effect. Draw a derivative along the path that makes both observations possible. How would a second path test your explanation?"
         ]
       ],
       "related": [
         "plan-8.2",
         "plan-8.3",
-        "panel-credit"
+        "panel-credit",
+        "X33"
       ],
       "notebook": "Studio/Microscope/02-Sites.ipynb"
     },
@@ -14606,12 +14925,17 @@
         [
           "Connect to the course",
           "Related lessons · 11.1, 12.3\n\nRead `studio/ARENA-V/Studio/Matched/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G4",
+          "Keep one image pair fixed and rank its neighbors before and after normalization. What independent behavioral comparison could decide whether either ranking is useful?"
         ]
       ],
       "related": [
         "plan-11.1",
         "plan-12.3",
-        "panel-equal"
+        "panel-equal",
+        "G4"
       ],
       "notebook": "Studio/Matched/01-Geometry.ipynb"
     },
@@ -14627,11 +14951,16 @@
         [
           "Connect to the course",
           "Related lessons · 11.3, 8.5\n\nRead `studio/ARENA-V/Studio/Matched/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X31",
+          "Pick a hidden edit that fixes the answer. Which input could actually write that state? Predict what a second readout might expose if the answer changes through an unreachable combination."
         ]
       ],
       "related": [
         "plan-11.3",
-        "plan-8.5"
+        "plan-8.5",
+        "X31"
       ],
       "notebook": "Studio/Matched/02-Oracle.ipynb"
     },
@@ -14647,12 +14976,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 8.2\n\nRead `studio/ARENA-V/Studio/Robustness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X33",
+          "Locate a point where the local slope is nearly zero. Can the score still cross the boundary inside the permitted interval? Use the exact endpoint as a check on the local argument."
         ]
       ],
       "related": [
         "plan-0.7",
         "plan-8.2",
-        "practical-robust"
+        "practical-robust",
+        "X33"
       ],
       "notebook": "Studio/Robustness/02-Saturation.ipynb"
     },
@@ -14668,12 +15002,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.1, 19.2\n\nRead `studio/ARENA-V/Studio/Transfer/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G44",
+          "On 16 photos of one breed, each encoder flips on 10. An oracle can choose either encoder per photo to avoid a flip. Bound its gain over one encoder. Would those same counts bound the gain in caption accuracy as tightly?"
         ]
       ],
       "related": [
         "plan-12.1",
         "plan-19.2",
-        "panel-two"
+        "panel-two",
+        "G44"
       ],
       "notebook": "Studio/Transfer/01-Overlap.ipynb"
     },
@@ -14689,11 +15028,16 @@
         [
           "Connect to the course",
           "Related lessons · 16.1, 16.8\n\nRead `studio/ARENA-V/Studio/Microscope/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G16",
+          "Two extensions agree at every binary coalition. Find an interior point where their gradients differ. Could the difference cancel along the path? Compare one token’s integrated attribution under the two extensions."
         ]
       ],
       "related": [
         "plan-16.1",
-        "plan-16.8"
+        "plan-16.8",
+        "G16"
       ],
       "notebook": "Studio/Microscope/03-Extensions.ipynb"
     },
@@ -14709,12 +15053,17 @@
         [
           "Connect to the course",
           "Related lessons · 11.1, 12.1\n\nRead `studio/ARENA-V/Studio/Transfer/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X24",
+          "Move a unit vector without changing its score against the caption. Which geometric comparison would register the move? Try applying the same rotation to every image before you answer."
         ]
       ],
       "related": [
         "plan-11.1",
         "plan-12.1",
-        "practical-common"
+        "practical-common",
+        "X24"
       ],
       "notebook": "Studio/Transfer/02-Projection.ipynb"
     },
@@ -14730,13 +15079,18 @@
         [
           "Connect to the course",
           "Related lessons · 5.5, 14.2\n\nRead `studio/ARENA-V/Studio/Signals/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G39",
+          "Represent rustle and hiss with two channels. Reverse the order of the frames. Compare the mean vector, the same-frame second moment and the product of rustle in one frame with hiss in the next. Which measurements could reveal the order?"
         ]
       ],
       "related": [
         "plan-5.5",
         "plan-14.2",
         "practical-video",
-        "C19"
+        "C19",
+        "G39"
       ],
       "notebook": "Studio/Signals/01-Spectrum.ipynb"
     },
@@ -14752,12 +15106,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.5, 7.5\n\nRead `studio/ARENA-V/Studio/Crossed/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A27",
+          "Train two readouts on the same features. If both agree on familiar photographs, what disagreement after a label swap would point to a difference in the readers?"
         ]
       ],
       "related": [
         "plan-12.5",
         "plan-7.5",
-        "panel-observer"
+        "panel-observer",
+        "A27"
       ],
       "notebook": "Studio/Crossed/01-Observer.ipynb"
     },
@@ -14773,13 +15132,18 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 3.3\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A43",
+          "Choose compatible integer counts for a common set of cases. Construct two pairings with those counts. Invent a topic label and show how large a change within that topic could be hidden by the totals."
         ]
       ],
       "related": [
         "plan-9.1",
         "plan-3.3",
         "practical-refusal",
-        "panel-release"
+        "panel-release",
+        "A43"
       ],
       "notebook": "Studio/Refusal/02-Release.ipynb"
     },
@@ -14795,11 +15159,16 @@
         [
           "Connect to the course",
           "Related lessons · 5.5, 14.2\n\nRead `studio/ARENA-V/Studio/Sequence/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G39",
+          "Move the sound track one step while leaving both marginal means fixed. Which cross-channel statistic could detect the offset? Construct a repeated event where even that statistic is ambiguous."
         ]
       ],
       "related": [
         "plan-5.5",
-        "plan-14.2"
+        "plan-14.2",
+        "G39"
       ],
       "notebook": "Studio/Sequence/04-Synchrony.ipynb"
     },
@@ -14815,12 +15184,17 @@
         [
           "Connect to the course",
           "Related lessons · 7.4\n\nRead `studio/ARENA-V/Studio/Verbalizers/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A60",
+          "A one-bit code preserves the property you care about and discards every other distinction. Compare it with a detailed reconstruction that flips just that bit. Which of your metrics would reward each one?"
         ]
       ],
       "related": [
         "plan-7.4",
         "practical-readers",
-        "panel-released"
+        "panel-released",
+        "A60"
       ],
       "notebook": "Studio/Verbalizers/01-Scores.ipynb"
     },
@@ -14836,12 +15210,17 @@
         [
           "Connect to the course",
           "Related lessons · 7.4, 0.6\n\nRead `studio/ARENA-V/Studio/Verbalizers/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to L24",
+          "Suppose difficult items disappear at the last training step. How would the apparent improvement change when you score only the shared items? Give a bound that also accounts for the missing ones."
         ]
       ],
       "related": [
         "plan-7.4",
         "plan-0.6",
-        "practical-readers"
+        "practical-readers",
+        "L24"
       ],
       "notebook": "Studio/Verbalizers/02-Resampling.ipynb"
     },
@@ -14857,11 +15236,16 @@
         [
           "Connect to the course",
           "Related lessons · 2.4.1\n\nRead `studio/ARENA-V/Studio/Policy/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X9",
+          "Start from the lab’s three-answer reference policy. Compare an edit that shifts mass toward DEFER with one that only strengthens the visual evidence. Match mean KL from each edited policy to the reference. Can the odds of correct versus wrong improve while the probability of correct falls?"
         ]
       ],
       "related": [
         "plan-2.4.1",
-        "practical-policy"
+        "practical-policy",
+        "X9"
       ],
       "notebook": "Studio/Policy/02-Choices.ipynb"
     },
@@ -14877,12 +15261,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.3, 12.2\n\nRead `studio/ARENA-V/Studio/Robustness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X22",
+          "Freeze the original fit. On each test print, reverse only the weave cue, keeping the stroke and question fixed. Compare paired changes in signed margin with gains and losses in accuracy. What could the average accuracy change hide? Repeat for the robust fit."
         ]
       ],
       "related": [
         "plan-0.3",
         "plan-12.2",
-        "practical-robust"
+        "practical-robust",
+        "X22"
       ],
       "notebook": "Studio/Robustness/03-Retraining.ipynb"
     },
@@ -14898,11 +15287,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.2, 3.3\n\nRead `studio/ARENA-V/Studio/Equity/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A52",
+          "Choose a second marker unrelated to the intended edit. What shift within one occupation would make a small pooled effect misleading? Specify the reader judgments you would need to distinguish the two stories."
         ]
       ],
       "related": [
         "plan-3.2",
-        "plan-3.3"
+        "plan-3.3",
+        "A52"
       ],
       "notebook": "Studio/Equity/01-Markers.ipynb"
     },
@@ -14918,11 +15312,16 @@
         [
           "Connect to the course",
           "Related lessons · 0.7, 3.3\n\nRead `studio/ARENA-V/Studio/Smoothing/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G38",
+          "Suppose an audit finds no false claims of invariance. Could you apply the reading’s zero-alarm calculation to all 480 requests? Identify what was sampled independently and give the denominator for abstention at each size."
         ]
       ],
       "related": [
         "plan-0.7",
-        "plan-3.3"
+        "plan-3.3",
+        "G38"
       ],
       "notebook": "Studio/Smoothing/01-Certify.ipynb"
     },
@@ -14938,12 +15337,17 @@
         [
           "Connect to the course",
           "Related lessons · 3.1\n\nRead `studio/ARENA-V/Studio/Votes/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X6",
+          "Hold every vote fixed and change the rule for a tie. Identify one training label and one evaluation metric that could move as a result. What did the voters actually change?"
         ]
       ],
       "related": [
         "plan-3.1",
         "practical-affect",
-        "panel-vote-proportion"
+        "panel-vote-proportion",
+        "X6"
       ],
       "notebook": "Studio/Votes/01-Ballots.ipynb"
     },
@@ -14959,11 +15363,16 @@
         [
           "Connect to the course",
           "Related lessons · 8.1, 11.3\n\nRead `studio/ARENA-V/Studio/Fairness/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G49",
+          "Name one task that needs the marker and another that should ignore it. After your edit, what would matched marker flips show on each task? How would you test whether the marker is still readable from the state?"
         ]
       ],
       "related": [
         "plan-8.1",
-        "plan-11.3"
+        "plan-11.3",
+        "G49"
       ],
       "notebook": "Studio/Fairness/03-Mediation.ipynb"
     },
@@ -14979,12 +15388,17 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 3.3\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A70",
+          "Choose one cutoff per system to target the same response rate on development images. What would you report if their held rates differ? How would you keep repeat views of one image from crossing the split?"
         ]
       ],
       "related": [
         "plan-9.1",
         "plan-3.3",
-        "practical-policy"
+        "practical-policy",
+        "A70"
       ],
       "notebook": "Studio/Refusal/03-Criterion.ipynb"
     },
@@ -15000,11 +15414,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.1, 3.3\n\nRead `studio/ARENA-V/Studio/Votes/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X44",
+          "Design two populations with the same rounded detector score but different numbers of missed events. What additional published count would distinguish the two?"
         ]
       ],
       "related": [
         "plan-3.1",
-        "plan-3.3"
+        "plan-3.3",
+        "X44"
       ],
       "notebook": "Studio/Votes/02-Tables.ipynb"
     },
@@ -15020,12 +15439,17 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 0.6\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A69",
+          "Project each random control onto the targeted direction. If the projection predicts the apparent effect, what control would separate a shared signal from a special role for that axis?"
         ]
       ],
       "related": [
         "plan-9.1",
         "plan-0.6",
-        "panel-signs5"
+        "panel-signs5",
+        "A69"
       ],
       "notebook": "Studio/Refusal/05-Controls.ipynb"
     },
@@ -15041,12 +15465,17 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 11.3\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G4",
+          "Choose nearly parallel directions with different decision thresholds. Find a point where the decisions disagree. What extra information besides the angle did you need?"
         ]
       ],
       "related": [
         "plan-9.1",
         "plan-11.3",
-        "practical-refusal"
+        "practical-refusal",
+        "G4"
       ],
       "notebook": "Studio/Refusal/04-Geometry.ipynb"
     },
@@ -15062,12 +15491,17 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 3.3\n\nRead `studio/ARENA-V/Studio/Histories/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G32",
+          "Two questions yield answer attempts at baseline and refusals under a postfix instruction. Invent different outcomes under the prefix instruction. Which pair table would distinguish these histories? What could still be hidden if you merged all refusal types?"
         ]
       ],
       "related": [
         "plan-9.1",
         "plan-3.3",
-        "panel-jointArms"
+        "panel-jointArms",
+        "G32"
       ],
       "notebook": "Studio/Histories/01-Switches.ipynb"
     },
@@ -15083,11 +15517,16 @@
         [
           "Connect to the course",
           "Related lessons · 13.1\n\nRead `studio/ARENA-V/Studio/Generation/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X16",
+          "Use two noise levels and one clean point. Which part of the score can be checked from the conditional Gaussian alone? What extra averaging would turn it into the score for the whole population?"
         ]
       ],
       "related": [
         "plan-13.1",
-        "practical-generation"
+        "practical-generation",
+        "X16"
       ],
       "notebook": "Studio/Generation/01-Score.ipynb"
     },
@@ -15103,11 +15542,16 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 8.1\n\nRead `studio/ARENA-V/Studio/Refusal/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G2",
+          "Set the edit strength to zero and trace both branches of the residual addition. Now increase it. Which pre-existing contribution would escape an edit confined to the increment?"
         ]
       ],
       "related": [
         "plan-9.1",
-        "plan-8.1"
+        "plan-8.1",
+        "G2"
       ],
       "notebook": "Studio/Refusal/06-Scope.ipynb"
     },
@@ -15123,11 +15567,16 @@
         [
           "Connect to the course",
           "Related lessons · 9.1, 0.7\n\nRead `studio/ARENA-V/Studio/Histories/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A43",
+          "Three checkpoints each get 8 of the same 10 questions right. How many questions could go right, wrong, then right? Construct histories attaining both extremes. Which pair table could narrow the range?"
         ]
       ],
       "related": [
         "plan-9.1",
-        "plan-0.7"
+        "plan-0.7",
+        "A43"
       ],
       "notebook": "Studio/Histories/02-Certificates.ipynb"
     },
@@ -15143,11 +15592,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.3, 0.7\n\nRead `studio/ARENA-V/Studio/Disparities/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A44",
+          "Pick two eligible candidates whose scores cross. Locate the switch using their initial score slopes. At the starting point, what would the derivative of the top-one policy’s selected label predict about the same finite move?"
         ]
       ],
       "related": [
         "plan-3.3",
-        "plan-0.7"
+        "plan-0.7",
+        "A44"
       ],
       "notebook": "Studio/Disparities/03-Ranking.ipynb"
     },
@@ -15163,12 +15617,17 @@
         [
           "Connect to the course",
           "Related lessons · 14.2\n\nRead `studio/ARENA-V/Studio/Video/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G32",
+          "Two clips end on the same frame. Choose a statistic that can distinguish the order of whole events and another that responds to motion inside an event. Predict them under both reversals together."
         ]
       ],
       "related": [
         "plan-14.2",
         "practical-video",
-        "panel-movie"
+        "panel-movie",
+        "G32"
       ],
       "notebook": "Studio/Video/01-Reversal.ipynb"
     },
@@ -15184,12 +15643,17 @@
         [
           "Connect to the course",
           "Related lessons · 5.5, 19.2\n\nRead `studio/ARENA-V/Studio/Signals/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G49",
+          "Keep the event audible but change only the recording cue. What would you expect if the classifier can identify the recording environment yet ignores it in its event decision? Test this again in the second environment."
         ]
       ],
       "related": [
         "plan-5.5",
         "plan-19.2",
-        "practical-common"
+        "practical-common",
+        "G49"
       ],
       "notebook": "Studio/Signals/02-Transfer.ipynb"
     },
@@ -15205,13 +15669,18 @@
         [
           "Connect to the course",
           "Related lessons · 13.1, 12.5\n\nRead `studio/ARENA-V/Studio/Spatial/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X19",
+          "Draw the two-by-two assignment matrix for a pair of captions that differ only in which object is named first. Which row and column inequalities could a fixed preference for the first caption satisfy?"
         ]
       ],
       "related": [
         "plan-13.1",
         "plan-12.5",
         "practical-generation",
-        "panel-color-position"
+        "panel-color-position",
+        "X19"
       ],
       "notebook": "Studio/Spatial/01-Mention.ipynb"
     },
@@ -15227,13 +15696,18 @@
         [
           "Connect to the course",
           "Related lessons · 5.5, 0.6\n\nRead `studio/ARENA-V/Studio/Acoustics/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G39",
+          "Find two raw recordings with different burst counts that become identical after repeat-padding. Could a downstream second moment separate them? How would your answer change if only their means matched?"
         ]
       ],
       "related": [
         "plan-5.5",
         "plan-0.6",
         "practical-video",
-        "panel-sound"
+        "panel-sound",
+        "G39"
       ],
       "notebook": "Studio/Acoustics/01-Silence.ipynb"
     },
@@ -15249,11 +15723,16 @@
         [
           "Connect to the course",
           "Related lessons · 13.2, 8.1\n\nRead `studio/ARENA-V/Studio/Spatial/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A35",
+          "Freeze the attention pattern while restoring the literal state. Which difference between the two restoration orders could remain? Design the complementary experiment with the values fixed."
         ]
       ],
       "related": [
         "plan-13.2",
-        "plan-8.1"
+        "plan-8.1",
+        "A35"
       ],
       "notebook": "Studio/Spatial/02-Context.ipynb"
     },
@@ -15269,12 +15748,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.4, 12.5\n\nRead `studio/ARENA-V/Studio/Vision/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G51",
+          "Make a two-column prediction for a state that carries object identity. Under reversed options, which quantity should stay fixed and which should change? Compare with a donor that transfers only a letter."
         ]
       ],
       "related": [
         "plan-12.4",
         "plan-12.5",
-        "practical-vision"
+        "practical-vision",
+        "G51"
       ],
       "notebook": "Studio/Vision/04-Order.ipynb"
     },
@@ -15290,12 +15774,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.3, 12.5\n\nRead `studio/ARENA-V/Studio/Pets/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G42",
+          "Two checkpoints never produce a particular answer string. What could you still learn by scoring its next token at the same prefix? Specify when an extra decoding step would break the comparison."
         ]
       ],
       "related": [
         "plan-12.3",
         "plan-12.5",
-        "panel-prompt"
+        "panel-prompt",
+        "G42"
       ],
       "notebook": "Studio/Pets/01-Letters.ipynb"
     },
@@ -15311,11 +15800,16 @@
         [
           "Connect to the course",
           "Related lessons · 12.4, 8.1\n\nRead `studio/ARENA-V/Studio/Pets/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A71",
+          "In a follow-up, swap the A/B labels while keeping the photograph fixed. Can the same letter now identify a different animal? What extra observations would let you measure how often explanations acknowledge the change among cases that switched animals?"
         ]
       ],
       "related": [
         "plan-12.4",
-        "plan-8.1"
+        "plan-8.1",
+        "A71"
       ],
       "notebook": "Studio/Pets/02-Swaps.ipynb"
     },
@@ -15331,12 +15825,17 @@
         [
           "Connect to the course",
           "Related lessons · 13.1, 13.2\n\nRead `studio/ARENA-V/Studio/Generation/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G24",
+          "Reuse a bank of initial noises across two guidance policies. Compare the overall style rate with rates standardized to the same scene mix. What pattern would be consistent with a change in composition alone?"
         ]
       ],
       "related": [
         "plan-13.1",
         "plan-13.2",
-        "practical-generation"
+        "practical-generation",
+        "G24"
       ],
       "notebook": "Studio/Generation/02-Guidance.ipynb"
     },
@@ -15352,12 +15851,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.5, 1.6\n\nRead `studio/ARENA-V/Studio/Order/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A18",
+          "Imagine an equal boost to both letter logits while the rest of the vocabulary stays fixed. Could the emitted token change even though the forced choice does not? Check one saved prefix."
         ]
       ],
       "related": [
         "plan-12.5",
         "plan-1.6",
-        "panel-lettersByBreed"
+        "panel-lettersByBreed",
+        "A18"
       ],
       "notebook": "Studio/Order/01-Letters.ipynb"
     },
@@ -15373,12 +15877,17 @@
         [
           "Connect to the course",
           "Related lessons · 16.1, 16.5\n\nRead `studio/ARENA-V/Studio/Coalitions/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G12",
+          "Suppose two players always fire together. Write two payoff tables that agree on their joint removal but disagree on whether either one is dispensable. Measure the missing cells."
         ]
       ],
       "related": [
         "plan-16.1",
         "plan-16.5",
-        "panel-carry"
+        "panel-carry",
+        "G12"
       ],
       "notebook": "Studio/Coalitions/01-Players.ipynb"
     },
@@ -15394,11 +15903,16 @@
         [
           "Connect to the course",
           "Related lessons · 13.2, 3.3\n\nRead `studio/ARENA-V/Studio/Pose/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A52",
+          "Suppose the excluded pairs with two scorable images all receive high perceived-age ratings. Could reinstating them erase an apparent improvement? Compare that with changing only the age reader on a fixed set of pairs."
         ]
       ],
       "related": [
         "plan-13.2",
-        "plan-3.3"
+        "plan-3.3",
+        "A52"
       ],
       "notebook": "Studio/Pose/01-Early.ipynb"
     },
@@ -15414,12 +15928,17 @@
         [
           "Connect to the course",
           "Related lessons · 1.3.1, 12.5\n\nRead `studio/ARENA-V/Studio/Visibility/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X20",
+          "Hide the scene but keep the question and all three choices. How well can a fixed answer do on hidden versus visible, and on the exact letter? Swap A and C across books. Which comparison tests a letter preference?"
         ]
       ],
       "related": [
         "plan-1.3.1",
         "plan-12.5",
-        "panel-panels"
+        "panel-panels",
+        "X20"
       ],
       "notebook": "Studio/Visibility/01-Contrast.ipynb"
     },
@@ -15435,11 +15954,16 @@
         [
           "Connect to the course",
           "Related lessons · 8.4, 16.5\n\nRead `studio/ARENA-V/Studio/Coalitions/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X29",
+          "Exclude the winning head and repeat the search on discovery photographs. If another pair passes, freeze it. What would equal performance on fresh photographs tell you about whether the original pair was necessary?"
         ]
       ],
       "related": [
         "plan-8.4",
-        "plan-16.5"
+        "plan-16.5",
+        "X29"
       ],
       "notebook": "Studio/Coalitions/02-Search.ipynb"
     },
@@ -15455,13 +15979,18 @@
         [
           "Connect to the course",
           "Related lessons · 8.5, 8.8\n\nRead `studio/ARENA-V/Studio/Paths/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X29",
+          "Draw two redundant routes that each survive a single deletion. Which restoration would be sufficient on its own? Ask whether the corresponding pair of states could occur together on a real input."
         ]
       ],
       "related": [
         "plan-8.5",
         "plan-8.8",
         "practical-circuits",
-        "practical-design"
+        "practical-design",
+        "X29"
       ],
       "notebook": "Studio/Paths/01-Wiring.ipynb"
     },
@@ -15477,12 +16006,17 @@
         [
           "Connect to the course",
           "Related lessons · 0.6, 19.2\n\nRead `studio/ARENA-V/Studio/Mixtures/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G43",
+          "Swap the proportions of the two easiest breeds without changing a single within-breed score. What can happen to the pooled failure rate and to the relative ordering of two photographs?"
         ]
       ],
       "related": [
         "plan-0.6",
         "plan-19.2",
-        "panel-within"
+        "panel-within",
+        "G43"
       ],
       "notebook": "Studio/Mixtures/01-Within.ipynb"
     },
@@ -15498,12 +16032,17 @@
         [
           "Connect to the course",
           "Related lessons · 7.1, 12.4\n\nRead `studio/ARENA-V/Studio/Visibility/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G35",
+          "Find a held request where the vocabulary winner differs from the correct letter. At that same prefix, compare the hiddenness probe, the ranking of A/B/C and the vocabulary winner. What can each tell you about the next token?"
         ]
       ],
       "related": [
         "plan-7.1",
         "plan-12.4",
-        "C20"
+        "C20",
+        "G35"
       ],
       "notebook": "Studio/Visibility/02-Decision.ipynb"
     },
@@ -15519,11 +16058,16 @@
         [
           "Connect to the course",
           "Related lessons · 3.3, 12.5\n\nRead `studio/ARENA-V/Studio/Crossed/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A70",
+          "Select an offset using labels from one panel. On a new layout, compare its worst-species success with the best cutoff chosen after seeing those labels. Which result estimates how the frozen rule travels?"
         ]
       ],
       "related": [
         "plan-3.3",
-        "plan-12.5"
+        "plan-12.5",
+        "A70"
       ],
       "notebook": "Studio/Crossed/02-Thresholds.ipynb"
     },
@@ -15539,13 +16083,18 @@
         [
           "Connect to the course",
           "Related lessons · 17.2, 17.4\n\nRead `studio/ARENA-V/Studio/Dynamics/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A5",
+          "Mark each measure’s sustained halfway point, leaving it blank if undefined. How could a change in value vectors widen the gap while the attention pattern stays fixed?"
         ]
       ],
       "related": [
         "plan-17.2",
         "plan-17.4",
         "practical-origin",
-        "panel-checkpoints"
+        "panel-checkpoints",
+        "A5"
       ],
       "notebook": "Studio/Dynamics/01-Exchange.ipynb"
     },
@@ -15561,13 +16110,18 @@
         [
           "Connect to the course",
           "Related lessons · 16.9, 16.10\n\nRead `studio/ARENA-V/Studio/Influence/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A44",
+          "Give the local estimate a sign before you refit. Does deleting a whole scene agree with summing the effects of deleting each record separately? Check which approximation would fail even if the gradient were exact."
         ]
       ],
       "related": [
         "plan-16.9",
         "plan-16.10",
         "practical-origin",
-        "panel-scene-deletion"
+        "panel-scene-deletion",
+        "A44"
       ],
       "notebook": "Studio/Influence/01-Deletion.ipynb"
     },
@@ -15583,12 +16137,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 8.4\n\nRead `studio/ARENA-V/Studio/Lexicon/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A18",
+          "Add one common shift to every candidate score. Which changes more, the size of the write or its contribution to the word margin? Name the direction your comparison discards."
         ]
       ],
       "related": [
         "plan-12.2",
         "plan-8.4",
-        "panel-lex-shift"
+        "panel-lex-shift",
+        "A18"
       ],
       "notebook": "Studio/Lexicon/01-Universal.ipynb"
     },
@@ -15604,12 +16163,17 @@
         [
           "Connect to the course",
           "Related lessons · 11.2, 19.2\n\nRead `studio/ARENA-V/Studio/Lexicon/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A38",
+          "Give a pair lookup table a zero-change default for unseen edges. Hold back an entire word pair and fit the shared word rule on the remaining edges. When do their predictions differ, and what held-out measurement would challenge the shared rule?"
         ]
       ],
       "related": [
         "plan-11.2",
         "plan-19.2",
-        "panel-lex-bank"
+        "panel-lex-bank",
+        "A38"
       ],
       "notebook": "Studio/Lexicon/02-Graph.ipynb"
     },
@@ -15625,11 +16189,16 @@
         [
           "Connect to the course",
           "Related lessons · 8.1, 12.2\n\nRead `studio/ARENA-V/Studio/Lexicon/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to A59",
+          "A transplant appears to recover the held word. How much of its measured gain could you predict from the ordered noun pair and its training examples alone? Which variation across new photographs would that baseline miss?"
         ]
       ],
       "related": [
         "plan-8.1",
-        "plan-12.2"
+        "plan-12.2",
+        "A59"
       ],
       "notebook": "Studio/Lexicon/03-Transplant.ipynb"
     },
@@ -15645,13 +16214,18 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 6.1\n\nRead `studio/ARENA-V/Studio/VisualSAE/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G2",
+          "Undo the swap and check the original logits. Which reconstruction error must travel with the recipient for this identity test to say anything about the feature intervention?"
         ]
       ],
       "related": [
         "plan-12.2",
         "plan-6.1",
         "practical-features",
-        "panel-visual-sae"
+        "panel-visual-sae",
+        "G2"
       ],
       "notebook": "Studio/VisualSAE/01-Signs.ipynb"
     },
@@ -15667,12 +16241,17 @@
         [
           "Connect to the course",
           "Related lessons · 11.4, 12.2\n\nRead `studio/ARENA-V/Studio/Erasure/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G48",
+          "Imagine the old decision rule stops using the marker. Which of your post-erasure measurements could still reveal it to a new reader? Give a different test for whether the old decision depends on it."
         ]
       ],
       "related": [
         "plan-11.4",
         "plan-12.2",
-        "panel-centroids"
+        "panel-centroids",
+        "G48"
       ],
       "notebook": "Studio/Erasure/01-Centroids.ipynb"
     },
@@ -15688,11 +16267,16 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 6.3\n\nRead `studio/ARENA-V/Studio/VisualSAE/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G22",
+          "Choose a curved set of examples where two fits agree on mean response but differ near the ends. Which held photographs would separate a single direction from a small subspace?"
         ]
       ],
       "related": [
         "plan-12.2",
-        "plan-6.3"
+        "plan-6.3",
+        "G22"
       ],
       "notebook": "Studio/VisualSAE/02-Axis.ipynb"
     },
@@ -15708,11 +16292,16 @@
         [
           "Connect to the course",
           "Related lessons · 11.4, 0.7\n\nRead `studio/ARENA-V/Studio/Erasure/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G19",
+          "Draw the allowed edits on a circle. For a fitted detector, mark the highest scoring point it can reach when length is fixed. Which step fails if you treat the entire ball as attainable?"
         ]
       ],
       "related": [
         "plan-11.4",
-        "plan-0.7"
+        "plan-0.7",
+        "G19"
       ],
       "notebook": "Studio/Erasure/02-Radius.ipynb"
     },
@@ -15728,12 +16317,17 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 11.4\n\nRead `studio/ARENA-V/Studio/Placement/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G49",
+          "Suppose you can add a second reader to the edited embedding. How would you test whether the printed noun remains decodable while the animal decision ignores it? Include a noun swap and a copy of the same photo with a blank strip."
         ]
       ],
       "related": [
         "plan-12.2",
         "plan-11.4",
-        "panel-grid16"
+        "panel-grid16",
+        "G49"
       ],
       "notebook": "Studio/Placement/01-Displays.ipynb"
     },
@@ -15749,11 +16343,16 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 0.7\n\nRead `studio/ARENA-V/Studio/Placement/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to X22",
+          "A one-pixel shift is allowed but your bound is inconclusive. Give two worlds with the same bound and opposite observed outcomes. Which additional evaluation would separate them?"
         ]
       ],
       "related": [
         "plan-12.2",
-        "plan-0.7"
+        "plan-0.7",
+        "X22"
       ],
       "notebook": "Studio/Placement/02-Caps.ipynb"
     },
@@ -15769,11 +16368,16 @@
         [
           "Connect to the course",
           "Related lessons · 12.2, 11.1\n\nRead `studio/ARENA-V/Studio/Placement/README.md` for the data and setup."
+        ],
+        [
+          "Take your result to G21",
+          "Construct a long move with no change in score and a shorter move that crosses the decision boundary. What would matching only the displacement miss?"
         ]
       ],
       "related": [
         "plan-12.2",
-        "plan-11.1"
+        "plan-11.1",
+        "G21"
       ],
       "notebook": "Studio/Placement/03-Motion.ipynb"
     },
@@ -24987,6 +25591,10 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose\n\nclear = (\"YY\",) * 4 + (\"NN\",) * 4\n# Each string starts with the original two votes.\npanel_a = clear + (\"YNYY\", \"NYNN\")\npanel_b = clear + (\"YNNY\", \"NYYN\")\n\n\ndef audit_votes(rows):\n    labels = []\n    count = yes = 0\n    mismatches = 0.0\n    for row in rows:\n        y = row.count(\"Y\")\n        n = len(row) - y\n        labels.append(row[0] if y == n else (\"Y\" if y > n else \"N\"))\n        if len(row) < 2:\n            continue\n        count += len(row)\n        yes += y\n        mismatches += 2 * y * n / (len(row) - 1)\n\n    if yes == 0 or yes == count:\n        return tuple(labels), count, None\n    observed = mismatches / count\n    chance = 2 * yes * (count - yes) / (count * (count - 1))\n    return tuple(labels), count, 1 - observed / chance\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W01-D15.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to L1",
+          "Label the same patch twice with different numbers of acceptable descriptions. At what stage could an apparent gain in agreement arise even with the readout frozen?"
         ]
       ],
       "related": [
@@ -25018,9 +25626,15 @@
         [
           "Inspect the worked code",
           "```python\nimport numpy as np\n\ncities = (\"Rome\", \"Paris\", \"Berlin\")\ninitial = np.array([2.0, 2.5, 1.0])\nA = np.array([[0.0, 1.0], [0.0, 0.0]])\nB = np.array([[5.0, -4.0], [4.0, -2.0], [3.0, 0.0]])\npatches = (np.array([1.0, 1.0]), np.array([1.0, -1.0]))\nstrength = 0.5\n\n\ndef edit_slopes(A, B, v, target, rival):\n    slopes = B @ (v + A @ v)\n    contrast = B[target] - B[rival]\n    gradient = contrast + A.T @ contrast\n    return slopes, gradient, gradient @ v\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W04-D09.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X33",
+          "Could the Rome minus Paris gap start flat and become positive at strength 0.5 in this lab? Now allow a nonlinear block. Sketch a gap that does both and explain how you’d check it with a derivative along the path."
         ]
       ],
-      "related": [],
+      "related": [
+        "X33"
+      ],
       "notebook": "Studio/Methods/exercises/W04-D09.ipynb"
     },
     {
@@ -25047,6 +25661,10 @@
         [
           "Inspect the worked code",
           "```python\nbank_shape = (8, 300_836, 3_584)  # layers, rows per layer, width\nrecords = 32\njapanese_tokens, czech_tokens = 64, 128\nquery_limit = 20 * 2**20\nstorage_limit = 18 * 10**9\n\n\ndef scan_budget(records, tokens, batch, layers, rows, width):\n    candidates = layers * rows\n    row_bytes = 2 * width\n    stored = candidates * row_bytes\n    live = min(records, batch) * tokens * row_bytes\n    flops = records * tokens * candidates * (2 * width)\n    scans = (records + batch - 1) // batch\n    return stored, live, flops, scans * stored\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W14-D07.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X57",
+          "Keep the number of retrieved items constant and cut the precision of the stored activations in half. Which memory term scales directly? What would still have to fit for the second translation to run?"
         ]
       ],
       "related": [
@@ -25078,9 +25696,15 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose\n\nlarge_first = (0.25, 0.25, 0.0625, 0.0625, 0.0625, 0.0625)\nlarge_last = large_first[::-1]\noriginal_gain = (0.75,) * 6 + (1.0,)\nfrozen_gain = (1.0,) * 7\ncutoff = 0.75\n\n\ndef first_crossing(rates, gains, threshold, start=0.0):\n    x = start\n    scores = [gains[0] * x]\n    for step, rate in enumerate(rates, start=1):\n        x -= rate * 2 * (x - 1)\n        scores.append(gains[step] * x)\n    first = next((t for t, score in enumerate(scores) if score >= threshold), None)\n    return scores, first\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W17-D08.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X13",
+          "Keep the readout fixed while moving the onset threshold. What continuous score could already be changing before the first crossing? Compare two trajectories with the same crossing time."
         ]
       ],
-      "related": [],
+      "related": [
+        "X13"
+      ],
       "notebook": "Studio/Methods/exercises/W17-D08.ipynb"
     },
     {
@@ -25107,9 +25731,15 @@
         [
           "Inspect the worked code",
           "```python\nfrom itertools import product\n\nwords = (\"NO\", \"YES\")\nloss_donors = [\n    (\"loss\", original, \"loss\", donor) for original, donor in product(words, repeat=2)\n]\nwin_donors = [\n    (\"loss\", original, \"win\", donor) for original, donor in product(words, repeat=2)\n]\n\n\ndef predict_swaps(pairs):\n    truth, token, changes = [], [], []\n    for i, (receiver, original, donor, word) in enumerate(pairs):\n        true_report = (donor == \"win\") == (word == \"YES\")\n        say_yes = (receiver == \"win\") == true_report\n        answer = \"YES\" if say_yes else \"NO\"\n        truth.append(answer)\n        token.append(word)\n        if answer != word and answer != original:\n            changes.append(i)\n    return truth, token, changes\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W31-D02.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X30",
+          "Write the correct receiver answer after exchanging only the named variable. Pick a case where copying the donor’s answer would earn the wrong score. Could both rules pass on your first pair?"
         ]
       ],
-      "related": [],
+      "related": [
+        "X30"
+      ],
       "notebook": "Studio/Methods/exercises/W31-D02.ipynb"
     },
     {
@@ -25136,6 +25766,10 @@
         [
           "Inspect the worked code",
           "```python\nfrom collections import Counter\n\nenglish = {\n    1: \"AAAAAAAAAB\", 2: \"CCCCCCCCAB\", 3: \"CCCCCCCCCC\",\n    4: \"BBBBBBAACC\", 5: \"BBBBBBBAAC\",\n}\nczech = {\n    1: (18, 1, 1), 2: (2, 4, 3), 3: (2, 3, 5),\n    4: (1, 7, 2), 5: (3, 1, 6),\n}\ntruth = {1: \"A\", 2: \"B\", 3: \"C\", 4: \"A\", 5: \"B\"}\n\n\ndef select_m5(revision, records, cutoff):\n    if revision not in (\"v1\", \"v3\"):\n        raise ValueError(\"Unknown M5 revision\")\n    accepted = {}\n    for case, evidence in records.items():\n        if revision == \"v1\":\n            weights = Counter(evidence)\n        else:\n            weights = dict(zip(\"ABC\", evidence, strict=True))\n        winner = max(weights, key=weights.get)\n        confidence = weights[winner] / sum(weights.values())\n        if confidence >= cutoff:\n            accepted[case] = winner\n    return accepted\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W32-D14.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to L21",
+          "List the two definitions of confidence beside one concrete ranking. Which difference could monotone recalibration remove? Identify one discrepancy that must survive any strictly increasing map."
         ]
       ],
       "related": [
@@ -25167,9 +25801,15 @@
         [
           "Inspect the worked code",
           "```python\nfrom itertools import product\nfrom math import comb, isclose, prod, sqrt\n\nsigns = ((7 / 8, 1), (7 / 8, 1), (1 / 2, -1))\nepsilon = 1e-6\nwhole, paired = [], []\nfor p, direction in signs:\n    counts, mixes = [], []\n    for k in range(9):\n        mass = comb(8, k) * p**k * (1 - p) ** (8 - k)\n        v = (k / 8) * (1 - k / 8)\n        counts.append((mass, direction * v / (sqrt(v) + epsilon)))\n    mixed = 2 * p * (1 - p)\n    for k in range(5):\n        mass = comb(4, k) * mixed**k * (1 - mixed) ** (4 - k)\n        mixes.append((mass, direction * (k / 4) * 0.25 / (0.5 + epsilon)))\n    whole.append(counts)\n    paired.append(mixes)\n\n\ndef gradient_law(rows):\n    mean = down = flat = up = 0.0\n    for draw in product(*rows):\n        mass = prod(weight for weight, _ in draw)\n        gradient = sum(value for _, value in draw) / len(draw)\n        mean += mass * gradient\n        if abs(gradient) <= 1e-12:\n            flat += mass\n        elif gradient < 0:\n            down += mass\n        else:\n            up += mass\n    return mean, down, flat, up\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W35-D01.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X10",
+          "On the third sign, replace the correctness reward with one point for following the badge. Make a mixed group of eight guesses. Which way does the gradient move under each reward? What group would tie under both?"
         ]
       ],
-      "related": [],
+      "related": [
+        "X10"
+      ],
       "notebook": "Studio/Methods/exercises/W35-D01.ipynb"
     },
     {
@@ -25196,9 +25836,15 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose\n\n# In each tuple, losses come first and wins second.\ntotals = (768, 768)\nobserved = (4, 379)\nhypothetical = (379, 4)\ncells = (\"loss/loss\", \"loss/win\", \"win/loss\", \"win/win\")\n\n\ndef pair_audit(totals, positives):\n    loss_pos, win_pos = positives\n    loss_neg = totals[0] - loss_pos\n    win_neg = totals[1] - win_pos\n    counts = (loss_pos * loss_neg, loss_pos * win_neg, win_pos * loss_neg, win_pos * win_neg)\n    pairs = sum(counts)\n    correct = counts[2] + 0.5 * (counts[0] + counts[3])\n    return counts, correct / pairs if pairs else None\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W40-D03.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X44",
+          "Suppose each game now yields two completions and the monitor has a fixed cutoff. Construct a table where recall per positive completion differs from the fraction of games with an alert. Which counts would the original AUROC leave unknown?"
         ]
       ],
-      "related": [],
+      "related": [
+        "X44"
+      ],
       "notebook": "Studio/Methods/exercises/W40-D03.ipynb"
     },
     {
@@ -25225,9 +25871,15 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose, sqrt\nfrom statistics import mean, pstdev\n\nrows_per_word = 100 * 3\n# Correct guesses (Gemma, Qwen), inferred from the rounded Table 16 rates.\npaired_hits = {\n    \"moon\": (140, 248), \"snow\": (146, 218), \"jump\": (166, 188), \"smile\": (127, 183),\n    \"ship\": (142, 174), \"chair\": (154, 167), \"flag\": (143, 157), \"salt\": (158, 143),\n    \"green\": (149, 142), \"dance\": (141, 105), \"book\": (97, 101), \"gold\": (90, 98),\n    \"cloud\": (178, 92), \"flame\": (51, 89), \"leaf\": (112, 72), \"blue\": (168, 54),\n    \"wave\": (140, 51), \"clock\": (83, 51), \"song\": (14, 45), \"rock\": (176, 36),\n}\nfull_panel = tuple(paired_hits)\nchanged_panel = tuple(\"moon\" if word == \"rock\" else word for word in full_panel)\n\n\ndef word_draw(counts, draw, rows):\n    gaps = {word: 100 * (gemma - qwen) / rows for word, (gemma, qwen) in counts.items()}\n    draw_mean = mean(gaps[word] for word in draw)\n    spread = pstdev(gaps.values()) / sqrt(len(draw))\n    return draw_mean, len(set(draw)), spread\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W42-D06.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to L20",
+          "Compare a new context for today’s “moon” adapter with a fresh “moon” fit. What would you resample for each? Which uncertainty can’t you estimate from one fitted adapter per word?"
         ]
       ],
-      "related": [],
+      "related": [
+        "L20"
+      ],
       "notebook": "Studio/Methods/exercises/W42-D06.ipynb"
     },
     {
@@ -25254,6 +25906,10 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose\n\n# Rates in percent. Only the first pair comes from Figure 10.\nselected_rate, control_rate = 28.6, 1.1\neasy_rate = 1.0\nhard_rates = (21.0, 31.0)\n\n\ndef difficulty_mix(selected, control, easy, hard):\n    span = hard - easy\n    selected_share = (selected - easy) / span\n    control_share = (control - easy) / span\n    shortfall = max(0.0, abs(selected - control) - span)\n    return selected_share, control_share, shortfall\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W47-D11.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to G44",
+          "On a fresh panel of 100 confirmed events, two monitors each flag 60. Bound the recall of their union. Which paired counts would you need to decide whether to combine them at a fixed review budget?"
         ]
       ],
       "related": [
@@ -25285,9 +25941,15 @@
         [
           "Inspect the worked code",
           "```python\nimport numpy as np\n\n# Each entry holds the AB run followed by the BA run, in display order.\npanels = {\n    \"original\": ([[8, 3], [6, 5]], [[3, 7], [4, 5]]),\n    \"unrelated\": ([[6, 5], [4, 3]], [[3, 4], [2, 3]]),\n    \"text only\": ([[4, 3], [4, 3]], [[2, 3], [2, 3]]),\n    \"clearer photo 2\": ([[8, 3], [4, 7]], [[3, 7], [8, 3]]),\n}\n\n\ndef retrieval_margins(scores, order):\n    matrix = np.asarray(scores, dtype=float)\n    if order == \"BA\":\n        matrix = matrix[:, ::-1]\n    (a1, b1), (a2, b2) = matrix\n    return (a1 - b1, b2 - a2), (a1 - a2, b2 - b1)\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W48-D12.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X20",
+          "Give the reader only the two captions. What could make one sound more plausible? Predict which original photo assignments that preference could explain. How would you match a new foil for plausibility?"
         ]
       ],
-      "related": [],
+      "related": [
+        "X20"
+      ],
       "notebook": "Studio/Methods/exercises/W48-D12.ipynb"
     },
     {
@@ -25314,9 +25976,15 @@
         [
           "Inspect the worked code",
           "```python\nimport numpy as np\n\nangles = np.pi * np.arange(8) / 4\nstates = np.column_stack((np.full(8, 7.0), np.cos(angles), np.sin(angles)))\nfirst = np.array([1.0, 0.0, 0.0])\nsecond = np.array([0.0, 1.0, 0.0])\nreadouts = ((first, 0.1), (second, 0.1), (second, 1.1))\n\n\ndef read_cycle(states, w, threshold):\n    states = np.asarray(states, dtype=np.float64)\n    scaled = states / np.max(np.abs(states), axis=1, keepdims=True)\n    directions = scaled / np.linalg.norm(scaled, axis=1, keepdims=True)\n    cosines = np.clip(directions @ directions[-1], -1, 1)\n    scores = states @ w\n    present = scores > threshold\n    switches = np.count_nonzero(present != np.roll(present, 1))\n    return cosines.min(), np.ptp(scores), np.count_nonzero(present), switches\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W49-D10.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to X26",
+          "In exact arithmetic, find two passes with equal scores under the cosine readout but different decisions one pass later at threshold 0.1. Could a different linear readout tell those states apart immediately? What would that establish?"
         ]
       ],
-      "related": [],
+      "related": [
+        "X26"
+      ],
       "notebook": "Studio/Methods/exercises/W49-D10.ipynb"
     },
     {
@@ -25343,6 +26011,10 @@
         [
           "Inspect the worked code",
           "```python\nfrom math import isclose\n\n# Synthetic passage ID -> (event label, text alert, probe score).\nevents = {f\"E{i}\": (True, i < 41, 90 if i < 44 else 20) for i in range(100)}\nothers = {\n    f\"N{i}\": (False, i < 30, 90 if i < 30 else 75 if i < 41 else 20)\n    for i in range(5000)\n}\npanel = events | others\nreference = (80, panel)\nmatched = (80, dict(reversed(panel.items())))\nshifted = (70, panel)\nreplaced = dict(panel)\nreplaced[\"fresh\"] = replaced.pop(\"N100\")\nsubstituted = (80, replaced)\n\n\ndef endpoint_audit(reference, candidate):\n    old_cutoff, old_rows = reference\n    cutoff, rows = candidate\n    text_hits = text_false = probe_hits = probe_false = 0\n    for event, text_alert, score in rows.values():\n        if text_alert:\n            text_hits += event\n            text_false += not event\n        if score >= cutoff:\n            probe_hits += event\n            probe_false += not event\n    n_text = text_hits + text_false\n    n_probe = probe_hits + probe_false\n    return (\n        old_rows == rows,\n        old_cutoff == cutoff,\n        text_false == probe_false,\n        text_hits / n_text if n_text else None,\n        probe_hits / n_probe if n_probe else None,\n    )\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W57-D04.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to G52",
+          "Before sharing the two plots with another researcher, write down the threshold, denominator and sample IDs you would request. Which mismatch changes whether a single operating point is possible?"
         ]
       ],
       "related": [
@@ -25374,6 +26046,10 @@
         [
           "Inspect the worked code",
           "```python\nfrom fractions import Fraction\n\n# Table 3, intermediate swap. Order is logit, J, R, J++.\ntop_one = (224, 493, 507, 597)\ntop_five = (655, 707, 707, 759)\njpp_only = top_five[-1:]\ntrial_limit = 100\n\n\ndef compatible_counts(reported, limit):\n    matches = {}\n    for trials in range(1, limit + 1):\n        hits_by_rate = {}\n        for hits in range(trials + 1):\n            tenths = Fraction(1000 * hits, trials)\n            hits_by_rate[int(tenths + Fraction(1, 2))] = hits\n        if all(rate in hits_by_rate for rate in reported):\n            matches[trials] = tuple(hits_by_rate[rate] for rate in reported)\n    return matches\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W57-D05.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to G52",
+          "Give a reviewer the rounded percentage and no trial count. Which two eligibility rules would you ask them to check before accepting a reconstruction of the numerator?"
         ]
       ],
       "related": [
@@ -25405,6 +26081,10 @@
         [
           "Inspect the worked code",
           "```python\ntuned = {(\"R3\", \"F8\"), (\"R8\", \"F4\")}\ncorrected = {(\"R7\", \"F8\"), (\"R8\", \"F7\")}\n\nbaseline = {\n    (\"R1\", \"F1\"): 1, (\"R2\", \"F2\"): 1, (\"R3\", \"F3\"): 0,\n    (\"R4\", \"F4\"): 0, (\"R5\", \"F5\"): 1, (\"R6\", \"F6\"): 0,\n}\nadapter = {\n    (\"R1\", \"F1\"): 0, (\"R2\", \"F2\"): 1, (\"R3\", \"F3\"): 1,\n    (\"R4\", \"F4\"): 1, (\"R5\", \"F6\"): 1, (\"R6\", \"F5\"): 0,\n}\n\n\ndef audit_pairs(tuned, baseline, adapter):\n    common = baseline.keys() & adapter.keys()\n    routes = {route for route, family in tuned}\n    families = {family for route, family in tuned}\n    route_flags = {key for key in common if key[0] in routes}\n    family_flags = {key for key in common if key[1] in families}\n    kept = common - route_flags - family_flags\n    gain = None\n    if kept:\n        gain = 100 * sum(adapter[key] - baseline[key] for key in kept) / len(kept)\n    return route_flags, family_flags, kept, gain\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W59-D13.ipynb` for the worked version."
+        ],
+        [
+          "Take your result to G52",
+          "Hold back all translations of one route together. What control would distinguish a gain on unfamiliar routes from reuse of a familiar route in a new language?"
         ]
       ],
       "related": [
@@ -25436,6 +26116,10 @@
         [
           "Check the new prediction",
           "Two top scores now have equal weights and opposite values. The margin becomes $-(n-2)/(2e^g+n-2)$, strictly negative for finite $g$ and $n>2$. Increasing both scores can shrink the error margin arbitrarily without producing a positive decision. Replacing just the tied rival's value by +1 is a useful control. Keep the keys fixed.\n\n```python\n# Give one of the negative votes exactly the target score.\nfor g in (0., 3., 9.):\n    x = panel(64, g)\n    x[1, 1] = g\n    weights, y = attention(x)\n    assert weights[-1, 0] == weights[-1, 1]\n    assert y[-1, 3] < 0\n    print(g, float(y[-1, 3]))\n```\n\nOpen `studio/ARENA-V/Studio/Methods/solutions/W03-Vote.ipynb` for the full check."
+        ],
+        [
+          "Take your result to A3",
+          "Double the number of copies of the weaker key. Which part of the attention calculation changes? Give one value vector that would reverse your predicted vote even at the original scores."
         ]
       ],
       "related": [

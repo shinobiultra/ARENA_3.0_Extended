@@ -60,6 +60,40 @@ def test_all_placements_and_revisits(monkeypatch):
                 assert url in practice.entry(related, week)
 
 
+def test_each_notebook_has_a_transfer_question_and_a_way_back_from_the_reading():
+    cards = lib.public_cards(load())
+    prompts = set()
+    for lab in cards.values():
+        if not lab.notebook:
+            continue
+        readings = [cards[key] for key in lab.related if cards[key].group == "Reading"]
+        assert readings, lab.key
+        for reading in readings:
+            assert reading.related.count(lab.key) == 1
+            prompt = dict(lab.steps)[f"Take your result to {reading.key}"]
+            assert prompt not in prompts
+            prompts.add(prompt)
+
+
+@pytest.mark.parametrize("key, reading", [("lab-Binding-01-Binding", "G13"), ("method-vote", "A3")])
+def test_after_the_lab_the_reader_can_compare_and_return(key, reading, monkeypatch):
+    monkeypatch.delenv("ARENA_LOCAL_STUDIO", raising=False)
+    cards = lib.public_cards(load())
+    lab, paper = cards[key], cards[reading]
+    week = lab.weeks[0]
+    page = reader(week=week, practice=lab.key)
+    heading = f"Take your result to {reading}"
+    prompt = dict(lab.steps)[heading]
+    assert prompt not in text(page)
+    next(toggle for toggle in page.toggle if toggle.label == heading).set_value(True).run()
+    assert prompt in text(page)
+    assert practice.entry(paper, week) in text(page)
+    target = week if week in paper.weeks else paper.weeks[0]
+    paper_page = reader(week=target, practice=reading)
+    assert practice.entry(lab, target) in text(paper_page)
+    assert not any(toggle.value for toggle in paper_page.toggle)
+
+
 @pytest.mark.parametrize("key", ["lab-Vision-01-Ink", "method-D15"])
 def test_published_lab_offers_a_preview_and_a_checkout_path_only(monkeypatch, key):
     monkeypatch.delenv("ARENA_LOCAL_STUDIO", raising=False)
