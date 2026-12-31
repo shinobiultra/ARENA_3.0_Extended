@@ -141,11 +141,14 @@ def test_rule_or_table(rule_or_table):
     pairs = (t.arange(8)[:, None] + t.arange(8)) % 4 != 0
     calls = []
 
-    def fake_train(make_net, lr=1e-3, steps=2000, pairs=None, test_pairs=None, **other):
+    def fake_train(make_net, lr=1e-3, steps=2000, pairs=t.ones(8, 8, dtype=t.bool), test_pairs=None, **other):
         """A made-up run. With all pairs in training the kept-out ones are learned as well, otherwise they stay low."""
-        everything = pairs is None or bool(pairs.all())
-        calls.append((make_net, everything, None if pairs is None else pairs.clone(), test_pairs))
+        assert pairs is not None, "`train` needs a table of pairs. For the control, use ALL_PAIRS"
+        everything = bool(pairs.all())
+        calls.append((make_net, everything, pairs.clone(), test_pairs))
         seen = t.tensor([[0.1, 0.6, 0.94, 0.97, 1.0], [0.1, 0.96, 0.9, 0.98, 1.0]])
+        if everything:  # the control learns at its own speed
+            seen = t.tensor([[0.1, 0.3, 0.5, 0.7, 0.98], [0.1, 0.2, 0.96, 0.99, 1.0]])
         unseen = seen - 0.01 if everything else t.tensor([[0.1, 0.2, 0.3, 0.4, 0.5], [0.1, 0.15, 0.25, 0.35, 0.45]])
         accuracy, unseen_accuracy = t.full((2, 5, 3), 0.99), t.full((2, 5, 3), 0.77)
         accuracy[..., 0] = t.tensor([0.1, 0.1, 0.1, 0.1, 1.0])  # FIRST is learned later, which shouldn't matter
@@ -166,7 +169,8 @@ def test_rule_or_table(rule_or_table):
     _close(unseen, [0.4, 0.15], "read the kept-out pairs at that same measurement")
     _close(run.unseen_accuracy[0, :, 2], [0.1, 0.2, 0.3, 0.4, 0.5], "the third entry is the run itself")
     seen, unseen, _ = result["control"]
-    _close(unseen, [0.96, 0.95], "the control is read in the same way")
+    _close(seen, [0.98, 0.96], "read the control at its own first measurement of at least 0.95")
+    _close(unseen, [0.97, 0.95], "read the kept-out pairs of the control at that same measurement")
     seen, _, _ = rule_or_table(marker, pairs, learned=0.9, train=fake_train)["kept out"]
     _close(seen, [0.94, 0.96], "`learned` should be used: with 0.9 start 0 is read one measurement earlier")
     print("All tests in `test_rule_or_table` passed!")
