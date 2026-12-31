@@ -1910,7 +1910,7 @@ MLP, control                             0.96            0.95  0.97 0.94 0.95 0.
 Mostly the pooling.
 
 * **The order comes from the pooling.** Without it the first letter is learned before the capital, almost as in the
-  MLP. The filters are the same, but now the last layer can see where a letter stood.
+  MLP. The filters work as before, but now the last layer can see where a letter stood.
 * **The rule needs the pooling too.** On kept-out pairs the network without pooling gets 56%. That is far below the 96%
   of the CNN, although its filters are shared by all places.
 
@@ -1920,7 +1920,7 @@ enough. Two layers of filters of length 3 let a letter leave traces up to two pl
 of the last
 layer that belongs to place 4 has therefore met traces of a capital `D` from places 2, 3, 5 and 6, even if `D` never
 stood at place 4
-itself. This also explains why the result depends on **which** pairs you keep out.
+itself. This would also explain why the result depends on **which** pairs you keep out.
 
 So "CNN" is not the explanation. What counts is whether weights are shared by all places all the way to the answer.
 That is something you can read off the wiring of a network, whatever its name is.
