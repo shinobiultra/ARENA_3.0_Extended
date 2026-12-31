@@ -436,7 +436,7 @@ def show_grid(rows: list[list], row_titles: list[str] | None = None, column_titl
             axes[i][0].set_ylabel(row_titles[i], fontsize=8)
     if title:
         fig.suptitle(title, fontsize=10)
-    fig.tight_layout(pad=0.3)
+    fig.tight_layout(pad=0.3, rect=(0, 0, 1, 1 - 0.25 / fig.get_figheight() if title else 1))
     plt.show()
 
 
