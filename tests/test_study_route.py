@@ -248,7 +248,17 @@ def test_split_stops_sit_where_the_spec_puts_them(real_route):
 
 def test_upstream_split_sections_use_their_own_identities(real_route):
     numbers = {stop.number for stop in real_route.stops}
-    assert {"0.5.1", "0.5.2", "2.2.1", "2.2.2", "2.3.2", "2.4.1", "2.4.2", "2.4.3", "2.4.4"} <= numbers
+    assert {
+        "0.5.1",
+        "0.5.2",
+        "2.2.1",
+        "2.2.2",
+        "2.3.2",
+        "2.4.1",
+        "2.4.2",
+        "2.4.3",
+        "2.4.4",
+    } <= numbers
     assert not {"0.5", "2.2", "2.4", "1.3", "1.4", "1.5"} & numbers
     (dqn,) = stops_of(real_route, "2.2.1")
     assert dqn.title == "DQN" and dqn.kind == "original"

@@ -33,13 +33,13 @@ import argparse
 import ast
 import base64
 import fnmatch
-import json
 import os
 import re
 import sys
 import textwrap
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import nbformat
 import yaml
@@ -111,29 +111,16 @@ class ExtensionMasterFile(MasterFileData):
                 path.write_text(text.removeprefix(prefix), encoding="utf-8")
 
     def create_arena_files(self, verbose: bool = False) -> None:
-        """Run the upstream converter, then close a dropdown over every expected-output figure."""
-        split = core_master_file._split_into_cells
+        """Tag expected figures while the upstream converter reads the extension master."""
 
-        def split_and_hide(lines):
+        def split_and_hide(lines: list[str]) -> list[Cell]:
             cells = _split_extension_cells(lines)
             for cell in cells:
                 hide_figure_on_page(cell)
             return cells
 
-        # The upstream converter parses the master itself; this is the one place to tag its cells.
-        core_master_file._split_into_cells = split_and_hide
-        try:
+        with patch.object(core_master_file, "_split_into_cells", split_and_hide):
             super().create_arena_files(verbose)
-        finally:
-            core_master_file._split_into_cells = split
-        # By now the converter has serialised the notebook. Only the exercises one gets dropdowns.
-        exercises = json.loads(self.colab_ex_cells)
-        solutions = json.loads(self.colab_soln_cells)
-        for notebook in (exercises, solutions):
-            notebook["metadata"].pop("generated", None)
-        hide_figure_outputs(exercises["cells"])
-        self.colab_ex_cells = json.dumps(exercises, indent=2)
-        self.colab_soln_cells = json.dumps(solutions)
 
     def master_py_to_ipynb(self, overwrite: bool = False, ignore_errors: bool = False) -> None:
         """Write the saved master notebook through the schema normaliser."""
@@ -288,6 +275,9 @@ def normalize_generated_notebook(path: Path) -> None:
     unexpected nonempty fields instead of discarding possible learner evidence.
     """
     notebook = nbformat.read(path, as_version=4)
+    notebook.metadata.pop("generated", None)
+    if path.name.endswith("_exercises.ipynb"):
+        hide_figure_outputs(notebook.cells)
     for cell in notebook.cells:
         if cell.cell_type != "code":
             if cell.get("execution_count") is not None or cell.get("outputs", []):
@@ -381,7 +371,9 @@ def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
     machine's folders in every saved text: the checkout to a relative path, the home folder to `~`."""
     pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.MULTILINE)
     # Kernels in an isolated venv can put its private absolute path in diagnostics.
-    prefixes = {Path(sys.prefix), Path(sys.prefix).resolve()} if sys.prefix != sys.base_prefix else set()
+    prefixes = (
+        {Path(sys.prefix), Path(sys.prefix).resolve()} if sys.prefix != sys.base_prefix else set()
+    )
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
