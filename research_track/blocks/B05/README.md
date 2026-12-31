@@ -396,6 +396,8 @@ In the right panel, the direction still comes from the paper's sentence. Built o
 
 </details>
 
+**Try a different donor.** You patch a picture generator for eight steps and rescue a failed picture. If you keep patching for all 40 steps, can you lose that win? Try the [last challenge in the W23 exercise](EXERCISE.md) in place of another direction change. Predict first, then run `python -m research_track.labs.w23_transplants` from the repository root.
+
 ### Second exercise · Does the recipe need a real route?
 
 > ```yaml

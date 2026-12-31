@@ -1260,6 +1260,15 @@ def week49(b: Book) -> None:
     """,
     )
 
+    # Share W49's optional selection puzzle with the guide, including its answer folds.
+    guide = (HERE / "README.md").read_text(encoding="utf-8")
+    heading = "### What if you kept only the successes?"
+    _, start, rest = guide.partition(heading)
+    puzzle, end, _ = rest.partition("\n## W50 ·")
+    if not start or not end:
+        raise ValueError("Missing W49 selection puzzle or W50 boundary")
+    b.md("W49-selection", start + puzzle.rstrip())
+
 
 def week50(b: Book) -> None:
     b.md(
