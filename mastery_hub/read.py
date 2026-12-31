@@ -96,7 +96,23 @@ def parts(page: Path, *, with_media: bool = False) -> list[str]:
         from infrastructure.extension.render_media import inline_page_media
 
         text = inline_page_media(text, page)
-    return text.split("=== NEW CHAPTER ===")
+    return study_route.page_parts(text)
+
+
+def _fold_quiz_key(section: str) -> str:
+    """Keep the notebook's scoring cell available without showing answers on scroll."""
+
+    def fold(match: re.Match[str]) -> str:
+        block = match[0]
+        if block.startswith("<details") or not re.search(r"(?m)^quiz\s*=\s*Quiz\s*\(", block):
+            return block
+        return f"<details><summary>Show the quiz key and scoring code</summary>\n\n{block}\n\n</details>"
+
+    return re.sub(
+        r"(?ms)<details\b[^>]*>.*?</details>|^```python[ \t]*\r?\n.*?^```[ \t]*\r?$",
+        fold,
+        section,
+    )
 
 
 def part_title(text: str, index: int) -> str:
@@ -503,7 +519,10 @@ def render(st, root: Path = ROOT) -> None:
             }
             </style>
         """)
-    st.markdown(notebook_links(page_parts[part], lesson, rows), unsafe_allow_html=True)
+    body = notebook_links(page_parts[part], lesson, rows)
+    if part_title(body, part) == "🎯 Held-out Quiz":
+        body = _fold_quiz_key(body)
+    st.markdown(body, unsafe_allow_html=True)
     if stop is not None and at_stop_end(stop, page_parts, part):
         next_step(st, study, rows, stop, root)
     route_sidebar(st, study, rows, stop, root)

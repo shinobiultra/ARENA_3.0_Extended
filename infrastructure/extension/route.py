@@ -30,6 +30,11 @@ PARTS = re.compile(r"^([1-9])-([1-9])?$")
 MINUTES_PER_DAY = 6 * 60
 
 
+def page_parts(text: str) -> list[str]:
+    """Ignore empty sections when a master and its converter both insert a separator."""
+    return [part for part in text.split(PART_BREAK) if part.strip()]
+
+
 @dataclass(frozen=True)
 class Stop:
     """One place on the route: a section (or some of its parts), a planned lesson or a companion."""
@@ -319,7 +324,7 @@ def load(root: Path = ROOT) -> Route:
         if data["number"] >= FIRST_EXTENSION_CHAPTER
     }
     part_counts = {
-        number: len(pages[number].read_text(encoding="utf-8").split(PART_BREAK))
+        number: len(page_parts(pages[number].read_text(encoding="utf-8")))
         for number in extension
         if number in pages and pages[number].is_file()
     }

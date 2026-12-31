@@ -68,7 +68,8 @@ def test_raw_parts_preserve_the_complete_original_order(reader):
     for row in reader.inventory(ROOT):
         if row["available"]:
             raw = row["page"].read_text(encoding="utf-8")
-            assert "=== NEW CHAPTER ===".join(reader.parts(row["page"])) == raw
+            expected = [part for part in raw.split("=== NEW CHAPTER ===") if part.strip()]
+            assert reader.parts(row["page"]) == expected
     assert reader.part_title("\n# Introduction\ntext", 0) == "Introduction"
     assert reader.part_title("\n## 2️⃣ Train the model\n", 2) == "2️⃣ Train the model"
     assert reader.part_title("plain text", 3) == "Part 4"
