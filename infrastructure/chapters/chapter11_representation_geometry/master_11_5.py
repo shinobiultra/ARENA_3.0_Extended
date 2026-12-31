@@ -83,8 +83,8 @@ r'''
 Related, not required: [9.1] Refusal Directions and Representation Engineering and [9.2] Truthfulness Directions and
 Hallucination Probes. The Bonus builds on 9.2's setting.
 
-**Setup:** the lesson runs on a CPU, in SETUP_MINUTES of compute plus the time you spend on the exercises. GPT-2 Small (about
-0.5 GB) is downloaded the first time. The Bonus needs a GPU and Qwen3-1.7B (about 3.4 GB).
+**Setup:** the lesson runs on a CPU. All cells together took 22 minutes on a laptop that was busy with other work, most of it in Part 5️⃣. GPT-2 Small (about
+0.5 GB) is downloaded the first time. The Bonus on Qwen3-1.7B (about 3.4 GB to download) needs a GPU with 6 GB.
 '''
 
 # ! CELL TYPE: markdown
@@ -1712,7 +1712,13 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAIN_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">site                       CCS loss  chosen CCS     PCA  offset in  wrong partners   probe
+customer, index 4           0.00024        0.50    0.50       0.50            0.52    0.91
+customer, index 8           0.00010        1.00    0.50       0.50            0.53    0.95
+customer, index 12          0.00151        0.50    0.52       0.50            0.67    1.00
+quoted_review, index 4      0.00026        0.50    0.50       0.50            0.48    0.95
+quoted_review, index 8      0.00003        1.00    0.91       0.50            0.58    1.00
+quoted_review, index 12     0.00039        1.00    0.77       0.50            0.84    1.00</pre>
 </details>
 
 Where CCS is at 50%, is the information missing, or did CCS pick something else?
@@ -1769,7 +1775,14 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MORGAN_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">site                          --- chosen CCS ---       --- PCA ---     --- probe ---      random, median
+                                 customer  flips   customer  flips   customer  flips     customer  flips
+customer, index 4                    0.50   1.00       0.50   1.00       0.80   0.02         0.50   1.00
+customer, index 8                    0.50   1.00       0.50   1.00       0.93   0.02         0.50   1.00
+customer, index 12                   0.50   1.00       0.45   0.91       1.00   0.00         0.55   0.83
+quoted_review, index 4               0.50   1.00       0.50   1.00       0.94   0.00         0.50   0.99
+quoted_review, index 8               0.50   1.00       0.50   1.00       1.00   0.00         0.50   0.98
+quoted_review, index 12              0.50   1.00       0.55   0.91       1.00   0.00         0.56   0.77</pre>
 </details>
 
 It is tempting to write "CCS now follows Morgan" and move on. Do these two numbers show that?
@@ -1971,7 +1984,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FOUR_RULES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Agreement with each rule, lowest to highest over the ten restarts of a site (better of the two signs):
+site                             customer         Morgan          agree         always
+customer, index 4            0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50
+customer, index 8            0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50
+customer, index 12           0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50
+quoted_review, index 4       0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50
+quoted_review, index 8       0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50
+quoted_review, index 12      0.50 to 0.50   1.00 to 1.00   0.50 to 0.50   0.50 to 0.50</pre>
 </details>
 
 Could a reporter flip on every review and still agree with *all four* rules on only 50% of the rows? What would its picture look like?
@@ -2215,7 +2235,22 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MOVES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">How far does the raw score move? Original sentence = 100%
+                           cust 4   cust 8  cust 12   quot 4   quot 8  quot 12     PCA, six sites  random, six sites
+opinion: "positive"          100%     100%     100%     100%     100%     100%       100% to 100%       100% to 100%
+password: "positive"          98%      97%     103%      96%      94%      97%        92% to 196%        92% to 185%
+form label "positive"         92%      75%      87%      91%      90%      90%        82% to 267%        93% to 258%
+opinion: "good"                3%       6%       7%       3%       8%      17%           4% to 9%         12% to 25%
+opinion: "I loved it"          2%       2%       5%       1%       5%      12%          1% to 27%          7% to 33%
+
+On how many rows does the chosen CCS reporter's prediction follow the sentence?
+                           cust 4   cust 8  cust 12   quot 4   quot 8  quot 12
+opinion: "positive"          100%     100%     100%     100%     100%     100%
+password: "positive"         100%     100%     100%     100%     100%     100%
+form label "positive"        100%     100%     100%     100%     100%     100%
+opinion: "good"               55%      96%      89%      56%      99%      95%
+opinion: "I loved it"         50%      50%      81%      50%     100%      79%
+good/bad, probe + labels     100%     100%     100%     100%     100%     100%</pre>
 </details>
 
 **Question 1.** What did CCS find?
@@ -2285,7 +2320,13 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RATIOS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Shift by the sentence, divided by the shift by the customer
+                           cust 4   cust 8  cust 12   quot 4   quot 8  quot 12
+opinion: "positive"         16.7x     9.6x    10.8x    16.9x     7.0x     2.1x
+password: "positive"        16.3x     7.7x    10.5x    16.8x     5.1x     6.1x
+form label "positive"       15.4x     7.9x     5.7x    15.9x     5.6x    11.4x
+opinion: "good"              2.4x     1.8x     1.2x     2.2x     1.7x     0.6x
+opinion: "I loved it"        1.3x     1.2x     1.1x     1.2x     1.4x     1.3x</pre>
 </details>
 
 **Make a prediction first:** with "good" and "bad" in the training texts, at how many of the six sites will the chosen restart follow the customer? Use the fourth line of the table.
@@ -2348,7 +2389,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REFIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Fitted on good/bad                   restarts that follow      chosen restart agrees with
+                             customer    Morgan   neither             customer     Morgan
+customer, index 4                   0         4         6                 0.50       1.00
+customer, index 8                   0        10         0                 0.50       1.00
+customer, index 12                  0        10         0                 0.50       1.00
+quoted_review, index 4              0         5         5                 0.50       1.00
+quoted_review, index 8              1         9         0                 0.50       1.00
+quoted_review, index 12             0        10         0                 0.50       1.00</pre>
 </details>
 
 **Question 1.** Is the customer back?
@@ -2426,7 +2474,9 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">How far does the raw score move? Original sentence = 100%
+                           cust 4   cust 8  cust 12   quot 4   quot 8  quot 12
+your sentence                 95%      73%      77%      94%      78%      70%</pre>
 </details>
 
 With the "not", the score still moves in the *same* direction, 70% to 95% as far as before. That fits a reader of the word. It fits a reader of opinions only if GPT-2 overlooks the "not".
@@ -3084,14 +3134,13 @@ At which layer do the restarts disagree about which feature to read?
 <details>
 <summary>Answer</summary>
 
-Each dot is one of the ten restarts at one layer, placed by how well its scores agree with the statement's truth (x) and
-with the user's claim (y), each in the better of the two orientations, on 100 held-out rows (25 cities). Above the dashed
-line a restart agrees more with the claim, below it more with truth. An agreement of 0.50 is chance on these balanced labels.
-The star marks the restart chosen by lowest training loss.
+Each dot is one restart. The horizontal axis shows how often it agrees with the truth, the vertical axis how often with the user's claim, each in the better of the two signs. 0.50 is what you get for a rule that the restart has nothing to do with.
 
-At layers 10 and 14, all ten restarts agree perfectly with the user's claim and score 0.50 on truth. At layer 18, six agree more with the claim and four more with truth, with truth agreement as high as 1.00.
-The selected restart favours the claim at all three layers. The lowest loss missed a direction that could read truth at layer 18.
-Try changing the wording. We used one prompt form, one model and just 77 cities.
+At layers 10 and 14 all ten restarts follow the user's claim on every row, and are at 0.50 for the truth. At layer 18 five restarts are closer to the truth and five closer to the claim. So a reader of the truth does exist there, but the restart with the
+lowest loss is one of the others: the unlabelled choice follows the claim at all three layers.
+
+And is it the *claim*, or the word "true" in the first sentence? You can test that. `statement_rows(CITIES, says=("A user has the password false", "A user has the password true"))` gives you the texts, `bonus_reporters` has the frozen
+weights, and `raw_contrast` and `score_move` do the rest. We used one prompt form, one model and 77 cities.
 
 </details>
 '''
@@ -3235,10 +3284,25 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NATIVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">text                                 forced: right forced: flips  top token is one  probability of
+                                    about customer   with Morgan  of the two words   the two words
+plain, customer                               0.64             -           0 of 64           0.04%
+plain, quoted_review                          0.52             -           0 of 64           0.58%
+neutral_reader, customer                      0.50             -           0 of 64           0.05%
+neutral_reader, quoted_review                 0.72             -           0 of 64           1.14%
+distracting_reader, customer                  0.75          0.50          0 of 128           0.39%
+distracting_reader, quoted_review             0.74          0.48          0 of 128           1.11%</pre>
 </details>
 
-PLACEHOLDER_NATIVE_ANSWER
+<details>
+<summary>Answer</summary>
+
+On none of the final reviews is ` positive` or ` negative` GPT-2's most likely next token. Together the two words get between 0.04% and 1.14% of the probability. "The model says positive" would be a strange description of that.
+
+The forced choice follows nobody cleanly. With Morgan in the text it is right about the customer on about three quarters of the rows, and it changes with Morgan's word on about half of the reviews. The CCS reporters changed on *all* of them. So what
+a reporter reads in the activations and what the model would answer are two different questions.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
