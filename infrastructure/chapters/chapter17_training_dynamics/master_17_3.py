@@ -1294,7 +1294,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Return a checkpoint with `n` whole blocks from `donor` and the rest from `recipient`. With `end="front"` these are blocks 0 to `n - 1`, with `end="back"` the last `n` of the `n_blocks` blocks. Weights outside the blocks (their names have no `.layers.` in them) always come from the recipient. `n` can be 0. Take the names from `recipient`, so that the function works for any number of blocks.
+Return a checkpoint with `n` whole blocks from `donor` and the rest from `recipient`. With `end="front"` these are blocks 0 to `n - 1`, with `end="back"` the last `n` of the `n_blocks` blocks.
+Weights outside the blocks (their names have no `.layers.` in them) always come from the recipient. `n` can be 0. Take the names from `recipient`, so that the function works for any number of blocks.
 
 A name looks like `gpt_neox.layers.3.mlp.dense_h_to_4h.weight`.
 '''
@@ -1785,7 +1786,8 @@ If you chose b, you expected that a model without facts can't use facts from som
 
 **Answer d.** **0.78** of the answers are right (other pairs: 0.81 and 0.88).
 
-**The mental model.** Both twins know these people, and still the chimera makes mistakes. A likely reason: the last four blocks of A have learned to read what the first two blocks of *A* write, and B's front blocks write in a similar way, but not in exactly the same one. We haven't tested this directly. You saw the same loss for the other 48 people: in this chimera 27% of the answers named neither city.
+**The mental model.** Both twins know these people, and still the chimera makes mistakes.
+A likely reason: the last four blocks of A have learned to read what the first two blocks of *A* write, and B's front blocks write in a similar way, but not in exactly the same one. We haven't tested this directly. You saw the same loss for the other 48 people: in this chimera 27% of the answers named neither city.
 
 If you chose e, you treated the facts as entries of a table that can be copied. They're weights that were trained together with the rest.
 </details>
