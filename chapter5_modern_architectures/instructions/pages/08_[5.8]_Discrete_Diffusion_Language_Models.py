@@ -12,9 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Exact copy grammar', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Finite text diffusion', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Matched models and measurements', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Which words come first?', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'When is a token decided?', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Build a text diffusion model', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Diffusion against left-to-right', 'icon': '4-circle-fill', 'subtitle': ''},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]

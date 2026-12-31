@@ -48,7 +48,10 @@ So which words does it write first?
 - small, common words and full stops, wherever they are, because those are the easiest to guess?
 - the words next to the ones it already has?
 
-You'll watch a small model do it, bet on one of the three, and then set up the experiment that tells them apart. After that we take such models apart. When a word is on the page, is it decided? How do you train a model like this, and how many calls does it need? And does the freedom to write in any order help with a task like `add 17 + 24 =`, where you'd write the last digit first by hand?
+You'll watch a small model do it, bet on one of the three, and then set up the experiment that tells them apart. After
+that we take such models apart. When a word is on the page, is it decided? How do you train a model like this, and how
+many calls does it need? And does the freedom to write in any order help with a task like `add 17 + 24 =`, where you'd
+write the last digit first by hand?
 
 **In this section you will:**
 
@@ -59,7 +62,7 @@ You'll watch a small model do it, bet on one of the three, and then set up the e
 
 **Prerequisites:** [1.1] Transformers from Scratch and [0.3] Optimization & Hyperparameters.
 
-**Time.** The 15 exercises take about 4 to 5 hours, and the quiz takes 25 minutes.
+**Time.** The 14 exercises take about 4 to 5 hours, and the quiz takes 25 minutes.
 '''
 
 # ! CELL TYPE: markdown
@@ -130,7 +133,10 @@ Real diffusion language models, a story from the models you trained, what this l
 r'''
 ## Setup code
 
-Parts 1, 2 and 3 run on a CPU. The training in Part 4, two quiz questions and one example in the Bonus need a CUDA GPU with about 1 GB of free memory. @@TIME@@ Part 4 downloads 10 MB of TinyStories once.
+Parts 1, 2 and 3 run on a CPU. The training in Part 4, two quiz questions and one example in the Bonus need a CUDA GPU
+with about 1 GB of free memory. The whole notebook took 17 minutes on our laptop's RTX 5090, while other programs were
+using the card as well. About 10 of them went into the training of Part 4. Without a GPU, Parts 1 to 3 and the CPU
+part of the quiz took about 5 minutes. Part 4 downloads 10 MB of TinyStories once.
 The solutions notebook has every plot and table, so you can read along without a GPU.
 
 Each time you run setup, it makes a fresh `run-…` folder for figures and checkpoints and prints its name. Earlier runs stay in place. If you run the training of Part 4 again, run setup again first.
@@ -388,7 +394,13 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_STORY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> 1  Once upon a time , there was a __ girl __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __
+ 2  Once upon a time , there was a little girl __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __
+ 3  Once upon a time , there was a little girl named __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __
+ 6  Once upon a time , there was a little girl named Lily . She __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __
+12  Once upon a time , there was a little girl named Lily . She loved to play outside in the __ __ __ __ __ __ __ __ __ __ __ __
+18  Once upon a time , there was a little girl named Lily . She loved to play outside in the __ . One day , she saw __ __ __ __ __
+24  Once upon a time , there was a little girl named Lily . She loved to play outside in the sunshine . One day , she saw a big , scary dog</pre>
 
 </details>
 
@@ -625,7 +637,18 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORDERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">start
+  the model                        step  2.9 next to a known word, 22.1 at the far end
+  twin trained on shuffled words   step  8.8 next to a known word, 12.7 at the far end
+  control: random order            step 12.8 next to a known word, 12.3 at the far end
+middle
+  the model                        step  4.9 next to a known word, 18.3 at the far end
+  twin trained on shuffled words   step  9.9 next to a known word, 11.8 at the far end
+  control: random order            step 12.3 next to a known word, 12.3 at the far end
+end
+  the model                        step  2.7 next to a known word, 20.5 at the far end
+  twin trained on shuffled words   step 13.3 next to a known word, 11.5 at the far end
+  control: random order            step 13.1 next to a known word, 12.3 at the far end</pre>
 
 </details>
 
@@ -753,7 +776,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BETS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the model
+   map and she was ready to find something | new . She wanted to explore the world around her house . She wanted to explore the world around her house . She ran
+   the pipe . He worked carefully and slowly | towards the pipe . He was so happy that he could help the pipe . He took the pipe and took it to his
+   big and heavy . Even though it was | very big and strong . One day , Timmy went to the park to play . He saw a big , red ball and
+table of word pairs
+   map and she was ready to find something | special . She was a time , " Lily said . She was a time , " Lily said . She was a time
+   the pipe . He worked carefully and slowly | and said yes . Lily . Lily . She was a time , " Lily . Lily . She was a time , "
+   big and heavy . Even though it was | a time , " Lily said . Lily . She said . Lily . She was a time , " Lily . She was</pre>
 
 </details>
 
@@ -865,7 +895,16 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NEIGHBOURS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one of the 25 most common words, at distance   1      2      3      4      8
+  the model                                0.662  0.251  0.103  0.064  0.040
+  control: two words of another story      0.044  0.028  0.038  0.035  0.036
+  table of word pairs                      0.616  0.038  0.038  0.038  0.038
+  twin trained on shuffled words           0.049  0.042  0.039  0.039  0.037
+any other word, at distance                    1      2      3      4      8
+  the model                                0.203  0.081  0.023  0.007  0.003
+  control: two words of another story      0.002  0.002  0.002  0.002  0.002
+  table of word pairs                      0.210  0.001  0.001  0.001  0.001
+  twin trained on shuffled words           0.005  0.003  0.003  0.002  0.003</pre>
 
 </details>
 
@@ -924,7 +963,7 @@ r'''
 r'''
 ## Summary of 1️⃣
 
-- A masked diffusion model that always fills in the blank it's surest of starts **next to what it knows**. It writes forwards, backwards or in both directions, whatever the known words ask for.
+- Our story model always fills in the blank it's surest of, and it starts **next to what it knows**. It writes forwards, backwards or in both directions, whatever the known words ask for.
 - A twin trained on shuffled words doesn't do that. So the order comes from what the model learned about language. The architecture alone doesn't produce it.
 - But a table of word pairs starts in the same places. The order tells you what is easy to guess, and not how much a model has understood.
 - What the network adds is a longer reach. It uses words two to four slots away, where the table is blind.
@@ -993,7 +1032,10 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-`input_ids` has shape `(batch, seq)` and `timesteps` has shape `(batch,)`: one noise level per row, an index into `schedule.mask_probs`. Hide each token with the probability of its row, independently of all other tokens. Return a `NoisingResult` with the noisy tokens, the boolean `mask` (True where a token was hidden) and the timesteps. Leave the input as it was, and draw your random numbers with `generator`.
+`input_ids` has shape `(batch, seq)` and `timesteps` has shape `(batch,)`: one noise level per row, an index into
+`schedule.mask_probs`. Hide each token with the probability of its row, independently of all other tokens. Return a
+`NoisingResult` with the noisy tokens, the boolean `mask` (True where a token was hidden) and the timesteps. Leave the
+input as it was, and draw your random numbers with `generator`.
 '''
 
 # ! CELL TYPE: code
@@ -1451,7 +1493,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_METRICS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                  metric  trained on the rule  trained on shuffled suffixes
+ suffix digits, one call                 1.00                          0.06
+suffix digits, six steps                 1.00                          0.14
+   whole rows, six steps                 1.00                          0.00</pre>
 
 </details>
 '''
@@ -1541,7 +1586,21 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_TRACE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">trained on the rule
+  after step 5: 5 4 _ 5 _ _
+  after step 4: 5 4 _ _ _ 4
+  after step 3: 5 4 5 5 _ _
+  after step 2: 5 4 _ _ 4 4
+  after step 1: 5 4 5 5 _ 4
+  after step 0: 5 4 5 5 4 4
+trained on shuffled suffixes
+  after step 5: 5 4 _ 4 _ _
+  after step 4: 5 4 4 _ _ _
+  after step 3: 5 4 _ _ 4 4
+  after step 2: 5 4 _ 4 4 _
+  after step 1: 5 4 4 4 4 _
+  after step 0: 5 4 9 9 4 5
+right answer:   5 4 5 5 4 4</pre>
 
 On a CPU, the split and the numbers can differ.
 </details>
@@ -1550,7 +1609,9 @@ Follow one digit down the left trajectory (grey is hidden, green is right, red i
 
 <details><summary>Answer</summary>
 
-@@COPY@@
+The digits come and go: one appears, is hidden again and comes back. In the end all 20 new rows are right.
+
+The shuffled model's training loss falls a lot, too. It learned its 80 rows by heart, and that's no help with a new prefix: it gets none of the 20 rows right. So a falling training loss alone doesn't tell you that a model has found the rule.
 </details>
 '''
 
@@ -1790,7 +1851,15 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PATCH_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">             model  position  mean first reveal  mean decision step  follows B, patched while visible  follows B, other digit patched
+your trained model         2               2.90                0.00                              0.00                            0.00
+your trained model         3               3.30                0.00                              0.00                            0.00
+your trained model         4               3.20                0.00                              0.00                            0.00
+your trained model         5               4.00                0.00                              0.00                            0.00
+ hand-built copier         2               5.00                5.00                              1.00                            0.00
+ hand-built copier         3               3.00                3.00                              1.00                            0.00
+ hand-built copier         4               1.00                1.00                               NaN                            0.00
+ hand-built copier         5               0.00                0.00                               NaN                            0.00</pre>
 
 </details>
 
@@ -1798,7 +1867,11 @@ Each row of a panel is one slot, and time runs from left to right. The orange ba
 
 <details><summary>Answer</summary>
 
-@@PATCH@@
+Only at step 0, for all four slots, although the digits were on the page long before. So a visible digit isn't a decision here. If you overwrite the hidden state one step earlier, the model puts the right digit back at the next step. It still has the prefix, and it works out the answer again each time.
+
+The other two panels tell you that you can trust this. The hand-built copier trusts what's on the page, and there the test finds the early decisions: blue starts exactly at the orange bar. And a patch in a slot that copies the *other* digit never does anything.
+
+One limit: we patched one slot at one step. A patch in several slots at once might work earlier.
 </details>
 '''
 
@@ -1844,13 +1917,22 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_COPY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">after step 5: 8 1 _ 8 _ _
+after step 4: 8 1 _ _ _ 1
+after step 3: 8 1 8 8 _ _
+after step 2: 8 1 _ _ 1 1
+after step 1: 8 1 8 8 _ 1
+after step 0: 8 1 8 8 1 1
+target: [8, 1, 8, 8, 1, 1]
+output: [8, 1, 8, 8, 1, 1]</pre>
 
 </details>
 
 ## Summary of 2️⃣
 
-@@SUMMARY2@@
+- Being on the page and being decided are two different things. Your trained model shows its digits early, but a patch only changes the result at the very last step.
+- The hand-built copier shows that the test can find an early decision when there is one.
+- A picture of a trajectory can't tell you which of the two you're looking at. An intervention can.
 '''
 
 # ! CELL TYPE: markdown
@@ -2001,7 +2083,11 @@ Two more options:
 - `temperatures=(first, last)`: move from one to the other in equal steps.
 - `block_size`: finish the first `block_size` slots with all `steps`, then the next ones, while later blocks stay MASK. `None` means one block.
 
-Return `(tokens, states, records)`. `states` has shape `(calls + 1, batch, length)` and starts with everything hidden. `records` has a dictionary per call with `block`, `p_t`, `p_s`, `temperature`, `model_calls` (1, 2, 3, ...) and `input_tokens` (how many tokens the model read in this call), and for the active slots `active_positions` `(w,)`, `entropy` and `masked_before`, both `(batch, w)`. With `record_trace=False`, leave out those three and return `None` for `states`.
+Return `(tokens, states, records)`. `states` has shape `(calls + 1, batch, length)` and starts with everything hidden.
+`records` has a dictionary per call with `block`, `p_t`, `p_s`, `temperature`, `model_calls` (1, 2, 3, ...) and
+`input_tokens` (how many tokens the model read in this call), and for the active slots `active_positions` `(w,)`,
+`entropy` and `masked_before`, both `(batch, w)`. With `record_trace=False`, leave out those three and return `None`
+for `states`.
 '''
 
 # ! CELL TYPE: code
@@ -2164,7 +2250,17 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALLS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> 1 calls: Once upon a time , there was a little girl named . . . . . . . . . . . . . . . . . . . . . 
+
+ 2 calls: Once upon a time , there was a little girl named . . . . . . She was , , , , and " her Lily . Lily . Lily . 
+
+ 4 calls: Once upon a time , there was a little girl named . . . She was to wear a and loved to with her friends . . . One day , Lily 
+
+24 calls: Once upon a time , there was a little girl named Lily . She loved to play outside in the sunshine . One day , she saw a big , scary dog 
+
+confidence  1 calls: 81.6%  2 calls: 46.0%  4 calls: 20.9%  8 calls: 6.3%  12 calls: 2.0%  24 calls: 0.0%
+uniform     1 calls: 81.6%  2 calls: 19.8%  4 calls: 5.6%  8 calls: 1.8%  12 calls: 1.2%  24 calls: 0.2%
+real stories 0.0%</pre>
 
 </details>
 
@@ -2172,7 +2268,11 @@ What's missing when the blanks are filled in at the same time?
 
 <details><summary>Answer</summary>
 
-@@CALLS@@
+With one call, 8 of 10 words just repeat the word before. After `a little girl named` comes a row of full stops. Each blank gets the word that's most likely there on its own, and no blank knows what its neighbour is about to say. With 24 calls the repeats are gone, as in real stories.
+
+In between, the *random* choice does better than the confident one. Remember Part 1: the blanks the model is surest of sit next to each other. Those are exactly the ones that would have to agree. Random blanks are further apart, so fewer neighbours are filled at the same moment.
+
+So the number of calls isn't free. In a sum the digits have to agree with each other, too, but there are only two of them, and the question already fixes both. We'll see in Part 4.
 </details>
 '''
 
@@ -2352,7 +2452,11 @@ print("\nthe same, but left to right:", stories.text(fill_blanks(lambda words: t
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_YOURS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">largest difference between the scores of the two models: 0.00000
+
+your Transformer:         Once upon a time , there was a little girl named Lily . She loved to play outside in the sunshine . One day , she saw a big , scary dog
+
+the same, but left to right: Once upon a time , there was a house , a . In was a house , green , , . It was a very , , yellow one , like a</pre>
 
 </details>
 
@@ -2405,7 +2509,10 @@ $$\hat{\mathcal L}=\frac1B\sum_b\frac{1}{|E_b|}\sum_{i\in E_b}
 [-\log f_\theta(x_k)_{i,x_{0,i}}]$$
 </details>
 
-Now write it. `logits` has shape `(batch, length, vocab)`, `clean`, `corrupted` and `eligible` have shape `(batch, length)`, and `steps` holds one $k$ per row, from 1 to `total_steps`. MASK isn't a word, so it gets no probability. Divide by the number of **eligible** slots, not by the number of hidden ones. A row in which nothing is hidden contributes 0, and its gradient is 0, too.
+Now write it. `logits` has shape `(batch, length, vocab)`, `clean`, `corrupted` and `eligible` have shape `(batch,
+length)`, and `steps` holds one $k$ per row, from 1 to `total_steps`. MASK isn't a word, so it gets no probability.
+Divide by the number of **eligible** slots, not by the number of hidden ones. A row in which nothing is hidden
+contributes 0, and its gradient is 0, too.
 '''
 
 # ! CELL TYPE: code
@@ -2457,7 +2564,10 @@ The test goes through every way of hiding two tokens at three noise levels, adds
 r'''
 ## Summary of 3️⃣
 
-@@SUMMARY3@@
+- Going from noise level $t$ to $s$, a hidden token stays hidden with probability $p_s/p_t$. The three samplers only differ in *which* tokens stay hidden.
+- In the loss, a hidden token at level $k$ weighs $T/k$. It's plain cross-entropy with a weight, averaged over all slots that the model has to fill.
+- Diffusion and left-to-right writing use the same layers. The attention mask is the only difference, but the weights have to be trained for it.
+- Blanks that are filled in the same call can't take each other into account. In stories you see it at once: with few calls the model repeats itself.
 '''
 
 # ! CELL TYPE: markdown
@@ -2545,7 +2655,23 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DATA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">training questions per task: {'parentheses': 512, 'arithmetic': 512, 'qa': 512, 'story': 4096}
+
+parentheses
+  question: balance ()()()((()
+  answer:   )) | (() | (() | )) | [EOS] | [PAD] ...
+
+arithmetic
+  question: add 9 + 43 =
+  answer:   5 | 2 | [EOS] | [PAD] ...
+
+qa
+  question: Fay has blue. Dara has black. Ben has white. What color does Fay have?
+  answer:   b | l | ue | [EOS] | [PAD] ...
+
+story
+  question: Once upon a time, in a big forest, there lived a rhinoceros named Roxy
+  answer:   . | · | R | o | x | y | ·loved | ·to | ·cl | im | b | . | ·She | ·cl | im | b | ed | ·tre | es | , | ·ro | ck | s | ,</pre>
 
 </details>
 '''
@@ -2568,7 +2694,10 @@ A model could score well without reading the question, just by knowing which ans
 
 Shuffle the answers among the questions **of the same task**. The questions stay where they are, and each answer moves as a whole: all its eligible slots together.
 
-`sequence` and `eligible` have shape `(rows, length)`, and `task_ids` has shape `(rows,)`. All rows have the same eligible slots. Go through the task numbers in increasing order and draw one `torch.randperm` per task from `generator`. Return `(shuffled_sequence, permutation)`, where `permutation[i]` is the row that the answer of row `i` came from. By chance, a few answers land on their own question. Leave them there.
+`sequence` and `eligible` have shape `(rows, length)`, and `task_ids` has shape `(rows,)`. All rows have the same
+eligible slots. Go through the task numbers in increasing order and draw one `torch.randperm` per task from
+`generator`. Return `(shuffled_sequence, permutation)`, where `permutation[i]` is the row that the answer of row `i`
+came from. By chance, a few answers land on their own question. Leave them there.
 
 Why within a task, and not across all rows? What could the model tell from the question if you mixed all four tasks?
 '''
@@ -2694,7 +2823,23 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FITS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: training diffusion
+seed 0: training diffusion-shuffled
+seed 0: training autoregressive
+seed 0: training autoregressive-shuffled
+seed 1: training diffusion
+seed 1: training diffusion-shuffled
+seed 1: training autoregressive
+seed 1: training autoregressive-shuffled
+seed 2: training diffusion
+seed 2: training diffusion-shuffled
+seed 2: training autoregressive
+seed 2: training autoregressive-shuffled
+                  model checkpoint kept (seeds 0, 1, 2)  development loss at the end (mean)
+              diffusion           [12000, 12000, 12000]                               1.309
+     diffusion-shuffled           [12000, 11000, 12000]                               1.202
+         autoregressive              [2000, 2000, 2000]                               1.280
+autoregressive-shuffled              [2000, 2000, 1000]                               1.558</pre>
 
 </details>
 
@@ -2702,7 +2847,9 @@ The two losses are on different scales, so compare only within a panel. Which ch
 
 <details><summary>Answer</summary>
 
-@@FITS@@
+The crosses mark the lowest point of each curve. The diffusion models are best at the very end or just before it. The AR models are best early, after 1,000 to 2,000 updates, and get worse from then on.
+
+The shuffled diffusion models end with the *lower* loss (1.202 against 1.309). So no, the loss doesn't tell you which model can add. It's an average over all four tasks and all slots, and most of the slots are easy to guess or part of a story.
 </details>
 '''
 
@@ -2843,7 +2990,17 @@ r'''
 
 Each cell has the mean, then seeds 0, 1 and 2.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADLINE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">task                         diffusion        diffusion-shuffled            autoregressive   autoregressive-shuffled
+arithmetic       59.9% (57%, 51%, 72%)         1.0% (2%, 0%, 1%)      10.7% (12%, 9%, 11%)         2.9% (4%, 2%, 3%)
+parentheses      21.1% (20%, 22%, 21%)         4.2% (5%, 4%, 3%)     43.0% (43%, 47%, 39%)         6.5% (4%, 6%, 9%)
+qa               34.4% (31%, 41%, 31%)       10.9% (9%, 8%, 16%)     35.2% (33%, 36%, 37%)     12.0% (14%, 11%, 11%)
+
+qa without a model: one of the three colors at random 33.3%, always the first color 31.2%
+
+diffusion minus AR, in percentage points, with a 95% interval over questions
+arithmetic   +49.2   [+43.2, +55.2]
+parentheses  -21.9   [-27.9, -15.9]
+qa            -0.8   [-6.8, +4.9]</pre>
 
 </details>
 
@@ -2851,7 +3008,16 @@ Compare each model with its control, and the color questions with the random col
 
 <details><summary>Answer</summary>
 
-@@HEADLINE@@
+**Sums.** Diffusion gets 59.9% right and AR 10.7%. Both shuffled controls stay below 3%, so both models use the question.
+
+**Brackets.** Here it's the other way round: 43.0% for AR and 21.1% for diffusion, with the controls at 6.5% and 4.2%.
+
+**Colors.** Diffusion gets 34.4% and AR 35.2%. That's no better than naming one of the three colors in the question at random (33.3%). Both do beat their shuffled controls (10.9% and 12.0%). So they seem to have learned that the answer is one of the colors in the question, but not whose color it is. Without the dotted line you could easily have called this a success.
+
+**But look at the pale bars, too.** The last AR checkpoint gets 28.6% of the sums, almost three times as many as the
+one we kept. Our rule picks the lowest loss over all four tasks, and for AR that comes long before it can add. So a
+part of the gap comes from our rule. A gap remains even at the last checkpoint: 28.6% against 59.9%. The seeds also
+differ a lot, for diffusion from 50.8% to 71.9%.
 </details>
 
 ### Does the free order explain it?
@@ -2860,7 +3026,11 @@ At the beginning we asked if the freedom to write the last digit first helps wit
 
 <details><summary>What does that tell you?</summary>
 
-@@ORDER_SUMS@@
+No, the order doesn't explain it. With one call, all digits appear at the same moment, and diffusion still gets 58.9% of the sums. With 16 ancestral calls it gets 59.9%. So what helps it with sums isn't the freedom to write the last digit first.
+
+For brackets, more calls do help: 7.8% with one call, 21.1% with 16. There each bracket depends on the others, just like the words in a story.
+
+Then why is diffusion better at sums? We don't know. The two models differ in more than the order: in the direction of attention, in the loss, and in how long they go on improving. You'd have to change one of these at a time.
 </details>
 '''
 
@@ -2914,7 +3084,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRACE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Input: Fay has gold. Dara has white. Cleo has yellow. What color does Cleo have?
+Reference: yellow</pre>
 
 </details>
 
@@ -2922,7 +3093,11 @@ Is an answer with low entropy at the end more likely to be right?
 
 <details><summary>Answer</summary>
 
-@@TRACE@@
+No. Cleo has yellow. The real model answers `white`, which is Dara's color, and the control answers `black`, which nobody has.
+
+The real model fixes `ite` after 3 calls and `h` after 4. From then on it can only be `white`, although the first letter isn't on the page before call 15. The control fixes its `b` after 2 calls. Neither can take anything back.
+
+The entropy falls close to 0 in both models, and both are wrong. It only tells you how sure a model is about the slots that are still hidden. Most of them are `[PAD]`, and those are easy.
 </details>
 '''
 
@@ -2996,19 +3171,15 @@ r'''
 # ! TAGS: []
 
 r'''
-Compare the points at 16 and 24 calls. Why do the clusters look different on the time axis?
+Compare the two panels at 16 and 24 calls. Was your prediction right?
 
 <details><summary>Answer</summary>
 
-Read the two printed times from your run. The answer can flip. In one run, the three cached AR medians
-were about 18–19 ms, and one 16-call ancestral diffusion point took about 21 ms. In a repeat, the 16-call
-points clustered around 8–9 ms and the AR points around 15–16 ms. These are approximate readings from
-the two plots. The number of calls stayed the same.
+In this run, yes: the slowest 16-call diffusion run took 38 ms, and the fastest AR run 114 ms.
 
-Each diffusion call reads all 64 positions. Cached AR used 24 calls on this batch, but after prefill each
-call reads just one new token per sequence. Shorten every answer and even the AR call count could fall.
-Before predicting what happens on a new GPU or batch, which measurement would you repeat?
+But don't build on that number. Other programs were using the same card, and we measured only a few batches. In two earlier runs of this lesson AR took about 15 to 19 ms. The 16-call diffusion runs took 8 to 9 ms in one of them, and in the other one of them took 21 ms, so there the answer was no. The number of calls was the same each time.
 
+What you can count on is the work. A diffusion call reads all 64 positions. An AR call reads one new token after the first call, but it needs up to 24 of them, one after the other. Which is faster depends on the card, the batch and the length of the answers. So measure it where you want to use it.
 </details>
 '''
 
@@ -3055,7 +3226,9 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_FACT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">diffusion            Ada has red: 'red'  Ada has blue: 'green'
+diffusion-shuffled   Ada has red: 'pink'  Ada has blue: 'black'
+autoregressive       Ada has red: 'green'  Ada has blue: 'green'</pre>
 
 </details>
 
@@ -3103,7 +3276,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_SCHEDULE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">diffusion input add 19 + 32 = output 50 correct False calls 12
+diffusion-shuffled input add 19 + 32 = output 33 correct False calls 12</pre>
 
 </details>
 '''
@@ -3115,13 +3289,21 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-@@SUMMARY4@@
+- In our runs the diffusion model is better at sums, and the left-to-right model at brackets. At the color questions, neither is better than a guess among the three colors.
+- The free order doesn't explain the sums: with a single call, diffusion does just as well.
+- Each comparison needs its shuffled control and a guess without a model. And the rule for choosing a checkpoint can shift a result: it cost AR more than half of its sums.
+- A lower loss doesn't mean better answers. The shuffled diffusion models end with the lower loss and get almost no sum right.
+- "Fewer calls" and "faster" are different claims. A diffusion call reads all 64 positions, and an AR call with a cache reads one new token.
 
 ### What supports what
 
 | We say | because we measured |
 | --- | --- |
-@@CLAIMS@@
+| Our story model, filling in the surest blank first, starts next to known words, in both directions. | Average step per slot for 200 new stories, with the known words in three places. Controls: random order, and a twin trained on shuffled words. |
+| That order takes no understanding. | A table of word pairs, without a network, starts in the same places. |
+| The network uses words two to four slots away. | The same word in the same slot, with two visible words at growing distance. Control: two words of another story. |
+| A visible digit isn't always decided. | One patch per slot and reverse step in the copy model. Controls: a hand-built copier with a known answer, and a patch in a slot with the other digit. |
+| Both kinds of model use the question for sums and brackets. | 128 final questions per task, three seeds. Control: the same model trained on shuffled answers. |
 '''
 
 # ! CELL TYPE: markdown
@@ -3323,31 +3505,85 @@ r'''
 <details>
 <summary>Reveal - Q1: known words at both ends</summary>
 
-@@Q1@@
+**Answer: middle.** The model writes inwards from both sides, and the two halves meet in the middle. On average the left group is filled at step 5.5, the right one at 6.6 and the middle at 10.7. A second model with another seed does the same (5.4, 6.8, 10.7). For the twin trained on shuffled words, all three groups are alike (8.5, 8.3, 8.6).
+
+**What helps here.** In Part 1 the model always started next to known words, whichever side they were on. With two known sides it has two places to start, and the middle is furthest from both.
+
+If you said *right*, you may still think of it as a reader who goes from left to right. The panel with the known words at the end shows that it isn't.
 </details>
 
 <details>
 <summary>Reveal - Q2: fewer reverse steps</summary>
 
-@@Q2@@
+| reverse steps | whole rows right, 20 new prefixes |
+| --- | --- |
+| 6 (your run) | 1.00 |
+| 3 | 1.00 |
+| 1 | 1.00 |
+
+**Answer: e.** Every row is right, even with a single step.
+
+**What helps here.** Your patching study showed that only the last step sets the final digits. So the model can work out each digit from the prefix, without the other digits. Then it doesn't need the steps before. It didn't mind the unusual step numbers either: with 3 steps it starts at step 2, and with 1 step at step 0, although everything is hidden.
+
+If you chose a lower interval, you may have thought of the stories, where few calls make the model repeat itself. There a blank depends on its neighbours. Here it only depends on the prefix.
 </details>
 
 <details>
 <summary>Reveal - Q3: how wide should a block be?</summary>
 
-@@Q3@@
+| | exactly right, seeds 0, 1, 2 | mean |
+| --- | --- | --- |
+| A: width 4 | 56.2%, 51.6%, 67.2% | 58.3% |
+| B: width 8 | 57.8%, 50.8%, 68.8% | 59.1% |
+| C: width 24 | 52.3%, 48.4%, 68.0% | 56.2% |
+
+**Answer: b.** The gap is 2.86 points. That's close to the edge at 3, so if you train the models yourself, you may land in c.
+
+**What helps here.** In Part 4 a single call already got 58.9% of the sums. If the steps hardly matter for sums, then it hardly matters either how you spread them over the blocks. An answer has two digits and `[EOS]`, so even the narrowest block holds all of it.
+
+Compare that with the seeds: from 50.8% to 68.8% for width 8. Which training run you got matters far more than the width.
+
+If you chose d or e, you may have thought that a narrow block lets the model concentrate on the digits. The two digits get their 8 calls with any width.
 </details>
 
 <details>
 <summary>Reveal - Q4: sums the model never saw</summary>
 
-@@Q4@@
+| sums | exactly right, seeds 0, 1, 2 | mean |
+| --- | --- | --- |
+| numbers from 0 to 49 (your run) | 57.0%, 50.8%, 71.9% | 59.9% |
+| numbers from 50 to 99 | 0.0%, 0.0%, 0.0% | 0.0% |
+
+Seed 0 answers, for example: `add 76 + 76 =` → `33`, `add 82 + 67 =` → `33`, `add 53 + 97 =` → `73`.
+
+**Answer: a.**
+
+**What helps here.** No sum in the training data had an answer with three digits. The shuffled control showed that the
+model uses the question, and it can still have learned nothing but sums of this size. We changed two things at once
+here, the numbers and the length of the answer, so you can't tell which of them breaks it. How would you find out?
+(Try 49 + 50, 50 + 50 and 51 + 48.)
+
+If you chose b or higher, you expected it to have learned how to carry. High scores on sums like the ones in training can't show that.
 </details>
 
 <details>
 <summary>Reveal - Q5: the hand-built copier under random hiding</summary>
 
-@@Q5@@
+| | slot 2 | slot 3 | slot 4 | slot 5 |
+| --- | --- | --- | --- | --- |
+| copier, confidence (your run) | 5.00 | 3.00 | 1.00 | 0.00 |
+| copier, uniform | 1.34 | 1.37 | 1.40 | 1.35 |
+| your trained model, uniform | 0.00 | 0.00 | 0.00 | 0.00 |
+
+**Answer: c.** We measured 1.35. On paper it's 1.37.
+
+**What helps here.** The copier trusts what's on the page. So a digit is decided at step $s$ if it's visible after
+step $s$ and is never hidden again. After steps 5, 4, 3, 2, 1, a slot is visible with probability 1/4, 1/4, 1/2, 1/2
+and 3/4. Count from the end: it's visible after step 1 with probability 0.75, after steps 1 and 2 with $0.75 \cdot
+0.5$, after steps 1 to 3 with $0.75 \cdot 0.5 \cdot 0.5$, and so on. The sum is the mean decision step:
+$0.75+0.375+0.1875+0.047+0.012=1.37$.
+
+If you chose d or e, you may have counted from the first time a digit is visible, but random hiding can take it away again. If you chose a, you kept the old order, in which slot 5 always came last. With random hiding all four slots are alike.
 </details>
 '''
 
@@ -3358,7 +3594,10 @@ r'''
 r'''
 ## What this quiz tested
 
-@@QTESTED@@
+- **Where a model starts** (Q1): next to what it knows, from every side at once.
+- **What the steps are good for** (Q2, Q3): they help where the blanks depend on each other. Where each blank can be worked out from the question, few of them are enough.
+- **What "decided" means** (Q5): it depends on whether a model trusts what's on the page, and on whether the sampler may take it back.
+- **What the models learned about sums** (Q4): sums like the ones in training, and nothing beyond.
 
 ## Try it yourself - reproduce one result
 
@@ -3535,7 +3774,7 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-@@QFIG@@
+On the left are the accuracies: the copy model with 3 steps (Q2), the three block widths (Q3) and the sums with three digits (Q4). On the right is Q5. Under confidence remasking the copier decides its slots one after the other. Under random hiding all four slots are decided at about the same step. The trained model has no bars, because its decision step is 0.
 </details>
 '''
 
@@ -3556,7 +3795,11 @@ r'''
 
 Our models are tiny. The same game of hiding and guessing also works at scale: [MDLM](https://arxiv.org/abs/2406.07524) trained a diffusion model with about 130 million parameters on web text, and [LLaDA](https://arxiv.org/abs/2502.09992) one with 8 billion.
 
-MDLM's authors released their model as `kuleshov-group/mdlm-owt`, with [code](https://github.com/kuleshov-group/mdlm). Here's a project for you: load it, give it the middle eight tokens of a text, and draw the figure from Part 1. (It needs `trust_remote_code=True`, which runs code from the internet on your computer. So read that code first.) Our story model used little more than the nearest two or three words. A bigger model can use a whole paragraph. Does it still write next to what it knows? Write down your prediction before you look.
+MDLM's authors released their model as `kuleshov-group/mdlm-owt`, with [code](https://github.com/kuleshov-group/mdlm).
+Here's a project for you: load it, give it the middle eight tokens of a text, and draw the figure from Part 1. (It
+needs `trust_remote_code=True`, which runs code from the internet on your computer. So read that code first.) Our
+story model used little more than the nearest two or three words. A bigger model can use a whole paragraph. Does it
+still write next to what it knows? Write down your prediction before you look.
 '''
 
 # ! CELL TYPE: markdown
@@ -3599,18 +3842,27 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_STORY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">beginning:    Once there was a little girl called Lucy. She was three years old and loved to cele
+real story:   brate. Every month, Lucy's family would get together and have
+diffusion: ' and new. and her gifuled. she ay, Lais inr her loved b was playing'
+diffusion-shuffled: ' pes, and Tom. The red to gdy, tried nois to thought it to her. She'
+autoregressive: ' long. One day, Bilepped in the car and saw a little girl named Larglg'
+autoregressive-shuffled: ' long. One day, he saw a big house with car and the other little girl and the sun. Joh'</pre>
 
 </details>
 
-@@STORYPLAY@@
+None of the four goes on with `cele` + `brate`, as the real story does. The sentence breaks off in the middle of a
+word, and no model finishes it. The AR models then write something close to English, the shuffled one as well: `One
+day, he saw a big house`. So sentences that sound right don't show that a model has read the beginning. The diffusion
+texts fall apart sooner. They were written in 16 calls for 24 slots, so many neighbours were filled in at the same
+moment.
 
 ## Further reading
 
 - [Sahoo et al. 2024, *Simple and Effective Masked Diffusion Language Models*](https://arxiv.org/abs/2406.07524) (MDLM): the loss you derived, in continuous time.
 - [Austin et al. 2021, *Structured Denoising Diffusion Models in Discrete State-Spaces*](https://arxiv.org/abs/2107.03006) (D3PM): where absorbing diffusion comes from.
 - [Nie et al. 2025, *Large Language Diffusion Models*](https://arxiv.org/abs/2502.09992) (LLaDA): the 8-billion-parameter model.
-- [Eldan and Li 2023, *TinyStories*](https://arxiv.org/abs/2305.07759): our stories.
+- [Eldan and Li 2023, *TinyStories*](https://arxiv.org/abs/2305.07759): our stories. The data set is shared under the CDLA-Sharing-1.0 licence.
 '''
 
 # ! CELL TYPE: markdown
