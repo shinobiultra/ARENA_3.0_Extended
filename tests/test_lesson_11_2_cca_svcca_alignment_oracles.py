@@ -92,7 +92,7 @@ WRONG = [
     ("svd_whitener", CUTOFF, "    if max_rank is not None:\n        retained = min(retained, max_rank)\n", ""),
     ("fit_cca", KNOWN, "t.linalg.svd(qx.T @ qy / (len(x) - 1), full_matrices=False)", "t.linalg.svd(x.T @ y / (len(x) - 1), full_matrices=False)"),
     ("fit_cca", KNOWN, 'x_map = left["whitening"] @ u[:, :count]', 'x_map = left["whitening"][:, :count]'),
-    ("heldout_correlations", HELDOUT, '@ fit["y_map"])', '@ fit["y_map"]).abs()'),
+    ("heldout_correlations", HELDOUT, '@ fit["y_map"]\n    )', '@ fit["y_map"]\n    ).abs()'),
     ("paired_column_correlations", HELDOUT, "t.full_like(denominator, t.nan)", "t.zeros_like(denominator)"),
     ("fit_procrustes", "test_procrustes_preserves_lengths_and_cannot_undo_anisotropic_scaling", '"rotation": u @ vh', '"rotation": vh.T @ u.T'),
     ("cca_difference_transport", TRANSPORT, '* fit["correlations"][:count]', ""),
@@ -115,9 +115,9 @@ WRONG = [
     # the carriers: wrong direction, wrong layer, unmapped edit, one length for all sentences, unscaled noise, the edit itself as "noise", an ignored generator
     ("compare_carriers", CARRIERS, "states[donors, source_layer] - states[:, source_layer]", "states[:, source_layer] - states[donors, source_layer]"),
     ("compare_carriers", CARRIERS, "states[donors, source_layer] - states[:, source_layer]", "states[donors, target_layer] - states[:, target_layer]"),
-    ("compare_carriers", CARRIERS, '"own layers": run(source_layer, lambda start, stop: transport_hook(as_it_is,', '"own layers": run(target_layer, lambda start, stop: transport_hook(as_it_is,'),
-    ("compare_carriers", CARRIERS, '"own layers": run(source_layer, lambda start, stop: transport_hook(as_it_is,', '"own layers": run(source_layer, lambda start, stop: transport_hook(mapping,'),
-    ("compare_carriers", CARRIERS, '"map": run(target_layer,', '"map": run(source_layer,'),
+    ("compare_carriers", CARRIERS, '"own layers": run(source_layer, keep)', '"own layers": run(target_layer, keep)'),
+    ("compare_carriers", CARRIERS, '"own layers": run(source_layer, keep)', '"own layers": run(source_layer, carry)'),
+    ("compare_carriers", CARRIERS, '"map": run(target_layer, carry)', '"map": run(source_layer, carry)'),
     ("compare_carriers", CARRIERS, 'transport_hook(mapping, difference[start:stop])', 'transport_hook(mapping, difference[: stop - start])'),
     ("compare_carriers", CARRIERS, "* edit.norm(dim=-1, keepdim=True)", "* edit.norm(dim=-1, keepdim=True).mean()"),
     ("compare_carriers", CARRIERS, "* edit.norm(dim=-1, keepdim=True)", "* difference.norm(dim=-1, keepdim=True)"),
@@ -252,6 +252,24 @@ def test_swapping_the_last_position_or_all_others_is_one_experiment(utils_mod, s
         assert not t.allclose(last_only, logits, atol=1e-4)
     nothing = utils_mod.run_with_hook(model, batches, 2, lambda a, b: utils_mod.replace_hook(states[:, 2, -1][a:b]))
     t.testing.assert_close(nothing, logits, atol=1e-5, rtol=1e-5)
+
+
+def test_state_after_hook_reads_the_edited_run(utils_mod, sol, monkeypatch):
+    """What arrives at a later layer: nothing for a zero edit, the edit itself at its own layer, and the donor's state once every position is the donor's."""
+    model = tiny_gpt2(utils_mod, monkeypatch)
+    ids = t.randint(0, 60, (4, 7), generator=t.Generator().manual_seed(2))
+    batches = [{"input_ids": ids, "attention_mask": t.ones(4, 7, dtype=t.long)}]
+    states, _ = utils_mod.capture_states(model, batches)
+    eye, zero, edit = t.eye(16, dtype=t.float64), t.zeros(4, 16, dtype=t.float64), t.randn(4, 16, dtype=t.float64)
+    read = lambda layer, hook, at: utils_mod.state_after_hook(model, batches, layer, hook, at).to(states.dtype)
+    t.testing.assert_close(read(1, lambda a, b: sol.transport_hook(eye, zero[a:b]), 3), states[:, 3, -1], atol=1e-5, rtol=1e-5)
+    assert not t.allclose(read(1, lambda a, b: sol.transport_hook(eye, edit[a:b]), 3), states[:, 3, -1], atol=1e-3)
+    donors = t.tensor([1, 0, 3, 2])
+
+    def everything(a, b):
+        return lambda module, args: (states[donors, 1][a:b].to(args[0]), *args[1:])
+
+    t.testing.assert_close(read(1, everything, 3), states[donors, 3, -1], atol=1e-5, rtol=1e-5)
 
 
 def test_same_size_noise_and_pair_interval(utils_mod):

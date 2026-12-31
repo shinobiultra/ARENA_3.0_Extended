@@ -154,7 +154,7 @@ Align GPT-2 and Pythia-160m without being told which sentence is which, then rea
 r'''
 ## Setup code
 
-The lesson runs on a CPU, and uses a graphics card if there is one (about 1 GB of its memory is enough). FILLTIME The toys take seconds. Part 3 loads GPT-2 small (about 0.5 GB of weights), and the Bonus adds Pythia-160m (about 0.3 GB). The first run downloads both, at fixed revisions.
+The lesson runs on a CPU, and uses a graphics card if there is one (about 1 GB of its memory is enough). On a laptop graphics card the whole notebook runs in about 2 minutes. The toys take seconds. Part 3 loads GPT-2 small (about 0.5 GB of weights), and the Bonus adds Pythia-160m (about 0.3 GB). The first run downloads both, at fixed revisions.
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -223,14 +223,22 @@ Before we build anything, look at the two sentences. The next cell loads GPT-2 s
 # ! TAGS: [main]
 
 tokenizer, model = utils.load_gpt2()
-two = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES[:1], [("Mary", "John")], "first look"))
+two = utils.prepare(
+    model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES[:1], [("Mary", "John")], "first look")
+)
 for row, logits in zip(two.rows, two.logits):
     best = logits.softmax(-1).topk(3)
-    print(f"{row['prompt']} ...", ", ".join(f"{tokenizer.decode(int(i))!r} {float(p):.2f}" for p, i in zip(best.values, best.indices)))
+    print(
+        f"{row['prompt']} ...",
+        ", ".join(
+            f"{tokenizer.decode(int(i))!r} {float(p):.2f}"
+            for p, i in zip(best.values, best.indices)
+        ),
+    )
 print("\nThe state of the last word:")
 for layer in (0, 6, 10):
     one, other = two.states[:, layer, -1]
-    print(f"   layer {layer:2}: length of the state {float(one.norm()):6.1f}, length of the difference between the two sentences {float((one - other).norm()):5.1f}")
+    print(f"   layer {layer:2}: length of the state {one.norm():6.1f}, length of the difference {(one - other).norm():5.1f}")
 
 
 # ! CELL TYPE: markdown
@@ -241,7 +249,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">When Mary and John went to the store, John gave a book to ... ' Mary' 0.54, ' them' 0.15, ' the' 0.06
+When John and Mary went to the store, Mary gave a book to ... ' John' 0.55, ' them' 0.10, ' the' 0.07
+
+The state of the last word:
+   layer  0: length of the state    4.5, length of the difference   0.0
+   layer  6: length of the state   72.8, length of the difference   2.6
+   layer 10: length of the state  169.8, length of the difference  53.9</pre>
 
 </details>
 '''
@@ -341,7 +355,9 @@ The whitened training covariance is the identity. A duplicated direction is remo
 def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | None = None) -> dict:
     """Training-only centred coordinates with identity covariance on the retained rank."""
     if x.ndim != 2 or len(x) < 3 or not x.is_floating_point() or not t.isfinite(x).all():
-        raise ValueError("Use a finite floating [examples, features] matrix with at least three rows.")
+        raise ValueError(
+            "Use a finite floating [examples, features] matrix with at least three rows."
+        )
     if not 0 < variance_fraction <= 1 or (max_rank is not None and max_rank < 1):
         raise ValueError("Keep a positive fraction of variance and a positive maximum rank.")
     mean = x.mean(0)
@@ -354,7 +370,12 @@ def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | No
     fractions = singular[:rank].square() / singular[:rank].square().sum()
     retained = min(
         rank,
-        int(t.searchsorted(fractions.cumsum(0), t.tensor(variance_fraction, device=x.device, dtype=x.dtype)).item()) + 1,
+        int(
+            t.searchsorted(
+                fractions.cumsum(0), t.tensor(variance_fraction, device=x.device, dtype=x.dtype)
+            ).item()
+        )
+        + 1,
     )
     if max_rank is not None:
         retained = min(retained, max_rank)
@@ -368,6 +389,8 @@ def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | No
         "retained_rank": retained,
         "numerical_rank": rank,
     }
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
@@ -499,6 +522,8 @@ def fit_cca(
         "y_loading": y_loading,
         "train_rows": len(x),
     }
+
+
 # END SOLUTION
 
 
@@ -516,6 +541,8 @@ def paired_column_correlations(x: t.Tensor, y: t.Tensor) -> t.Tensor:
     yc = y - y.mean(0)
     denominator = xc.square().sum(0).sqrt() * yc.square().sum(0).sqrt()
     return t.where(denominator > 0, (xc * yc).sum(0) / denominator, t.full_like(denominator, t.nan))
+
+
 # END SOLUTION
 
 
@@ -527,13 +554,23 @@ def paired_column_correlations(x: t.Tensor, y: t.Tensor) -> t.Tensor:
 # SOLUTION
 def heldout_correlations(x: t.Tensor, y: t.Tensor, fit: dict) -> t.Tensor:
     """Apply both fitted maps to new rows and return the signed correlation of each canonical pair."""
-    return paired_column_correlations((x - fit["left"]["mean"]) @ fit["x_map"], (y - fit["right"]["mean"]) @ fit["y_map"])
+    return paired_column_correlations(
+        (x - fit["left"]["mean"]) @ fit["x_map"], (y - fit["right"]["mean"]) @ fit["y_map"]
+    )
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
-    tests.test_canonical_correlations_match_known_oracle_under_affine_maps(fit_cca, heldout_correlations)
-    tests.test_heldout_direction_is_fixed_and_negative_correlation_is_visible(fit_cca, heldout_correlations, paired_column_correlations)
-    tests.test_independent_high_width_views_overfit_training_and_fail_heldout(fit_cca, heldout_correlations)
+    tests.test_canonical_correlations_match_known_oracle_under_affine_maps(
+        fit_cca, heldout_correlations
+    )
+    tests.test_heldout_direction_is_fixed_and_negative_correlation_is_visible(
+        fit_cca, heldout_correlations, paired_column_correlations
+    )
+    tests.test_independent_high_width_views_overfit_training_and_fail_heldout(
+        fit_cca, heldout_correlations
+    )
 # END HIDE
 
 
@@ -602,9 +639,19 @@ if MAIN:
         (shuffled_fit, new_y, "Shuffled correspondence", "#b64e32"),
         (independent_fit, independent_new_y, "Independent views", "#438579"),
     ]:
-        ax.plot(range(1, 4), fit["correlations"], "o--", color=color, alpha=0.6, label=label + ": train")
-        ax.plot(range(1, 4), heldout_correlations(new_x, new_view, fit), "s-", color=color, label=label + ": new rows")
-        print(f"{label:24} train {[round(float(c), 2) for c in fit['correlations']]}  new rows {[round(float(c), 2) for c in heldout_correlations(new_x, new_view, fit)]}")
+        ax.plot(
+            range(1, 4), fit["correlations"], "o--", color=color, alpha=0.6, label=label + ": train"
+        )
+        ax.plot(
+            range(1, 4),
+            heldout_correlations(new_x, new_view, fit),
+            "s-",
+            color=color,
+            label=label + ": new rows",
+        )
+        print(
+            f"{label:24} train {[round(float(c), 2) for c in fit['correlations']]}  new rows {[round(float(c), 2) for c in heldout_correlations(new_x, new_view, fit)]}"
+        )
     ax.plot(range(1, 4), rho, "k:", label="Known population correlations")
     ax.axhline(0, color="#777", linewidth=0.7)
     ax.set(
@@ -710,12 +757,26 @@ if MAIN:
             )
     for width in widths:
         group = [row for row in noise_results if row["width"] == width]
-        print(f"width {width:2}: mean of first three correlations, training {np.mean([r['train'] for r in group]):.3f}, new rows {np.mean([r['new'] for r in group]):+.3f}")
+        print(
+            f"width {width:2}: mean of first three correlations, training {np.mean([r['train'] for r in group]):.3f}, new rows {np.mean([r['new'] for r in group]):+.3f}"
+        )
     fig, ax = plt.subplots(figsize=(9, 4), constrained_layout=True)
     for seed in range(5):
         rows = [row for row in noise_results if row["seed"] == seed]
-        ax.plot(widths, [row["train"] for row in rows], color="#37688c", alpha=0.45, label="Training: independent views" if seed == 0 else None)
-        ax.plot(widths, [row["new"] for row in rows], color="#b64e32", alpha=0.45, label="New rows: same fixed maps" if seed == 0 else None)
+        ax.plot(
+            widths,
+            [row["train"] for row in rows],
+            color="#37688c",
+            alpha=0.45,
+            label="Training: independent views" if seed == 0 else None,
+        )
+        ax.plot(
+            widths,
+            [row["new"] for row in rows],
+            color="#b64e32",
+            alpha=0.45,
+            label="New rows: same fixed maps" if seed == 0 else None,
+        )
     ax.axvline(training_examples - 1, color="#777", linestyle=":", label="Centred sample dimension")
     ax.axhline(0, color="#777", linewidth=0.7)
     ax.set(
@@ -746,7 +807,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-Think of each feature as a list of 24 numbers, one per example. After centring, such a list lives in a space of 23 dimensions. The 16 features of the first view span 16 of these dimensions, the 19 features of the second view span 19. But 16 + 19 = 35, and there are only 23. So the two spans must share at least 35 - 23 = 12 dimensions, whatever the numbers are. A shared dimension is a combination of X-features that equals a combination of Y-features on all 24 examples: correlation 1.
+Think of each feature as a list of 24 numbers, one per example. After centring, such a list lives in a space of 23 dimensions. The 16 features of the first view span 16 of these dimensions, the 19 features of the second view span 19.
+But 16 + 19 = 35, and there are only 23. So the two spans must share at least 35 - 23 = 12 dimensions, whatever the numbers are. A shared dimension is a combination of X-features that equals a combination of Y-features on all 24 examples: correlation 1.
 
 In general, two views of ranks $r_x$ and $r_y$ share at least $r_x+r_y-(n-1)$ dimensions of the sample space. The dotted line at 23 is where one view alone can fill the whole space. We plot only the first three correlations, and they reach 1 well before that.
 
@@ -811,6 +873,8 @@ def fit_procrustes(x: t.Tensor, y: t.Tensor) -> dict:
     mean_y = y.mean(0)
     u, _, vh = t.linalg.svd((x - mean_x).T @ (y - mean_y), full_matrices=False)
     return {"mean_x": mean_x, "mean_y": mean_y, "rotation": u @ vh}
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
@@ -860,7 +924,9 @@ if MAIN:
         rigid = fit_procrustes(fit_x, fit_y)
         predicted = (new_x - rigid["mean_x"]) @ rigid["rotation"] + rigid["mean_y"]
         r2 = 1 - (new_y - predicted).square().sum() / (new_y - new_y.mean(0)).square().sum()
-        print(f"{label:16}{str([round(float(c), 3) for c in heldout_correlations(new_x, new_y, cca)]):>34}{float(r2):>28.3f}")
+        print(
+            f"{label:16}{str([round(float(c), 3) for c in heldout_correlations(new_x, new_y, cca)]):>34}{float(r2):>28.3f}"
+        )
 
 
 # ! CELL TYPE: markdown
@@ -944,7 +1010,9 @@ On an exact linear pair, transported changes equal the known target changes. A t
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def cca_difference_transport(delta_x: t.Tensor, fit: dict, components: int | None = None) -> t.Tensor:
+def cca_difference_transport(
+    delta_x: t.Tensor, fit: dict, components: int | None = None
+) -> t.Tensor:
     """Predict a target difference from a source difference through a truncated canonical regression map.
 
     This is a specified linear transport rule, not a causal conclusion from CCA.
@@ -952,7 +1020,11 @@ def cca_difference_transport(delta_x: t.Tensor, fit: dict, components: int | Non
     count = len(fit["correlations"]) if components is None else components
     if not 0 <= count <= len(fit["correlations"]):
         raise ValueError("Transport rank must fit the learned coordinates.")
-    return ((delta_x @ fit["x_map"][:, :count]) * fit["correlations"][:count]) @ fit["y_loading"][:count]
+    return ((delta_x @ fit["x_map"][:, :count]) * fit["correlations"][:count]) @ fit["y_loading"][
+        :count
+    ]
+
+
 # END SOLUTION
 
 
@@ -971,15 +1043,23 @@ def fit_ridge_transport(x: t.Tensor, y: t.Tensor, ridge: float = 1e-3) -> dict:
     xc = x - mx
     yc = y - my
     if ridge == 0:
-        weights = t.linalg.lstsq(xc, yc, driver="gelsd" if x.device.type == "cpu" else "gels").solution
+        weights = t.linalg.lstsq(
+            xc, yc, driver="gelsd" if x.device.type == "cpu" else "gels"
+        ).solution
     else:
         # Dual form avoids a feature-by-feature matrix when examples are scarce.
-        weights = xc.T @ t.linalg.solve(xc @ xc.T + ridge * t.eye(len(x), device=x.device, dtype=x.dtype), yc)
+        weights = xc.T @ t.linalg.solve(
+            xc @ xc.T + ridge * t.eye(len(x), device=x.device, dtype=x.dtype), yc
+        )
     return {"mean_x": mx, "mean_y": my, "weights": weights}
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
-    tests.test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop(fit_cca, cca_difference_transport)
+    tests.test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop(
+        fit_cca, cca_difference_transport
+    )
     tests.test_ridge_transport_matches_primal_oracle_and_unpenalized_intercept(fit_ridge_transport)
 # END HIDE
 
@@ -1110,7 +1190,9 @@ if MAIN:
 
     values = [float(target_output(original_target + change)[0]) for change in changes.values()]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
-    axes[0].bar(range(1, 4), full_fit["left"]["variance_fractions"], color=["#37688c", "#37688c", "#b64e32"])
+    axes[0].bar(
+        range(1, 4), full_fit["left"]["variance_fractions"], color=["#37688c", "#37688c", "#b64e32"]
+    )
     axes[0].set(
         xlabel="Principal component",
         ylabel="Fraction of input variance",
@@ -1126,7 +1208,10 @@ if MAIN:
         title="Output after each edit",
     )
     plt.show()
-    print("Output probability by condition:", {name: round(value, 3) for name, value in zip(changes, values)})
+    print(
+        "Output probability by condition:",
+        {name: round(value, 3) for name, value in zip(changes, values)},
+    )
 
 
 # ! CELL TYPE: markdown
@@ -1217,19 +1302,31 @@ We test on sentences that no map was fitted on, in three groups:
 # ! FILTERS: []
 # ! TAGS: [main]
 
-train = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES), "training"))
+train = utils.prepare(
+    model,
+    tokenizer,
+    utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES), "training"),
+)
 familiar = utils.prepare(
     model,
     tokenizer,
     utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES), "familiar pairs")
     + utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.FAMILIAR_NAMES, step=5), "new pairs"),
 )
-unfamiliar = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.NEW_NAMES), "new names"))
+unfamiliar = utils.prepare(
+    model,
+    tokenizer,
+    utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(utils.NEW_NAMES), "new names"),
+)
 for prompts in (train, familiar, unfamiliar):
     for group in dict.fromkeys(prompts.group):
         first = int(np.argmax(prompts.group == group))
-        print(f"{group} ({int((prompts.group == group).sum())}): {prompts.rows[first]['prompt']} ...")
-        print(f"{'its donor':>{len(group) + 5}}: {prompts.rows[prompts.donors[first]]['prompt']} ...")
+        print(
+            f"{group} ({int((prompts.group == group).sum())}): {prompts.rows[first]['prompt']} ..."
+        )
+        print(
+            f"{'its donor':>{len(group) + 5}}: {prompts.rows[prompts.donors[first]]['prompt']} ..."
+        )
 print("states:", tuple(familiar.states.shape), "= [sentence, layer, position, width]")
 
 
@@ -1293,6 +1390,8 @@ def transport_hook(mapping: t.Tensor, delta: t.Tensor):
         return (changed, *args[1:])
 
     return hook
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
@@ -1404,42 +1503,72 @@ One sentence first, then all 144 sentences with familiar names.
 # ! TAGS: [main]
 
 learner = SimpleNamespace(
-    svd_whitener=svd_whitener, fit_cca=fit_cca, fit_procrustes=fit_procrustes, cca_difference_transport=cca_difference_transport,
-    fit_ridge_transport=fit_ridge_transport, transport_hook=transport_hook, distribution_kl=distribution_kl,
-    name_change_rate=name_change_rate, name_score=name_score,
+    svd_whitener=svd_whitener,
+    fit_cca=fit_cca,
+    fit_procrustes=fit_procrustes,
+    cca_difference_transport=cca_difference_transport,
+    fit_ridge_transport=fit_ridge_transport,
+    transport_hook=transport_hook,
+    distribution_kl=distribution_kl,
+    name_change_rate=name_change_rate,
+    name_score=name_score,
 )
 SOURCE, TARGET = 6, 10
-last_train, last = train.states[:, :, -1].double(), familiar.states[:, :, -1].double()  # [sentence, layer, width]
-maps = utils.fit_maps(learner, last_train[:, SOURCE], last_train[:, TARGET])
-difference = last[familiar.donors, SOURCE] - last[:, SOURCE]
-donor_logits = utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: utils.replace_hook(last[familiar.donors, TARGET][start:stop]))
-runs = {"unchanged": familiar.logits}
-sizes = {"unchanged": 0.0}
-for name, mapping in maps.items():
-    runs[name] = utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: transport_hook(mapping, difference[start:stop]))
-    sizes[name] = float((difference @ mapping).norm(dim=-1).mean())
-random_runs = []
-for seed in range(4):
-    noise = utils.same_size_noise(difference @ maps["ridge"], seed)
-    random_runs.append(utils.run_with_hook(model, familiar.batches, TARGET, lambda start, stop: transport_hook(t.eye(768, dtype=t.float64), noise[start:stop])))
-runs["random, ridge's size"], sizes["random, ridge's size"] = random_runs[0], sizes["ridge"]
-runs["donor at layer 10"], sizes["donor at layer 10"] = donor_logits, float((last[familiar.donors, TARGET] - last[:, TARGET]).norm(dim=-1).mean())
+# the last position's states, [sentence, layer, width]
+last_train, last = train.states[:, :, -1].double(), familiar.states[:, :, -1].double()
+as_it_is = t.eye(768, dtype=t.float64)  # the map that changes nothing
 
-print(familiar.rows[0]["prompt"], "...")
-for name, logits in runs.items():
-    probs = logits[0].softmax(-1)
-    print(f"   {name:22} P(Mary) {float(probs[familiar.original_ids[0]]):.2f}   P(John) {float(probs[familiar.other_ids[0]]):.2f}   GPT-2 says{tokenizer.decode(int(logits[0].argmax()))}")
+
+def difference_at(layer, prompts=familiar):
+    """The donor's state minus the sentence's own state, at the last position."""
+    states = prompts.states[:, layer, -1].double()
+    return states[prompts.donors] - states
+
+
+def add_at(layer, edit, prompts=familiar):
+    """Answer logits when your hook adds `edit` (one row per sentence) at the last position of `layer`."""
+
+    def make_hook(start, stop):
+        return transport_hook(as_it_is, edit[start:stop])
+
+    return utils.run_with_hook(model, prompts.batches, layer, make_hook)
+
+
+def donor_at(layer, prompts=familiar):
+    """Answer logits when the last position holds the donor's state at `layer`."""
+    states = prompts.states[prompts.donors, layer, -1]
+    return utils.run_with_hook(
+        model, prompts.batches, layer, lambda start, stop: utils.replace_hook(states[start:stop])
+    )
+
+
+def wins(logits, prompts=familiar):
+    """On how many sentences the other name wins."""
+    return round(len(prompts.rows) * name_change_rate(logits, prompts.other_ids))
+
+
+maps = utils.fit_maps(learner, last_train[:, SOURCE], last_train[:, TARGET])
+difference, donor_change = difference_at(SOURCE), difference_at(TARGET)
+edits = {name: difference @ mapping for name, mapping in maps.items()}
+edits["random, ridge's size"] = utils.same_size_noise(edits["ridge"], seed=0)
+donor_logits = donor_at(TARGET)
+runs = {"unchanged": familiar.logits}
+runs |= {name: add_at(TARGET, edit) for name, edit in edits.items()}
+runs["donor at layer 10"] = donor_logits
+sizes = {name: float(edit.norm(dim=-1).mean()) for name, edit in edits.items()}
+sizes |= {"unchanged": 0.0, "donor at layer 10": float(donor_change.norm(dim=-1).mean())}
+
+random_wins = [
+    wins(add_at(TARGET, utils.same_size_noise(edits["ridge"], seed))) for seed in (1, 2, 3)
+]
 spread = last_train[:, SOURCE] - last_train[:, SOURCE].mean(0)
 swap = (last_train[train.donors, SOURCE] - last_train[:, SOURCE]) / 2
-print(f"\nAll 144 sentences. The difference at layer 6 has length {float(difference.norm(dim=-1).mean()):.1f}. A training state is {float(spread.norm(dim=-1).mean()):.1f} away from the mean state.")
-print(f"Swapping the two names makes up {float(swap.square().sum() / spread.square().sum()):.1%} of the variance at layer 6.")
-print(f"{'':25}{'length of edit':>15}{'other name wins':>17}{'gained, lost':>14}{'name score':>12}{'KL from donor at 10':>21}")
-other_before = familiar.logits.argmax(-1) == familiar.other_ids
-for name, logits in runs.items():
-    other_now = logits.argmax(-1) == familiar.other_ids
-    moved = f"+{int((other_now & ~other_before).sum())}, -{int((other_before & ~other_now).sum())}"
-    print(f"   {name:22}{sizes[name]:>15.1f}{round(144 * name_change_rate(logits, familiar.other_ids)):>17}{moved:>14}{float(name_score(logits, familiar.other_ids, familiar.original_ids).mean()):>12.2f}{float(distribution_kl(donor_logits, logits).mean()):>21.2f}")
-print("   the other random draws:", [round(144 * name_change_rate(logits, familiar.other_ids)) for logits in random_runs[1:]], "wins")
+utils.print_one_sentence(tokenizer, runs, familiar)
+print(f"\nThe difference at layer 6 has length {float(difference.norm(dim=-1).mean()):.1f}.")
+print(f"A training state is {float(spread.norm(dim=-1).mean()):.1f} away from the mean state.")
+print(f"Swapping the names makes up {float(swap.square().sum() / spread.square().sum()):.1%} of the variance.")
+utils.print_maps(runs, sizes, familiar, donor_logits, learner)
+print("   three more random draws:", random_wins, "wins")
 utils.plot_maps(runs, sizes, familiar, learner)
 
 
@@ -1457,11 +1586,12 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** Procrustes and SVCCA hardly change anything. Look at the lengths. Which two facts from Part 2 are at work?
+**Question:** two of your four maps hardly change any answer. Look at the lengths of their edits. Which two facts from Part 2 are at work?
 
 <details><summary>Answer</summary>
 
-**A rotation keeps lengths, and a variance cut removes quiet directions.** The difference between a sentence and its donor is faint at layer 6: its length is 2.4, while a training state is about 18 away from the mean. Swapping the names makes up only 0.5% of the variance. Procrustes can turn this difference but not enlarge it, so its edit has length 1.5. SVCCA's cut at 99% drops most of the quiet directions, and its edit is four times shorter than ridge's. This is the toy from Part 2 again, now in a real network.
+**A rotation keeps lengths, and a variance cut removes quiet directions.** The difference between a sentence and its donor is faint at layer 6: its length is 2.4, while a training state is about 18 away from the mean. Swapping the names makes up only 0.5% of the variance.
+Procrustes can turn this difference but not enlarge it, so its edit has length 1.5. SVCCA's cut at 99% drops most of the quiet directions, and its edit is four times shorter than ridge's. This is the toy from Part 2 again, now in a real network.
 
 Ridge and CCA may stretch. Ridge makes an edit of length 40, and the other name wins on 73 sentences instead of 44: 31 gained, 2 lost. CCA with its 16 pairs gets to 49. Edits of ridge's length in random directions don't help, and neither does ridge fitted on wrong rows. They only disturb the answer, and the other name wins *less* often than with no edit.
 
@@ -1538,23 +1668,44 @@ A Gaussian vector has its own length. What do you have to divide by first? And s
 # ! TAGS: []
 
 # EXERCISE
-# def compare_carriers(run, states: t.Tensor, donors: t.Tensor, mapping: t.Tensor, source_layer: int, target_layer: int, generator: t.Generator) -> dict[str, t.Tensor]:
-#     """Answer logits when the source-layer difference is carried by the model's own layers, by the map, and for a same-length random edit."""
+# def compare_carriers(
+#     run,
+#     states: t.Tensor,
+#     donors: t.Tensor,
+#     mapping: t.Tensor,
+#     source_layer: int,
+#     target_layer: int,
+#     generator: t.Generator,
+# ) -> dict[str, t.Tensor]:
+#     """Answer logits for the difference carried by the model's own layers, by the map, and for a random edit."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def compare_carriers(run, states: t.Tensor, donors: t.Tensor, mapping: t.Tensor, source_layer: int, target_layer: int, generator: t.Generator) -> dict[str, t.Tensor]:
-    """Answer logits when the source-layer difference is carried by the model's own layers, by the map, and for a same-length random edit."""
+def compare_carriers(
+    run,
+    states: t.Tensor,
+    donors: t.Tensor,
+    mapping: t.Tensor,
+    source_layer: int,
+    target_layer: int,
+    generator: t.Generator,
+) -> dict[str, t.Tensor]:
+    """Answer logits for the difference carried by the model's own layers, by the map, and for a random edit."""
     difference = states[donors, source_layer] - states[:, source_layer]
     edit = difference @ mapping
     noise = t.randn(edit.shape, generator=generator, dtype=edit.dtype)
     noise = noise / noise.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
     as_it_is = t.eye(states.shape[-1], dtype=states.dtype)
+    keep = lambda start, stop: transport_hook(as_it_is, difference[start:stop])
+    carry = lambda start, stop: transport_hook(mapping, difference[start:stop])
+    push = lambda start, stop: transport_hook(as_it_is, noise[start:stop])
     return {
-        "own layers": run(source_layer, lambda start, stop: transport_hook(as_it_is, difference[start:stop])),
-        "map": run(target_layer, lambda start, stop: transport_hook(mapping, difference[start:stop])),
-        "random": run(target_layer, lambda start, stop: transport_hook(as_it_is, noise[start:stop])),
+        "own layers": run(source_layer, keep),
+        "map": run(target_layer, carry),
+        "random": run(target_layer, push),
     }
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
@@ -1597,19 +1748,31 @@ def run_familiar(layer, make_hook):
     return utils.run_with_hook(model, familiar.batches, layer, make_hook)
 
 
-unchanged_score = name_score(familiar.logits, familiar.other_ids, familiar.original_ids)
+def change(logits, prompts=familiar):
+    """The change of the name score against no edit, one number per sentence."""
+    ids = prompts.other_ids, prompts.original_ids
+    return name_score(logits, *ids) - name_score(prompts.logits, *ids)
+
+
 sweep = []
 for source in tqdm(range(TARGET), desc="source layer"):
     x, y = last_train[:, source], last_train[:, TARGET]
     ridge_map = fit_ridge_transport(x, y, utils.RIDGE)["weights"]
-    logits = compare_carriers(run_familiar, last, familiar.donors, ridge_map, source, TARGET, t.Generator().manual_seed(source))
+    generator = t.Generator().manual_seed(source)
+    logits = compare_carriers(
+        run_familiar, last, familiar.donors, ridge_map, source, TARGET, generator
+    )
     logits = {"own": logits["own layers"], "ridge": logits["map"], "random": logits["random"]}
-    if source > 0:  # at layer 0 the last word's state is the same in every sentence of one length, so CCA has almost nothing to fit
-        cca_map = utils.fit_cca_map(learner, x, y)
-        logits["cca"] = run_familiar(TARGET, lambda start, stop: transport_hook(cca_map, (last[familiar.donors, source] - last[:, source])[start:stop]))
+    # at layer 0 the last word's state is the same in every sentence of one length: CCA has almost nothing to fit
+    if source > 0:
+        logits["cca"] = add_at(TARGET, difference_at(source) @ utils.fit_cca_map(learner, x, y))
     for carrier, values in logits.items():
-        sweep.append({"source": source, "carrier": carrier, "wins": round(144 * name_change_rate(values, familiar.other_ids)), "change": name_score(values, familiar.other_ids, familiar.original_ids) - unchanged_score})
-sweep.append({"source": TARGET, "carrier": "own", "wins": round(144 * name_change_rate(donor_logits, familiar.other_ids)), "change": name_score(donor_logits, familiar.other_ids, familiar.original_ids) - unchanged_score})
+        sweep.append(
+            {"source": source, "carrier": carrier, "wins": wins(values), "change": change(values)}
+        )
+sweep.append(
+    {"source": TARGET, "carrier": "own", "wins": wins(donor_logits), "change": change(donor_logits)}
+)
 utils.print_sweep(sweep, familiar)
 utils.plot_two_carriers(sweep, familiar, learner)
 
@@ -1628,17 +1791,44 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** the map was fitted to connect layer 6 with layer 10. The real connection between them is blocks 6 to 9. How can the map do better than the thing it connects?
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">source layer             GPT-2's own layers                    ridge map                      CCA map                       random
+0                44 wins +0.00 (+0.00, +0.00)   44 wins +0.00 (+0.00, +0.00)                            -                44 wins +0.00
+1                44 wins -0.00 (-0.00, -0.00)   55 wins +0.91 (+0.46, +1.34)                57 wins +0.74                42 wins +0.06
+2                44 wins -0.00 (-0.00, +0.00)   65 wins +1.25 (+0.80, +1.68)                48 wins +0.78                39 wins -0.03
+3                44 wins -0.00 (-0.00, +0.00)   74 wins +2.06 (+1.57, +2.56)                52 wins +0.94                37 wins +0.01
+4                44 wins +0.00 (-0.00, +0.00)   74 wins +2.04 (+1.58, +2.50)                47 wins +0.82                37 wins -0.01
+5                44 wins -0.00 (-0.01, -0.00)   69 wins +2.00 (+1.60, +2.40)                47 wins +0.56                39 wins -0.02
+6                44 wins -0.00 (-0.01, +0.00)   73 wins +2.21 (+1.78, +2.63)                49 wins +0.90                36 wins -0.00
+7                44 wins +0.01 (+0.00, +0.02)   86 wins +2.30 (+1.85, +2.72)                53 wins +0.97                40 wins +0.04
+8                47 wins +0.77 (+0.61, +0.93)   90 wins +2.60 (+2.11, +3.07)                51 wins +1.08                35 wins -0.03
+9                61 wins +1.74 (+1.38, +2.09)   96 wins +2.61 (+2.08, +3.09)                54 wins +1.17                43 wins +0.06
+10               91 wins +1.11 (+0.58, +1.63)                            -                            -                            -
+The second number is the mean change of the name score, with a 95% interval over name pairs.</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** the map was fitted to connect layer 6 with layer 10. The real connection between them is blocks 6 to 9. Where do your two curves differ, and how can that be?
 
 <details><summary>Answer</summary>
 
-The map doesn't do what the layers do.
+The two curves part at source layer 1, and they don't come together again. The map doesn't do what the layers do.
 
 Follow the red line. Up to source layer 7, GPT-2's own layers do nothing with the difference: the other name wins on 44 sentences, exactly as with no edit, and the name score moves by 0.01 at most. Only at layers 8 and 9 does the last position's state begin to matter. At layer 10 it holds the whole effect of the donor.
 
-Now the green line. From source layer 1 on, the ridge map turns the same difference into changed answers, and from layer 3 on it wins 25 to 52 sentences more than no edit. The CCA map also moves the name score at every layer, though it wins only a few more sentences. At layer 0 both carriers do nothing, because there the difference is zero: the last word is "to" in both sentences.
+Now the green line. From source layer 1 on, the ridge map turns the same difference into changed answers, and from layer 3 on it wins 25 to 52 sentences more than no edit.
+The CCA map also moves the name score at every layer, though it wins only a few more sentences. At layer 0 both carriers do nothing, because there the difference is zero: the last word is "to" in both sentences.
 
-So the map found something in the layer-6 state that GPT-2 leaves unused there: a faint trace of the names in the sentence. Layer 10 holds the answer to that same sentence. Both come from the same words, and so one predicts the other. That is how X and Y were related in Part 1. A good fit can't tell this apart from "layer 6 feeds layer 10". Your second carrier can.
+So the map found something in the layer-6 state that GPT-2 doesn't use for its answer: a faint trace of the names in the sentence. Layer 10 holds the answer to that same sentence. Both come from the same words, and so one predicts the other. That is how X and Y were related in Part 1. A good fit can't tell this apart from "layer 6 feeds layer 10". Your second carrier can.
 
 </details>
 '''
@@ -1663,7 +1853,8 @@ Take Mary's sentence and John's sentence. In the first experiment, the network h
 
 On 94 sentences, which is how often GPT-2 gives the *original* name when nothing is changed.
 
-Start from John's sentence and give it Mary's states at every position except the last. The network now holds Mary's earlier words and John's last word. But that is the very run you did before: Mary's sentence with John's last word. It gave Mary's answer, because the last position's state doesn't matter at layer 6. So John's sentence now gets Mary's answer, every time that GPT-2 gets Mary's sentence right.
+Start from John's sentence and give it Mary's states at every position except the last. The network now holds Mary's earlier words and John's last word. But that is the very run you did before:
+Mary's sentence with John's last word. It gave Mary's answer, because swapping the last position's state changes nothing at layer 6. So John's sentence now gets Mary's answer, every time that GPT-2 gets Mary's sentence right.
 
 So whatever layer 10 knows about the names, it collected after layer 6 from the *earlier* positions. In [1.4.1] you met the attention heads that do this, in layers 7 to 9 (S-inhibition heads and name movers). Your map never looked at those positions.
 
@@ -1690,21 +1881,27 @@ def earlier_positions_hook(start, stop):
 
 
 earlier_logits = run_familiar(SOURCE, earlier_positions_hook)
-print(f"GPT-2 gives the original name, nothing changed:            {round(144 * name_change_rate(familiar.logits, familiar.original_ids))}/144")
-print(f"GPT-2 gives the other name, earlier positions from donor:  {round(144 * name_change_rate(earlier_logits, familiar.other_ids))}/144")
+original_rate = name_change_rate(familiar.logits, familiar.original_ids)
+print(f"GPT-2 gives the original name, nothing changed:            {round(144 * original_rate)}/144")
+print(f"GPT-2 gives the other name, earlier positions from donor:  {wins(earlier_logits)}/144")
 
 # What arrives at layer 10? Compare each carrier's change of the last position's state there with the donor's.
-as_it_is = t.eye(768, dtype=t.float64)
-donor_change = last[familiar.donors, TARGET] - last[:, TARGET]
+with_own_layers = utils.state_after_hook(
+    model,
+    familiar.batches,
+    SOURCE,
+    lambda start, stop: transport_hook(as_it_is, difference[start:stop]),
+    TARGET,
+)
 arrived = {
-    "GPT-2's own layers": utils.state_after_hook(model, familiar.batches, SOURCE, lambda start, stop: transport_hook(as_it_is, difference[start:stop]), TARGET) - last[:, TARGET],
-    "ridge map": difference @ maps["ridge"],
+    "GPT-2's own layers": with_own_layers - last[:, TARGET],
+    "ridge map": edits["ridge"],
     "donor at layer 10": donor_change,
 }
 print("\nChange of the last position's state at layer 10:")
-for name, change in arrived.items():
-    share = (change * donor_change).sum(-1) / donor_change.square().sum(-1)
-    print(f"   {name:20} length {float(change.norm(dim=-1).mean()):5.1f}, share of the donor's change {float(share.mean()):.2f}")
+for name, moved in arrived.items():
+    share = ((moved * donor_change).sum(-1) / donor_change.square().sum(-1)).mean()
+    print(f"   {name:20} length {moved.norm(dim=-1).mean():5.1f}, share of the donor's change {share:.2f}")
 
 
 # ! CELL TYPE: markdown
@@ -1715,7 +1912,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">GPT-2 gives the original name, nothing changed:            94/144
+GPT-2 gives the other name, earlier positions from donor:  94/144
+
+Change of the last position's state at layer 10:
+   GPT-2's own layers   length   2.6, share of the donor's change 0.00
+   ridge map            length  39.9, share of the donor's change 0.49
+   donor at layer 10    length  52.1, share of the donor's change 1.00</pre>
 
 </details>
 '''
@@ -1726,7 +1929,9 @@ r'''
 # ! TAGS: []
 
 r'''
-The last three lines say the same thing without looking at any answer. If GPT-2's own layers carry the difference from layer 6, the last position's state at layer 10 changes by a length of ARRLEN, and that is ARRSHARE of the change that the donor makes. The map delivers a change of length 40 that contains about half of it.
+The last three lines ask the same question without looking at any answer. The *share* says how much of the donor's change is contained in a change: 1 is all of it, 0 is none.
+
+GPT-2's own layers deliver a change of length 2.6, about as small as what we put in (2.4), and its share is 0.00. The map delivers a change of length 40 that contains about half of the donor's.
 '''
 
 
@@ -1768,7 +1973,7 @@ For each story, write down one experiment, what the story predicts, and what our
 
 | Story | Experiment | The story predicts | We predict |
 |---|---|---|---|
-| Too quiet | Multiply the layer-6 difference until it is as long as the map's edit, and add it at layer 6 | the other name wins about as often as with the map | much less often |
+| Too quiet | Multiply the layer-6 difference until it is as long as the map's edit, and add it at layer 6. Next to it, random edits of the same length at layer 6 | the other name wins about as often as with the map, and random edits don't do that | no more than random edits do |
 | Any push | Random edits of the same length at layer 10 | about as often as with the map | as often as with no edit |
 | Names in general | Carry the difference of *another* pair through the same map, in the same kind of sentence, at the same length | about as often as with the map | as often as with no edit |
 | A list of pairs | Look at the new pairs alone: familiar names that never met in training | no change on new pairs | the map works on new pairs too |
@@ -1792,36 +1997,49 @@ You've already run the second experiment. The next cell runs the other three.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-ridge_map = maps["ridge"]
-edit = difference @ ridge_map
+edit = edits["ridge"]
 length = edit.norm(dim=-1, keepdim=True)
-# 1. the layer-6 difference, as long as the map's edit, carried by GPT-2's own layers
+# 1. the layer-6 difference as long as the map's edit, and random edits of that length, at layer 6
 loud = difference / difference.norm(dim=-1, keepdim=True) * length
-# 3. another pair's difference through the same map: same sentence frame, same order, two pairs further on, same length
-other_pair = utils.another_pair(familiar.rows)
-borrowed = edit[other_pair] / edit[other_pair].norm(dim=-1, keepdim=True) * length
+random_early = [add_at(SOURCE, utils.same_size_noise(edit, seed)) for seed in range(4)]
+# 3. another pair's edit: same kind of sentence, same order, no name in common, same length
+borrowed = edit[utils.another_pair(familiar.rows)]
+borrowed = borrowed / borrowed.norm(dim=-1, keepdim=True) * length
 rivals = {
     "unchanged": familiar.logits,
-    "own layers": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, difference[start:stop])),
-    "own layers, turned up": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, loud[start:stop])),
-    "random at layer 6": run_familiar(SOURCE, lambda start, stop: transport_hook(as_it_is, utils.same_size_noise(edit, 0)[start:stop])),
-    "random at layer 10": random_runs[0],
-    "another pair's edit": run_familiar(TARGET, lambda start, stop: transport_hook(as_it_is, borrowed[start:stop])),
+    "own layers": add_at(SOURCE, difference),
+    "own layers, turned up": add_at(SOURCE, loud),
+    "random at layer 6": random_early[0],
+    "random at layer 10": runs["random, ridge's size"],
+    "another pair's edit": add_at(TARGET, borrowed),
     "map": runs["ridge"],
     "donor at layer 10": donor_logits,
 }
 # 4. the same map, one group at a time, and on names that no training sentence held
-last_new = unfamiliar.states[:, :, -1].double()
-difference_new = last_new[unfamiliar.donors, SOURCE] - last_new[:, SOURCE]
+difference_new = difference_at(SOURCE, unfamiliar)
+edit_new = difference_new @ maps["ridge"]
 rivals_new = {
     "unchanged": unfamiliar.logits,
-    "own layers": utils.run_with_hook(model, unfamiliar.batches, SOURCE, lambda start, stop: transport_hook(as_it_is, difference_new[start:stop])),
-    "map": utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: transport_hook(ridge_map, difference_new[start:stop])),
-    "donor at layer 10": utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: utils.replace_hook(last_new[unfamiliar.donors, TARGET][start:stop])),
+    "own layers": add_at(SOURCE, difference_new, unfamiliar),
+    "random at layer 10": add_at(TARGET, utils.same_size_noise(edit_new, 0), unfamiliar),
+    "map": add_at(TARGET, edit_new, unfamiliar),
+    "donor at layer 10": donor_at(TARGET, unfamiliar),
 }
-print(f"The layer-6 difference was turned up {float((length.squeeze() / difference.norm(dim=-1)).mean()):.0f} times.")
+times = float((length[:, 0] / difference.norm(dim=-1)).mean())
+print(f"The layer-6 difference was turned up {times:.0f} times.")
 utils.print_groups(rivals, familiar, learner)
 utils.print_groups(rivals_new, unfamiliar, learner)
+
+# "Too quiet": does the turned-up difference do more than random edits of its length, at the same place?
+turned_up = change(rivals["own layers, turned up"])
+at_random = t.stack([change(logits) for logits in random_early])
+gap = turned_up - at_random.mean(0)
+low, high = utils.pair_interval(gap, familiar.rows)
+print("\nAdded at layer 6, all 144 sentences, change of the name score (and wins of the other name):")
+print(f"   turned-up difference     {turned_up.mean():+.2f} ({wins(rivals['own layers, turned up'])})")
+for one_change, logits in zip(at_random, random_early):
+    print(f"   random edit, same length {one_change.mean():+.2f} ({wins(logits)})")
+print(f"   turned-up minus random   {gap.mean():+.2f}, 95% interval over name pairs ({low:+.2f}, {high:+.2f})")
 utils.plot_rivals(rivals, familiar, rivals_new, unfamiliar, learner)
 
 
@@ -1839,16 +2057,68 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question:** which of the four stories survive? And look at the new names: the map moves the name score, but the other name doesn't win more often. What did the map do there?
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The layer-6 difference was turned up 17 times.
+                              wins:  other  original    probability:  other  original   name score  KL from donor at 10
+familiar pairs (72 sentences)
+   unchanged                            23        48                   0.11      0.37        -0.61                 0.65
+   own layers                           23        48                   0.11      0.37        -0.61                 0.65
+   own layers, turned up                23        41                   0.14      0.25        +0.36                 0.61
+   random at layer 6                    21        42                   0.15      0.25        +0.28                 0.53
+   random at layer 10                   17        48                   0.10      0.34        -0.70                 0.68
+   another pair's edit                  15        45                   0.09      0.32        -0.74                 0.81
+   map                                  43        27                   0.25      0.17        +1.80                 0.29
+   donor at layer 10                    48        22                   0.23      0.16        +0.43                 0.00
+new pairs (72 sentences)
+   unchanged                            21        46                   0.09      0.36        -0.63                 0.62
+   own layers                           21        46                   0.09      0.36        -0.63                 0.62
+   own layers, turned up                21        40                   0.13      0.25        +0.31                 0.54
+   random at layer 6                    22        43                   0.12      0.26        +0.16                 0.55
+   random at layer 10                   19        44                   0.09      0.32        -0.61                 0.63
+   another pair's edit                  13        44                   0.09      0.32        -0.95                 0.84
+   map                                  30        38                   0.20      0.19        +1.38                 0.28
+   donor at layer 10                    43        24                   0.22      0.14        +0.56                 0.00
+                              wins:  other  original    probability:  other  original   name score  KL from donor at 10
+new names (48 sentences)
+   unchanged                            12        32                   0.08      0.41        -1.04                 0.85
+   own layers                           12        32                   0.08      0.41        -1.03                 0.85
+   random at layer 10                   11        31                   0.08      0.36        -1.01                 0.90
+   map                                  14        29                   0.10      0.27        -0.02                 0.56
+   donor at layer 10                    37         8                   0.25      0.12        +0.93                 0.00
+
+Added at layer 6, all 144 sentences, change of the name score (and wins of the other name):
+   turned-up difference     +0.95 (44)
+   random edit, same length +0.84 (43)
+   random edit, same length +0.88 (48)
+   random edit, same length +0.89 (43)
+   random edit, same length +0.85 (41)
+   turned-up minus random   +0.09, 95% interval over name pairs (-0.03, +0.21)</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question:** which of the four stories survive? And look at the new names: compare the name score, the two probabilities and the number of wins. What did the map do there?
 
 <details><summary>Answer</summary>
 
-- **Too quiet** survives in part. Turned up 17 times, the difference does get through GPT-2's own layers: the name score rises by about TOOQUIET, against 2.2 with the map, and a random edit of that length at layer 6 gives RANDOMSIX. But the other name wins on 44 sentences, no more than before. The original name loses a few, to other words. So GPT-2 can react to a loud version of the trace. At its real strength, it doesn't.
+- **Too quiet** is out, and the random edits are what decides it. Turned up 17 times, the difference does move the name score at layer 6, by +0.95. That looks like a success until you see that random edits of this length move it by +0.84 to +0.89.
+  The gap is +0.09, with an interval from -0.03 to +0.21. Any big push at layer 6 makes GPT-2 less sure of the original name. And the other name wins on 44 sentences, no more than before.
 - **Any push** is out. Random edits of the same length at layer 10 give 35 to 39 wins, below the 44 of no edit.
 - **Names in general** is out. The edit made for another pair gives 28.
 - **A list of pairs** is out. On pairs that never met in training, the other name goes from 21 to 30 wins. Seen pairs do help: there it goes from 23 to 43.
 
-On the **new names** the map fails in an interesting way. The name score rises by about 1.0, and the KL from the donor falls from 0.85 to 0.56. But the other name wins 14 times instead of 12, and the donor gets 37. Compare the probabilities: NEWPROBS So "closer to the donor's output" and "says the other name" are different things, and you need both measurements.
+On the **new names** the map does something in between. The name score rises by about 1.0, and the KL from the donor falls from 0.85 to 0.56. A random edit does neither. But the other name wins on 14 sentences instead of 12, and with the donor on 37.
+The probabilities show why: the original name drops from 0.41 to 0.27, and the other name hardly gains, from 0.08 to 0.10. The map has learned to take something away from these sentences, but it can't write a name that it has never seen.
+
+So "closer to the donor's output" and "says the other name" are different things, and you need both measurements.
 
 </details>
 '''
@@ -1890,6 +2160,8 @@ def name_table(rows: list[dict], names: list[str]) -> t.Tensor:
     original = t.tensor([[row["original"] == name for name in names] for row in rows])
     other = t.tensor([[row["other"] == name for name in names] for row in rows])
     return t.cat([original, other], dim=1).double()
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
@@ -1925,12 +2197,20 @@ r'''
 # ! TAGS: [main]
 
 names = list(utils.FAMILIAR_NAMES)
-table_map = fit_ridge_transport(name_table(train.rows, names), last_train[:, TARGET], utils.RIDGE)["weights"]
+table_fit = fit_ridge_transport(name_table(train.rows, names), last_train[:, TARGET], utils.RIDGE)
+table_map = table_fit["weights"]
 table = name_table(familiar.rows, names)
-table_difference = table[familiar.donors] - table
-print("sentence 0:", familiar.rows[0]["prompt"], "...\n   its row of the table:", table[0].int().tolist())
-table_logits = run_familiar(TARGET, lambda start, stop: transport_hook(table_map, table_difference[start:stop]))
-utils.print_groups({"unchanged": familiar.logits, "own layers": rivals["own layers"], "map from layer 6": runs["ridge"], "map from the name table": table_logits, "donor at layer 10": donor_logits}, familiar, learner)
+print("sentence 0:", familiar.rows[0]["prompt"], "...")
+print("   its row of the table:", table[0].int().tolist())
+table_logits = add_at(TARGET, (table[familiar.donors] - table) @ table_map)
+compared = {
+    "unchanged": familiar.logits,
+    "own layers": rivals["own layers"],
+    "map from layer 6": runs["ridge"],
+    "map from the name table": table_logits,
+    "donor at layer 10": donor_logits,
+}
+utils.print_groups(compared, familiar, learner)
 
 
 # ! CELL TYPE: markdown
@@ -1941,7 +2221,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">sentence 0: After Mary and John went to the cafe, John gave a cup to ...
+   its row of the table: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                              wins:  other  original    probability:  other  original   name score  KL from donor at 10
+familiar pairs (72 sentences)
+   unchanged                            23        48                   0.11      0.37        -0.61                 0.65
+   own layers                           23        48                   0.11      0.37        -0.61                 0.65
+   map from layer 6                     43        27                   0.25      0.17        +1.80                 0.29
+   map from the name table              44        28                   0.30      0.18        +2.15                 0.34
+   donor at layer 10                    48        22                   0.23      0.16        +0.43                 0.00
+new pairs (72 sentences)
+   unchanged                            21        46                   0.09      0.36        -0.63                 0.62
+   own layers                           21        46                   0.09      0.36        -0.63                 0.62
+   map from layer 6                     30        38                   0.20      0.19        +1.38                 0.28
+   map from the name table              37        31                   0.28      0.17        +2.21                 0.30
+   donor at layer 10                    43        24                   0.22      0.14        +0.56                 0.00</pre>
 
 </details>
 '''
@@ -1956,7 +2250,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-It is wrong. A table that only says who is who, with no network state in it, does the job at least as well: 44 wins on familiar pairs (43 for the layer-6 map) and 37 on new pairs (30).
+It is wrong. A table that only says who is who, with no network state in it, does the job at least as well when you count wins: 44 on familiar pairs (43 for the layer-6 map) and 37 on new pairs (30).
 
 Anything that tells the map which sentence it is looking at will do. So what the map learned is how layer 10 goes together with *the names in the sentence*, and layer 6 was only one way to read them. The right sentence is: "layer 6 and layer 10 both carry information about the names". That is what a good alignment between two layers shows, and it is all that it shows.
 
@@ -1979,31 +2273,33 @@ Twelve names are few. The next cell repeats the comparison at layer 6 with five 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-draws = []
-for draw in tqdm(range(5), desc="name set"):
-    twelve = [str(name) for name in np.random.default_rng(draw).choice(utils.MORE_NAMES, 12, replace=False)]
-    fit_on = utils.prepare(model, tokenizer, utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(twelve), "training"))
-    check = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(twelve, step=5), "new pairs"))
-    x, y, states = fit_on.states[:, SOURCE, -1].double(), fit_on.states[:, TARGET, -1].double(), check.states[:, :, -1].double()
-
-    def run_check(layer, make_hook):
-        return utils.run_with_hook(model, check.batches, layer, make_hook)
-
-    logits = compare_carriers(run_check, states, check.donors, fit_ridge_transport(x, y, utils.RIDGE)["weights"], SOURCE, TARGET, t.Generator().manual_seed(draw))
-    from_table = fit_ridge_transport(name_table(fit_on.rows, twelve), y, utils.RIDGE)["weights"]
-    table = name_table(check.rows, twelve)
-    logits["name table"] = run_check(TARGET, lambda start, stop: transport_hook(from_table, (table[check.donors] - table)[start:stop]))
-    logits["donor at layer 10"] = run_check(TARGET, lambda start, stop: utils.replace_hook(states[check.donors, TARGET][start:stop]))
-    before = name_score(check.logits, check.other_ids, check.original_ids)
-    draws.append(
-        {"names": twelve, "unchanged": (round(72 * name_change_rate(check.logits, check.other_ids)), 0.0)}
-        | {k: (round(72 * name_change_rate(v, check.other_ids)), float((name_score(v, check.other_ids, check.original_ids) - before).mean())) for k, v in logits.items()}
-    )
 columns = ["unchanged", "own layers", "random", "map", "name table", "donor at layer 10"]
 print("Other name wins (of 72), and the change of the name score:")
-print(f"{'':22}" + "".join(f"{c:>19}" for c in columns))
-for row in draws:
-    print(f"{', '.join(row['names'][:3]) + ' ...':22}" + "".join(f"{f'{row[c][0]} ({row[c][1]:+.2f})':>19}" for c in columns))
+print(f"{'':27}" + "".join(f"{column:>19}" for column in columns))
+for draw in range(5):
+    twelve = np.random.default_rng(draw).choice(utils.MORE_NAMES, 12, replace=False).tolist()
+    fit_rows = utils.make_rows(utils.TRAIN_TEMPLATES, utils.ring(twelve), "training")
+    check_rows = utils.make_rows(utils.CHECK_TEMPLATES, utils.ring(twelve, step=5), "new pairs")
+    fit_on = utils.prepare(model, tokenizer, fit_rows)
+    check = utils.prepare(model, tokenizer, check_rows)
+    x, y = fit_on.states[:, SOURCE, -1].double(), fit_on.states[:, TARGET, -1].double()
+
+    logits = compare_carriers(
+        lambda layer, make_hook: utils.run_with_hook(model, check.batches, layer, make_hook),
+        check.states[:, :, -1].double(),
+        check.donors,
+        fit_ridge_transport(x, y, utils.RIDGE)["weights"],
+        SOURCE,
+        TARGET,
+        t.Generator().manual_seed(draw),
+    )
+    from_table = fit_ridge_transport(name_table(fit_rows, twelve), y, utils.RIDGE)["weights"]
+    table = name_table(check_rows, twelve)
+    logits["name table"] = add_at(TARGET, (table[check.donors] - table) @ from_table, check)
+    logits["donor at layer 10"] = donor_at(TARGET, check)
+    logits["unchanged"] = check.logits
+    cells = [f"{wins(logits[c], check)} ({change(logits[c], check).mean():+.2f})" for c in columns]
+    print(f"{', '.join(twelve[:3]) + ' ...':27}" + "".join(f"{cell:>19}" for cell in cells))
 
 
 # ! CELL TYPE: markdown
@@ -2014,7 +2310,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Other name wins (of 72), and the change of the name score:
+                                     unchanged         own layers             random                map         name table  donor at layer 10
+Bob, Laura, Eric ...                22 (+0.00)         22 (-0.01)         23 (+0.03)         28 (+1.68)         30 (+2.34)         34 (+0.35)
+Brian, Eric, Kim ...                21 (+0.00)         21 (-0.01)         19 (-0.11)         26 (+1.61)         29 (+2.52)         28 (+0.59)
+Maria, Sam, Luke ...                22 (+0.00)         22 (-0.01)         20 (-0.07)         27 (+1.68)         32 (+2.67)         39 (+0.74)
+Kim, Henry, Ryan ...                21 (+0.00)         21 (-0.02)         20 (+0.02)         29 (+1.67)         33 (+2.42)         28 (+0.54)
+Chris, Sam, Elizabeth ...           23 (+0.00)         23 (-0.01)         24 (-0.06)         29 (+1.18)         35 (+1.98)         32 (-0.03)</pre>
 
 </details>
 '''
@@ -2058,15 +2360,16 @@ play_names = ("Mary", "James")  # each must be a single token, such as Paul, Kat
 play_source = 6
 play_volume = 1.0
 
-played = utils.prepare(model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES[:1], [play_names], "play"))
-play_last = played.states[:, :, -1].double()
-play_difference = play_last[played.donors, play_source] - play_last[:, play_source]
-play_map = fit_ridge_transport(last_train[:, play_source], last_train[:, TARGET], utils.RIDGE)["weights"]
+played = utils.prepare(
+    model, tokenizer, utils.make_rows(utils.CHECK_TEMPLATES[:1], [play_names], "play")
+)
+play_difference = difference_at(play_source, played)
+play_fit = fit_ridge_transport(last_train[:, play_source], last_train[:, TARGET], utils.RIDGE)
 play_runs = {
     "unchanged": played.logits,
-    "own layers": utils.run_with_hook(model, played.batches, play_source, lambda start, stop: transport_hook(as_it_is, play_volume * play_difference[start:stop])),
-    "map": utils.run_with_hook(model, played.batches, TARGET, lambda start, stop: transport_hook(play_map, play_difference[start:stop])),
-    "donor at layer 10": utils.run_with_hook(model, played.batches, TARGET, lambda start, stop: utils.replace_hook(play_last[played.donors, TARGET][start:stop])),
+    "own layers": add_at(play_source, play_volume * play_difference, played),
+    "map": add_at(TARGET, play_difference @ play_fit["weights"], played),
+    "donor at layer 10": donor_at(TARGET, played),
 }
 print(played.rows[0]["prompt"], "...")
 utils.plot_play(tokenizer, play_runs, played, f"Source layer {play_source}, volume {play_volume:g}")
@@ -2093,10 +2396,10 @@ Cover the right column first. Which experiment would you name for each claim?
 | Claim | The experiment behind it |
 |---|---|
 | The last position's state at layer 6 holds a trace of the names. | A map fitted on it changes answers on new sentences and new pairs. A map fitted on wrong rows and random edits don't. |
-| At its real strength, GPT-2 doesn't use this trace. | You added the difference at layer 6. No answer changed, and the name score moved by 0.01 at most. |
-| Layer 10 gets the names from the earlier positions. | The same run, seen from the donor's sentence. |
-| The map predicts layer 10. It doesn't imitate layers 6 to 9. | The two carriers give different answers, and a table of names replaces layer 6 without loss. |
-| The map knows its twelve names, not a rule about names. | On new names it hardly wins any sentence. |
+| GPT-2 doesn't use this trace for its answer. | You added the difference at layer 6. No answer changed, and the name score moved by less than 0.01. Turned up 17 times, it did no more than random edits. |
+| Layer 10 gets the names after layer 6, from the earlier positions. | Swapping the last position's state at layer 6 changes nothing, so the names must arrive later, and only other positions can send them. |
+| The map predicts layer 10. It doesn't imitate layers 6 to 9. | The two carriers give different answers, and a table of names can replace layer 6. |
+| The map knows its twelve names, not a rule about names. | On new names it wins 14 of 48 sentences instead of 12. The donor wins 37. |
 
 What you *can't* claim: that this is how it works for other tasks, other models or longer texts. We looked at one kind of sentence in one small model.
 
@@ -2290,7 +2593,7 @@ Fill in every answer before you open any Reveal below.
 # ! TAGS: []
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
+from quiz import Interval, Quiz, Ranking
 
 # Fill in every answer before you open any Reveal below.
 my_answers = {
@@ -2358,7 +2661,8 @@ The change is **+0.58** (95% interval over name pairs +0.45 to +0.71). The donor
 
 **Answer: b.**
 
-**The mental model.** The map writes what the *target* layer knows about the sentence. The signature figure shows how much that is: put the donor's state in at layer 8, and the name score moves by 0.77. The last position has only begun to collect the names there. A map that predicts layer 8 well can't write in more than layer 8 holds, even though it reads the same trace at layer 6.
+**The mental model.** The map writes what the *target* layer knows about the sentence. The signature figure shows how much that is: put the donor's state in at layer 8, and the name score moves by 0.77.
+The last position has only begun to collect the names there. A map that predicts layer 8 well can't write in more than layer 8 holds, even though it reads the same trace at layer 6.
 
 If you chose e, you took the +2.21 to be a property of the trace at layer 6. If you chose a, you may have thought of GPT-2's own layers, which do nothing from layer 6. But this is the map.
 </details>
@@ -2370,7 +2674,8 @@ The changes are **+2.21** for a penalty of 0.1, **+0.72** for 10 and **+0.02** f
 
 **Answer: C < B < A.**
 
-**The mental model.** A penalty of 10 looks tiny next to 23,000. But ridge shrinks each direction on its own, and it shrinks the quiet ones first. The names make up 0.5% of the variance at layer 6, spread over many directions, so each of these directions is quiet. It is the same trap as SVCCA's cut: the penalty is judged by the spread of the data, and the spread doesn't know what matters.
+**The mental model.** A penalty of 10 looks tiny next to 23,000. But ridge shrinks each direction on its own, and it shrinks the quiet ones first.
+The names make up 0.5% of the variance at layer 6, spread over many directions, so each of these directions is quiet. It is the same trap as SVCCA's cut: the penalty is judged by the spread of the data, and the spread doesn't know what matters.
 
 If you wrote `B = A`, you compared the penalty with the total variance and not with the variance of the direction that does the work.
 </details>
@@ -2394,7 +2699,8 @@ The change is **+1.17** (95% interval over name pairs +0.63 to +1.76), and the o
 
 **Answer: c.**
 
-**The mental model.** In training, two facts always came together: the original name came first, *and* it was the one that didn't repeat. A map can't know which of them you care about. If the trace at layer 6 held only "who came first", the map would now push towards the wrong name (a). If it held only "who repeats", the map would do about as well as the table, which is told directly who is who. It lands in between, so the trace seems to mix the two.
+**The mental model.** In training, two facts always came together: the original name came first, *and* it was the one that didn't repeat. A map can't know which of them you care about.
+If the trace at layer 6 held only "who came first", the map would now push towards the wrong name (a). If it held only "who repeats", the map would do about as well as the table, which is told directly who is who. It lands in between, so the trace seems to mix the two.
 
 If you chose d or e, you trusted the map outside the sentences it was fitted on. If you chose b, you expected it to fail completely.
 </details>
@@ -2431,15 +2737,10 @@ Every number in the reveals comes from the next cell. It reruns the key runs, dr
 from bisect import bisect_right
 
 
-def change_of(logits, prompts):
-    """The change of the name score against the unedited run, one number per sentence."""
-    return name_score(logits, prompts.other_ids, prompts.original_ids) - name_score(prompts.logits, prompts.other_ids, prompts.original_ids)
-
-
-def show(label, change, prompts):
-    low, high = utils.pair_interval(change, prompts.rows)
-    print(f"{label:58} change {float(change.mean()):+.2f}, 95% interval over name pairs ({low:+.2f}, {high:+.2f})")
-    return float(change.mean())
+def show(label, values, prompts=familiar):
+    low, high = utils.pair_interval(values, prompts.rows)
+    print(f"{label:58} change {values.mean():+.2f}, 95% interval over name pairs ({low:+.2f}, {high:+.2f})")
+    return float(values.mean())
 
 
 # Q1: independent views, five noise seeds
@@ -2448,54 +2749,86 @@ for examples in (24, 48):
     q1[examples], largest = [], []
     for seed in range(5):
         gen = t.Generator().manual_seed(820 + seed)
-        correlations = fit_cca(t.randn(examples, 16, generator=gen, dtype=t.float64), t.randn(examples, 19, generator=gen, dtype=t.float64))["correlations"]
+        correlations = fit_cca(
+            t.randn(examples, 16, generator=gen, dtype=t.float64),
+            t.randn(examples, 19, generator=gen, dtype=t.float64),
+        )["correlations"]
         q1[examples].append(int((correlations > 0.99).sum()))
         largest.append(round(float(correlations[0]), 2))
-    print(f"Q1: {examples} examples, correlations above 0.99 for five seeds {q1[examples]}, largest correlation {largest}")
+    print(f"Q1: {examples} examples, correlations above 0.99 for five seeds {q1[examples]}, largest {largest}")
 # Q2: a ridge map from layer 6 to layer 8
 q2 = {}
 for target in (8, TARGET):
-    to_target = fit_ridge_transport(last_train[:, SOURCE], last_train[:, target], utils.RIDGE)["weights"]
-    q2[f"6 → {target}"] = show(f"Q2: ridge map 6 -> {target}", change_of(run_familiar(target, lambda start, stop: transport_hook(to_target, difference[start:stop])), familiar), familiar)
-    show(f"    the donor at layer {target}", change_of(run_familiar(target, lambda start, stop: utils.replace_hook(last[familiar.donors, target][start:stop])), familiar), familiar)
+    fit = fit_ridge_transport(last_train[:, SOURCE], last_train[:, target], utils.RIDGE)
+    logits = add_at(target, difference @ fit["weights"])
+    q2[f"6 → {target}"] = show(f"Q2: ridge map 6 -> {target}", change(logits))
+    show(f"    the donor at layer {target}", change(donor_at(target)))
 # Q3: three penalties
-q3 = {}
-for label, penalty in zip("ABC", (utils.RIDGE, 10, 1000)):
-    weak = fit_ridge_transport(last_train[:, SOURCE], last_train[:, TARGET], penalty)["weights"]
-    q3[label] = show(f"Q3: {label}, penalty {penalty:g}, length of the edit {float((difference @ weak).norm(dim=-1).mean()):.1f}", change_of(run_familiar(TARGET, lambda start, stop: transport_hook(weak, difference[start:stop])), familiar), familiar)
-print(f"Q3: squared distances of the 72 training states from their mean add up to {float((last_train[:, SOURCE] - last_train[:, SOURCE].mean(0)).square().sum()):.0f}")
+q3, penalties = {}, (utils.RIDGE, 10, 1000)
+for label, penalty in zip("ABC", penalties):
+    fit = fit_ridge_transport(last_train[:, SOURCE], last_train[:, TARGET], penalty)
+    edit = difference @ fit["weights"]
+    text = f"Q3: {label}, penalty {penalty:g}, length of the edit {edit.norm(dim=-1).mean():.1f}"
+    q3[label] = show(text, change(add_at(TARGET, edit)))
+print(f"Q3: the squared distances of the training states from their mean add up to {spread.square().sum():.0f}")
 # Q4: the name table on names it doesn't hold
-stranger_table = name_table(unfamiliar.rows, names)
-stranger_logits = utils.run_with_hook(model, unfamiliar.batches, TARGET, lambda start, stop: transport_hook(table_map, (stranger_table[unfamiliar.donors] - stranger_table)[start:stop]))
-q4 = round(48 * name_change_rate(stranger_logits, unfamiliar.other_ids))
-print(f"Q4: other name wins on {q4}/48; the table has {int(stranger_table.sum())} ones in it; largest change of any logit {float((stranger_logits - unfamiliar.logits).abs().max()):.3f}")
+strangers = name_table(unfamiliar.rows, names)
+stranger_logits = add_at(TARGET, (strangers[unfamiliar.donors] - strangers) @ table_map, unfamiliar)
+q4 = {"no edit": wins(unfamiliar.logits, unfamiliar), "name table": wins(stranger_logits, unfamiliar)}
+largest = (stranger_logits - unfamiliar.logits).abs().max()
+print(f"Q4: other name wins {q4} of 48; ones in the table: {strangers.sum():.0f}; largest change of a logit {largest:.3f}")
 # Q5: the original name comes second
-second_templates = [template.replace("{a} and {b}", "{b} and {a}") for template in utils.CHECK_TEMPLATES]
-second = utils.prepare(model, tokenizer, utils.make_rows(second_templates, utils.ring(utils.FAMILIAR_NAMES, step=5), "second place"))
-last_second = second.states[:, :, -1].double()
-difference_second = last_second[second.donors, SOURCE] - last_second[:, SOURCE]
-
-
-def run_second(layer, make_hook):
-    return utils.run_with_hook(model, second.batches, layer, make_hook)
-
-
-print("Q5:", second.rows[0]["prompt"], "...", f"name score without an edit {float(name_score(second.logits, second.other_ids, second.original_ids).mean()):+.2f} (first place: {float(unchanged_score[t.tensor(familiar.group == 'new pairs')].mean()):+.2f})")
+templates = [text.replace("{a} and {b}", "{b} and {a}") for text in utils.CHECK_TEMPLATES]
+second_rows = utils.make_rows(templates, utils.ring(names, step=5), "second place")
+second = utils.prepare(model, tokenizer, second_rows)
+print("Q5:", second.rows[0]["prompt"], "...")
+is_new_pair = t.tensor(familiar.group == "new pairs")
+first_scores = name_score(familiar.logits, familiar.other_ids, familiar.original_ids)[is_new_pair]
+second_scores = name_score(second.logits, second.other_ids, second.original_ids)
+print(f"    no edit: other name wins {wins(second.logits, second)}/72, name score {second_scores.mean():+.2f}")
+print(f"    (with the original name in first place the name score is {first_scores.mean():+.2f})")
+table = name_table(second_rows, names)
 second_runs = {
-    "Ridge map from layer 6": run_second(TARGET, lambda start, stop: transport_hook(ridge_map, difference_second[start:stop])),
-    "Name table": run_second(TARGET, lambda start, stop: transport_hook(table_map, (name_table(second.rows, names)[second.donors] - name_table(second.rows, names))[start:stop])),
-    "Donor at layer 10": run_second(TARGET, lambda start, stop: utils.replace_hook(last_second[second.donors, TARGET][start:stop])),
+    "Ridge map from layer 6": add_at(TARGET, difference_at(SOURCE, second) @ maps["ridge"], second),
+    "Name table": add_at(TARGET, (table[second.donors] - table) @ table_map, second),
+    "Donor at layer 10": donor_at(TARGET, second),
 }
-q5 = {label: show(f"Q5: {label}, other name wins {72 * name_change_rate(logits, second.other_ids):.0f}/72", change_of(logits, second), second) for label, logits in second_runs.items()}
-utils.plot_quiz_runs({f"{n} examples": float(np.median(c)) for n, c in q1.items()}, q2, q3, {"no edit": round(48 * name_change_rate(unfamiliar.logits, unfamiliar.other_ids)), "name table": q4}, q5)
+q5 = {
+    label: show(f"Q5: {label}, other name wins {wins(logits, second)}/72", change(logits, second), second)
+    for label, logits in second_runs.items()
+}
+utils.plot_quiz_runs(
+    {f"{examples} examples": float(np.median(counts)) for examples, counts in q1.items()},
+    q2,
+    {f"{k}: penalty {p:g}": v for (k, v), p in zip(q3.items(), penalties)},
+    q4,
+    q5,
+)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [0.1, 0.9, 1.5, 2.1], "Q4": [3.5, 7.5, 10.5, 13.5], "Q5": [-0.5, 0.5, 2.0, 3.5]}
-measured = {"Q1": float(np.median(q1[48])), "Q2": q2["6 → 8"], "Q4": q4, "Q5": q5["Ridge map from layer 6"]}
+EDGES = {
+    "Q1": [0.5, 3.5, 7.5, 11.5],
+    "Q2": [0.1, 0.9, 1.5, 2.1],
+    "Q4": [3.5, 7.5, 10.5, 13.5],
+    "Q5": [-0.5, 0.5, 2.0, 3.5],
+}
+measured = {
+    "Q1": float(np.median(q1[48])),
+    "Q2": q2["6 → 8"],
+    "Q4": q4["name table"],
+    "Q5": q5["Ridge map from layer 6"],
+}
 for name, value in measured.items():
     letter = "abcde"[bisect_right(EDGES[name], value)]
-    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-assert Ranking.from_values(q3, eps=0.2).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3, eps=0.2).key_text}"
-print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+    assert quiz.questions[name].key == letter, (
+        f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    )
+assert Ranking.from_values(q3, eps=0.2).key_text == quiz.questions["Q3"].key_text, (
+    f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3, eps=0.2).key_text}"
+)
+print(
+    "The key matches the runs:",
+    {name: question.key_text for name, question in quiz.questions.items()},
+)
 
 
 # ! CELL TYPE: markdown
@@ -2526,7 +2859,7 @@ One panel per question. **Q1:** how many correlations are above 0.99 for indepen
 - **A map writes what its target layer knows** (Q2), whatever it reads at the source.
 - **Penalties and variance cuts silence the quiet directions first** (Q3), and the quiet ones may be the ones that matter.
 - **A map has no rule for what it never saw** (Q4).
-- **A fit can't separate two facts that always came together in its training data** (Q5). [11.3] builds its sentences so that it can.
+- **A fit can't separate two facts that always came together in its training data** (Q5). [11.3] uses sentences in which either the first or the second name repeats, and can.
 '''
 
 
@@ -2626,10 +2959,14 @@ def wasserstein_procrustes(x: t.Tensor, y: t.Tensor, start: t.Tensor, steps: int
 def retrieval_accuracy(x: t.Tensor, y: t.Tensor, rotation: t.Tensor, true_match: t.Tensor) -> float:
     """Share of rows whose nearest row of y after the rotation is their true partner."""
     return float((t.cdist(x @ rotation, y).argmin(1) == true_match).float().mean())
+
+
 # END SOLUTION
 # HIDE
 if MAIN:
-    tests.test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing(match_rows, wasserstein_procrustes, retrieval_accuracy)
+    tests.test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing(
+        match_rows, wasserstein_procrustes, retrieval_accuracy
+    )
 # END HIDE
 
 
@@ -2670,7 +3007,13 @@ for row in load_dataset("NeelNanda/pile-10k", revision=utils.PILE_REVISION, spli
         snippets.append(text[:160].rsplit(" ", 1)[0])
     if len(snippets) == 400:
         break
-states = {name: utils.sentence_states(model_id, revision, snippets, layer=8) for name, (model_id, revision) in {"GPT-2": (utils.MODEL_ID, utils.REVISION), "Pythia-160m": (utils.PYTHIA_ID, utils.PYTHIA_REVISION)}.items()}
+states = {
+    name: utils.sentence_states(model_id, revision, snippets, layer=8)
+    for name, (model_id, revision) in {
+        "GPT-2": (utils.MODEL_ID, utils.REVISION),
+        "Pythia-160m": (utils.PYTHIA_ID, utils.PYTHIA_REVISION),
+    }.items()
+}
 
 
 def prepared(states_: t.Tensor, k: int = 24) -> t.Tensor:
@@ -2684,7 +3027,9 @@ def prepared(states_: t.Tensor, k: int = 24) -> t.Tensor:
 
 gpt2_rows, pythia_rows = prepared(states["GPT-2"]), prepared(states["Pythia-160m"])
 identity = t.arange(len(snippets))
-print(f"{len(snippets)} snippets, e.g. {snippets[1][:70]!r}; both views reduced to {gpt2_rows.shape[1]} dimensions")
+print(
+    f"{len(snippets)} snippets, e.g. {snippets[1][:70]!r}; both views reduced to {gpt2_rows.shape[1]} dimensions"
+)
 
 
 # ! CELL TYPE: code
@@ -2696,23 +3041,54 @@ runs = []
 for restart in range(100):
     start = t.diag((t.randint(0, 2, (gpt2_rows.shape[1],), generator=generator) * 2 - 1).double())
     rotation = wasserstein_procrustes(gpt2_rows, pythia_rows, start, steps=25)
-    cost = float(t.cdist(gpt2_rows @ rotation, pythia_rows[match_rows(gpt2_rows @ rotation, pythia_rows)]).diagonal().pow(2).mean())
+    cost = float(
+        t.cdist(gpt2_rows @ rotation, pythia_rows[match_rows(gpt2_rows @ rotation, pythia_rows)])
+        .diagonal()
+        .pow(2)
+        .mean()
+    )
     runs.append((cost, retrieval_accuracy(gpt2_rows, pythia_rows, rotation, identity), rotation))
 runs.sort(key=lambda run: run[0])
 best_cost, best_retrieval, best_rotation = runs[0]
 supervised = fit_procrustes(gpt2_rows, pythia_rows)["rotation"]
-null = [retrieval_accuracy(gpt2_rows, pythia_rows, best_rotation, t.randperm(len(snippets), generator=generator)) for _ in range(200)]
+null = [
+    retrieval_accuracy(
+        gpt2_rows, pythia_rows, best_rotation, t.randperm(len(snippets), generator=generator)
+    )
+    for _ in range(200)
+]
 chance = 1 / len(snippets)
 print(f"Lowest-cost restart: matching cost {best_cost:.3f}, retrieval {best_retrieval:.3f}")
-print(f"Retrieval of the 5 lowest-cost restarts: {[round(run[1], 3) for run in runs[:5]]}; of all 100: median {np.median([run[1] for run in runs]):.3f}")
-print(f"Shuffled-pair null (200 permutations): mean {np.mean(null):.4f}, largest {max(null):.4f}; chance is {chance:.4f}")
-print(f"Supervised Procrustes, told the pairs: retrieval {retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity):.3f}")
+print(
+    f"Retrieval of the 5 lowest-cost restarts: {[round(run[1], 3) for run in runs[:5]]}; of all 100: median {np.median([run[1] for run in runs]):.3f}"
+)
+print(
+    f"Shuffled-pair null (200 permutations): mean {np.mean(null):.4f}, largest {max(null):.4f}; chance is {chance:.4f}"
+)
+print(
+    f"Supervised Procrustes, told the pairs: retrieval {retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity):.3f}"
+)
 fig, ax = plt.subplots(figsize=(8, 4), constrained_layout=True)
-ax.scatter([run[0] for run in runs], [run[1] for run in runs], s=14, color="#37688c", label="100 random restarts")
-ax.axhline(retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity), color="#438579", linestyle="--", label="Supervised Procrustes (told the pairs)")
+ax.scatter(
+    [run[0] for run in runs],
+    [run[1] for run in runs],
+    s=14,
+    color="#37688c",
+    label="100 random restarts",
+)
+ax.axhline(
+    retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity),
+    color="#438579",
+    linestyle="--",
+    label="Supervised Procrustes (told the pairs)",
+)
 ax.axhline(max(null), color="#b64e32", linestyle=":", label="Shuffled-pair null (largest of 200)")
 ax.axhline(chance, color="#777", linewidth=0.7, label="Chance")
-ax.set(xlabel="Matching cost of the restart's final rotation", ylabel="Retrieval of the true pairs", title="Aligning GPT-2 to Pythia-160m without the pairing")
+ax.set(
+    xlabel="Matching cost of the restart's final rotation",
+    ylabel="Retrieval of the true pairs",
+    title="Aligning GPT-2 to Pythia-160m without the pairing",
+)
 ax.legend(fontsize=8)
 plt.show()
 

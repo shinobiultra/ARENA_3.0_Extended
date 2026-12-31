@@ -20,7 +20,9 @@ PYTHIA_REVISION = "50f5173d932e8e61f858120bcb800b97af589f46"
 PILE_REVISION = "127bfedcd5047750df5ccf3a12979a47bfa0bafa"  # NeelNanda/pile-10k
 BATCH_SIZE = 24
 DEVICE = t.device("cuda" if t.cuda.is_available() else "cpu")
-CCA_INPUT_CAP = 32  # principal components kept in each view before CCA, to limit the sample-size problem of Part 2
+CCA_INPUT_CAP = (
+    32  # principal components kept in each view before CCA, to limit the sample-size problem of Part 2
+)
 CCA_RANK = 16  # canonical pairs the CCA map carries
 SVCCA_VARIANCE = 0.99
 RIDGE = 0.1
@@ -68,7 +70,15 @@ def ring(names, step: int = 1) -> list[tuple[str, str]]:
 def make_rows(templates, pairs, group: str) -> list[dict]:
     """Every template with every pair of names, in both orders. `original` is the name the prompt asks for, `other` the giver."""
     return [
-        {"prompt": template.format(a=a, b=b), "original": a, "other": b, "template": i, "pair": j, "order": k, "group": group}
+        {
+            "prompt": template.format(a=a, b=b),
+            "original": a,
+            "other": b,
+            "template": i,
+            "pair": j,
+            "order": k,
+            "group": group,
+        }
         for i, template in enumerate(templates)
         for j, (left, right) in enumerate(pairs)
         for k, (a, b) in enumerate([(left, right), (right, left)])
@@ -90,7 +100,13 @@ def load_gpt2():
     """GPT-2 small at a fixed revision (float32), on the graphics card if there is one, and its tokenizer with left padding."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    model = AutoModelForCausalLM.from_pretrained(MODEL_ID, revision=REVISION, dtype=t.float32, attn_implementation="eager").to(DEVICE).eval()
+    model = (
+        AutoModelForCausalLM.from_pretrained(
+            MODEL_ID, revision=REVISION, dtype=t.float32, attn_implementation="eager"
+        )
+        .to(DEVICE)
+        .eval()
+    )
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION)
     tokenizer.padding_side = "left"
     tokenizer.pad_token = tokenizer.eos_token
@@ -106,7 +122,9 @@ def encode_rows(tokenizer, rows: list[dict], batch_size: int = BATCH_SIZE) -> li
     longest = max(len(ids) for ids in tokenizer(prompts)["input_ids"])
     batches = []
     for start in range(0, len(rows), batch_size):
-        batch = tokenizer(prompts[start : start + batch_size], return_tensors="pt", padding="max_length", max_length=longest)
+        batch = tokenizer(
+            prompts[start : start + batch_size], return_tensors="pt", padding="max_length", max_length=longest
+        )
         if not batch["attention_mask"][:, -1].all():
             raise ValueError("Use left padding before reading the last position.")
         batch["position_ids"] = (batch["attention_mask"].long().cumsum(1) - 1).clamp_min(0)
@@ -160,7 +178,9 @@ def prepare(model, tokenizer, rows: list[dict]) -> SimpleNamespace:
     lengths = t.cat([b["attention_mask"].sum(1) for b in batches]).cpu()
     donors = t.tensor(donor_indices(rows))
     if not t.equal(lengths, lengths[donors]):
-        raise ValueError("A prompt and its donor must have the same number of tokens: use names that are one token each.")
+        raise ValueError(
+            "A prompt and its donor must have the same number of tokens: use names that are one token each."
+        )
     states, logits = capture_states(model, batches)
     return SimpleNamespace(
         rows=rows,
@@ -223,19 +243,26 @@ def state_after_hook(model, batches: list[dict], layer: int, make_hook, read_lay
 def fit_cca_map(learner, x: t.Tensor, y: t.Tensor) -> t.Tensor:
     """The `[width, width]` matrix of your CCA transport: 32 principal components in each view, then 16 canonical pairs."""
     fit = learner.fit_cca(x, y, max_rank=CCA_INPUT_CAP)
-    return learner.cca_difference_transport(t.eye(x.shape[1], dtype=x.dtype), fit, min(CCA_RANK, len(fit["correlations"])))
+    return learner.cca_difference_transport(
+        t.eye(x.shape[1], dtype=x.dtype), fit, min(CCA_RANK, len(fit["correlations"]))
+    )
 
 
 def fit_maps(learner, x: t.Tensor, y: t.Tensor) -> dict[str, t.Tensor]:
     """Your four maps from `x` to `y` as matrices, and ridge fitted on wrongly paired rows. Training rows only."""
     eye = t.eye(x.shape[1], dtype=x.dtype)
-    left, right = learner.svd_whitener(x, max_rank=CCA_RANK)["basis"], learner.svd_whitener(y, max_rank=CCA_RANK)["basis"]
+    left, right = (
+        learner.svd_whitener(x, max_rank=CCA_RANK)["basis"],
+        learner.svd_whitener(y, max_rank=CCA_RANK)["basis"],
+    )
     rigid = learner.fit_procrustes((x - x.mean(0)) @ left, (y - y.mean(0)) @ right)["rotation"]
     wrong_order = t.randperm(len(y), generator=t.Generator().manual_seed(910))
     return {
         "ridge": learner.fit_ridge_transport(x, y, RIDGE)["weights"],
         "cca": fit_cca_map(learner, x, y),
-        "svcca": learner.cca_difference_transport(eye, learner.fit_cca(x, y, variance_fraction=SVCCA_VARIANCE)),
+        "svcca": learner.cca_difference_transport(
+            eye, learner.fit_cca(x, y, variance_fraction=SVCCA_VARIANCE)
+        ),
         "procrustes": left @ rigid @ right.T,
         "ridge, wrong rows": learner.fit_ridge_transport(x, y[wrong_order], RIDGE)["weights"],
     }
@@ -250,14 +277,20 @@ def same_size_noise(edit: t.Tensor, seed: int) -> t.Tensor:
 def another_pair(rows: list[dict]) -> t.Tensor:
     """For each sentence, the index of the same sentence frame, in the same order, with a pair that shares no name with it."""
     lookup = {(r["group"], r["template"], r["pair"], r["order"]): i for i, r in enumerate(rows)}
-    pairs = {group: 1 + max(r["pair"] for r in rows if r["group"] == group) for group in {r["group"] for r in rows}}
-    return t.tensor([lookup[r["group"], r["template"], (r["pair"] + 2) % pairs[r["group"]], r["order"]] for r in rows])
+    pairs = {
+        group: 1 + max(r["pair"] for r in rows if r["group"] == group) for group in {r["group"] for r in rows}
+    }
+    return t.tensor(
+        [lookup[r["group"], r["template"], (r["pair"] + 2) % pairs[r["group"]], r["order"]] for r in rows]
+    )
 
 
 def pair_interval(values: t.Tensor, rows: list[dict], draws: int = 2000) -> tuple[float, float]:
     """A 95% interval for the mean of `values`, from drawing name pairs with replacement (a pair's six sentences stay together)."""
     keys = [(r["group"], r["pair"]) for r in rows]
-    means = np.array([np.mean([float(v) for v, k in zip(values, keys) if k == key]) for key in dict.fromkeys(keys)])
+    means = np.array(
+        [np.mean([float(v) for v, k in zip(values, keys) if k == key]) for key in dict.fromkeys(keys)]
+    )
     picks = np.random.default_rng(0).integers(0, len(means), size=(draws, len(means)))
     low, high = np.quantile(means[picks].mean(1), [0.025, 0.975])
     return float(low), float(high)
@@ -265,11 +298,26 @@ def pair_interval(values: t.Tensor, rows: list[dict], draws: int = 2000) -> tupl
 
 # --- Tables and plots --------------------------------------------------------------------------------------------------------
 
-MAP_LABELS = {"ridge": "Ridge map", "cca": "CCA map, 16 pairs", "svcca": "SVCCA map, 99% variance", "procrustes": "Procrustes map", "ridge, wrong rows": "Ridge, wrong rows"}
+MAP_LABELS = {
+    "ridge": "Ridge map",
+    "cca": "CCA map, 16 pairs",
+    "svcca": "SVCCA map, 99% variance",
+    "procrustes": "Procrustes map",
+    "ridge, wrong rows": "Ridge, wrong rows",
+}
 
 
 def _color(name: str) -> str:
-    keys = {"own": "own", "ridge, wrong": "shuffled", "random": "random", "another": "shuffled", "map from the name": "table", "name table": "table", "map": "ridge", "donor": "donor"}
+    keys = {
+        "own": "own",
+        "ridge, wrong": "shuffled",
+        "random": "random",
+        "another": "shuffled",
+        "map from the name": "table",
+        "name table": "table",
+        "map": "ridge",
+        "donor": "donor",
+    }
     return COLORS.get(name) or COLORS[next((v for k, v in keys.items() if name.startswith(k)), "unchanged")]
 
 
@@ -278,7 +326,10 @@ def plot_maps(runs: dict, sizes: dict, prompts, learner) -> None:
     names = list(runs)
     wins = [len(prompts.rows) * learner.name_change_rate(runs[n], prompts.other_ids) for n in names]
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True, sharey=True)
-    for ax, values, label, form in ((axes[0], [sizes[n] for n in names], "Mean length of the edit at layer 10", "{:.1f}"), (axes[1], wins, f"Sentences where the other name wins (of {len(prompts.rows)})", "{:.0f}")):
+    for ax, values, label, form in (
+        (axes[0], [sizes[n] for n in names], "Mean length of the edit at layer 10", "{:.1f}"),
+        (axes[1], wins, f"Sentences where the other name wins (of {len(prompts.rows)})", "{:.0f}"),
+    ):
         bars = ax.barh(range(len(names)), values, color=[_color(n) for n in names])
         ax.bar_label(bars, [form.format(v) for v in values], padding=3, fontsize=9)
         ax.set(xlabel=label, xlim=(0, 1.12 * max(values)))
@@ -290,9 +341,37 @@ def plot_maps(runs: dict, sizes: dict, prompts, learner) -> None:
     plt.show()
 
 
+def print_one_sentence(tokenizer, runs: dict, prompts, row: int = 0) -> None:
+    """The probabilities of the two names, and GPT-2's best next word, for one sentence."""
+    original, other = int(prompts.original_ids[row]), int(prompts.other_ids[row])
+    print(prompts.rows[row]["prompt"], "...")
+    for name, logits in runs.items():
+        p = logits[row].softmax(-1)
+        names = f"P({prompts.rows[row]['original']}) {float(p[original]):.2f}   P({prompts.rows[row]['other']}) {float(p[other]):.2f}"
+        print(f"   {name:22} {names}   GPT-2 says{tokenizer.decode(int(p.argmax()))}")
+
+
+def print_maps(runs: dict, sizes: dict, prompts, donor_logits: t.Tensor, learner) -> None:
+    """One line per edit: its length, wins of the other name, wins gained and lost, name score, KL from the donor."""
+    print(f"{'':25}{'length of edit':>15}{'other name wins':>17}{'gained, lost':>14}{'name score':>12}{'KL from donor at 10':>21}")
+    before = prompts.logits.argmax(-1) == prompts.other_ids
+    for name, logits in runs.items():
+        now = logits.argmax(-1) == prompts.other_ids
+        wins = round(len(now) * learner.name_change_rate(logits, prompts.other_ids))
+        moved = f"+{int((now & ~before).sum())}, -{int((before & ~now).sum())}"
+        score = float(learner.name_score(logits, prompts.other_ids, prompts.original_ids).mean())
+        kl = float(learner.distribution_kl(donor_logits, logits).mean())
+        print(f"   {name:22}{sizes[name]:>15.1f}{wins:>17}{moved:>14}{score:>12.2f}{kl:>21.2f}")
+
+
 def print_sweep(sweep: list[dict], prompts) -> None:
     """Wins and the change of the name score for each source layer and carrier; an interval for GPT-2's own layers and for ridge."""
-    carriers = [("own", "GPT-2's own layers"), ("ridge", "ridge map"), ("cca", "CCA map"), ("random", "random")]
+    carriers = [
+        ("own", "GPT-2's own layers"),
+        ("ridge", "ridge map"),
+        ("cca", "CCA map"),
+        ("random", "random"),
+    ]
     print(f"{'source layer':<14}" + "".join(f"{label:>29}" for _, label in carriers))
     for source in sorted({r["source"] for r in sweep}):
         line = f"{source:<14}"
@@ -302,7 +381,13 @@ def print_sweep(sweep: list[dict], prompts) -> None:
                 line += f"{'-':>29}"
                 continue
             low, high = pair_interval(row["change"], prompts.rows)
-            line += f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f} ({low:+.2f}, {high:+.2f})".rjust(29) if carrier in ("own", "ridge") else f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f}".rjust(29)
+            line += (
+                f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f} ({low:+.2f}, {high:+.2f})".rjust(
+                    29
+                )
+                if carrier in ("own", "ridge")
+                else f"{row['wins']:>5} wins {float(row['change'].mean()):+.2f}".rjust(29)
+            )
         print(line)
     print("The second number is the mean change of the name score, with a 95% interval over name pairs.")
 
@@ -311,27 +396,49 @@ def plot_two_carriers(sweep: list[dict], prompts, learner) -> None:
     """The signature figure: the same difference, carried to layer 10 by GPT-2's own layers or by a fitted map."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
     styles = {
-        "own": ("GPT-2's own layers", "o-", 2.6), "ridge": ("Ridge map", "s-", 2.6),
-        "cca": ("CCA map, 16 pairs", "^-", 1.4), "random": ("Random, as long as ridge's edit", ".:", 1.2),
+        "own": ("GPT-2's own layers", "o-", 2.6),
+        "ridge": ("Ridge map", "s-", 2.6),
+        "cca": ("CCA map, 16 pairs", "^-", 1.4),
+        "random": ("Random, as long as ridge's edit", ".:", 1.2),
     }
     unchanged = len(prompts.rows) * learner.name_change_rate(prompts.logits, prompts.other_ids)
     for carrier, (label, style, width) in styles.items():
         rows = sorted((r for r in sweep if r["carrier"] == carrier), key=lambda r: r["source"])
         x = [r["source"] for r in rows]
         axes[0].plot(x, [r["wins"] for r in rows], style, color=COLORS[carrier], linewidth=width, label=label)
-        axes[1].plot(x, [float(r["change"].mean()) for r in rows], style, color=COLORS[carrier], linewidth=width, label=label)
+        axes[1].plot(
+            x,
+            [float(r["change"].mean()) for r in rows],
+            style,
+            color=COLORS[carrier],
+            linewidth=width,
+            label=label,
+        )
         if carrier in ("own", "ridge"):
             bounds = np.array([pair_interval(r["change"], prompts.rows) for r in rows])
-            axes[1].fill_between(x, bounds[:, 0], bounds[:, 1], color=COLORS[carrier], alpha=0.18, linewidth=0)
+            axes[1].fill_between(
+                x, bounds[:, 0], bounds[:, 1], color=COLORS[carrier], alpha=0.18, linewidth=0
+            )
     axes[0].axhline(unchanged, color=COLORS["unchanged"], linestyle="--", linewidth=1, label="No edit")
     axes[1].axhline(0, color=COLORS["unchanged"], linestyle="--", linewidth=1)
-    axes[0].set(ylabel=f"Sentences where the other name wins (of {len(prompts.rows)})", ylim=(0, len(prompts.rows)))
+    axes[0].set(
+        ylabel=f"Sentences where the other name wins (of {len(prompts.rows)})", ylim=(0, len(prompts.rows))
+    )
     axes[1].set(ylabel="Change of the name score (logits)")
     for ax in axes:
         ax.set(xlabel="Source layer: where the difference is taken from", xticks=range(11))
         last = max((r for r in sweep if r["carrier"] == "own"), key=lambda r: r["source"])
-        tip, text = ((last["wins"], last["wins"] + 28) if ax is axes[0] else (float(last["change"].mean()), 0.35))
-        ax.annotate("donor at\nlayer 10", (last["source"], tip), xytext=(last["source"], text), ha="center", fontsize=9, arrowprops={"arrowstyle": "->", "color": "#333333"})
+        tip, text = (
+            (last["wins"], last["wins"] + 28) if ax is axes[0] else (float(last["change"].mean()), 0.35)
+        )
+        ax.annotate(
+            "donor at\nlayer 10",
+            (last["source"], tip),
+            xytext=(last["source"], text),
+            ha="center",
+            fontsize=9,
+            arrowprops={"arrowstyle": "->", "color": "#333333"},
+        )
     axes[0].legend(fontsize=9, loc="upper left")
     fig.suptitle("One difference, two carriers: who brings it to layer 10?")
     plt.show()
@@ -339,18 +446,26 @@ def plot_two_carriers(sweep: list[dict], prompts, learner) -> None:
 
 def print_groups(runs: dict, prompts, learner) -> None:
     """For each group of sentences: which name wins how often, the two names' mean probabilities, the name score and the KL."""
-    print(f"{'':28}{'wins:':>7}{'other':>7}{'original':>10}{'probability:':>16}{'other':>7}{'original':>10}{'name score':>13}{'KL from donor at 10':>21}")
+    print(
+        f"{'':28}{'wins:':>7}{'other':>7}{'original':>10}{'probability:':>16}{'other':>7}{'original':>10}{'name score':>13}{'KL from donor at 10':>21}"
+    )
     for group in dict.fromkeys(prompts.group):
         mask = t.tensor(prompts.group == group)
         print(f"{group} ({int(mask.sum())} sentences)")
         for name, logits in runs.items():
             wins = int(mask.sum()) * learner.name_change_rate(logits[mask], prompts.other_ids[mask])
             original = int(mask.sum()) * learner.name_change_rate(logits[mask], prompts.original_ids[mask])
-            score = float(learner.name_score(logits[mask], prompts.other_ids[mask], prompts.original_ids[mask]).mean())
+            score = float(
+                learner.name_score(logits[mask], prompts.other_ids[mask], prompts.original_ids[mask]).mean()
+            )
             kl = float(learner.distribution_kl(runs["donor at layer 10"][mask], logits[mask]).mean())
             index, probs = t.arange(int(mask.sum())), logits[mask].softmax(-1)
-            p_other, p_original = (float(probs[index, ids[mask]].mean()) for ids in (prompts.other_ids, prompts.original_ids))
-            print(f"   {name:25}{'':>7}{wins:>7.0f}{original:>10.0f}{'':>16}{p_other:>7.2f}{p_original:>10.2f}{score:>+13.2f}{kl:>21.2f}")
+            p_other, p_original = (
+                float(probs[index, ids[mask]].mean()) for ids in (prompts.other_ids, prompts.original_ids)
+            )
+            print(
+                f"   {name:25}{'':>7}{wins:>7.0f}{original:>10.0f}{'':>16}{p_other:>7.2f}{p_original:>10.2f}{score:>+13.2f}{kl:>21.2f}"
+            )
 
 
 def plot_rivals(runs: dict, prompts, new_runs: dict, new_prompts, learner) -> None:
@@ -363,18 +478,37 @@ def plot_rivals(runs: dict, prompts, new_runs: dict, new_prompts, learner) -> No
     axes[0].axvline(wins[0], color=COLORS["unchanged"], linestyle="--", linewidth=1)
     axes[0].set_yticks(range(len(names)), [n[0].upper() + n[1:] for n in names])
     axes[0].invert_yaxis()
-    axes[0].set(xlabel=f"Sentences where the other name wins (of {len(prompts.rows)})", title="Source layer 6, familiar names")
+    axes[0].set(
+        xlabel=f"Sentences where the other name wins (of {len(prompts.rows)})",
+        title="Source layer 6, familiar names",
+    )
     axes[0].grid(axis="y", visible=False)
-    groups = [("familiar pairs", runs, prompts), ("new pairs", runs, prompts), ("new names", new_runs, new_prompts)]
+    groups = [
+        ("familiar pairs", runs, prompts),
+        ("new pairs", runs, prompts),
+        ("new names", new_runs, new_prompts),
+    ]
     shown = ["unchanged", "own layers", "map", "donor at layer 10"]
     for i, name in enumerate(shown):
         shares = []
         for group, group_runs, group_prompts in groups:
             mask = t.tensor(group_prompts.group == group)
-            shares.append(100 * learner.name_change_rate(group_runs[name][mask], group_prompts.other_ids[mask]))
-        axes[1].bar(np.arange(3) + (i - 1.5) * 0.2, shares, width=0.19, color=_color(name), label=name[0].upper() + name[1:])
+            shares.append(
+                100 * learner.name_change_rate(group_runs[name][mask], group_prompts.other_ids[mask])
+            )
+        axes[1].bar(
+            np.arange(3) + (i - 1.5) * 0.2,
+            shares,
+            width=0.19,
+            color=_color(name),
+            label=name[0].upper() + name[1:],
+        )
     axes[1].set_xticks(range(3), [f"{g}\n({int((p.group == g).sum())} sentences)" for g, _, p in groups])
-    axes[1].set(ylabel="Sentences where the other name wins (%)", ylim=(0, 100), title="The same ridge map, one group at a time")
+    axes[1].set(
+        ylabel="Sentences where the other name wins (%)",
+        ylim=(0, 100),
+        title="The same ridge map, one group at a time",
+    )
     axes[1].legend(fontsize=9)
     plt.show()
 
@@ -386,9 +520,17 @@ def plot_play(tokenizer, runs: dict, prompts, title: str) -> None:
     chosen = list(dict.fromkeys(names + top))
     fig, ax = plt.subplots(figsize=(11, 4.2), constrained_layout=True)
     for i, (label, logits) in enumerate(runs.items()):
-        ax.bar(np.arange(len(chosen)) + (i - 1.5) * 0.2, logits[0].softmax(-1)[chosen].tolist(), width=0.19, label=label[0].upper() + label[1:], color=_color(label))
+        ax.bar(
+            np.arange(len(chosen)) + (i - 1.5) * 0.2,
+            logits[0].softmax(-1)[chosen].tolist(),
+            width=0.19,
+            label=label[0].upper() + label[1:],
+            color=_color(label),
+        )
     ax.set_xticks(range(len(chosen)), [repr(tokenizer.decode(i)) for i in chosen], rotation=25, ha="right")
-    ax.set(ylabel="Probability", xlabel="Next token (the original name first, then the other name)", title=title)
+    ax.set(
+        ylabel="Probability", xlabel="Next token (the original name first, then the other name)", title=title
+    )
     ax.legend(fontsize=9)
     plt.show()
 
@@ -397,7 +539,9 @@ def plot_play(tokenizer, runs: dict, prompts, title: str) -> None:
 
 
 @t.inference_mode()
-def sentence_states(model_id: str, revision: str, sentences: list[str], layer: int, batch_size: int = 100) -> t.Tensor:
+def sentence_states(
+    model_id: str, revision: str, sentences: list[str], layer: int, batch_size: int = 100
+) -> t.Tensor:
     """Each sentence's residual state at the output of block `layer`, averaged over its tokens (the first token excluded)."""
     from transformers import AutoModel, AutoTokenizer
 
@@ -420,15 +564,25 @@ def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict) -> None:
     fig, axes = plt.subplots(1, 5, figsize=(21, 4.2), constrained_layout=True)
     panels = [
         (q1, "Q1: correlations above 0.99 (median of 5 seeds)", "Count (of 16)", COLORS["cca"], "{:.0f}"),
-        (q2, "Q2: ridge map from layer 6 to layer ...", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
-        (dict(zip([f"{k}: penalty" for k in q3], q3.values())), "Q3: three ridge penalties", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
+        (
+            q2,
+            "Q2: ridge map from layer 6 to layer ...",
+            "Change of the name score",
+            COLORS["ridge"],
+            "{:+.2f}",
+        ),
+        (q3, "Q3: three ridge penalties", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
         (q4, "Q4: the name table on new names", "Other name wins (of 48)", COLORS["table"], "{:.0f}"),
         (q5, "Q5: the answer in second place", "Change of the name score", COLORS["ridge"], "{:+.2f}"),
     ]
     for ax, (values, title, label, color, form) in zip(axes, panels):
         bars = ax.bar(range(len(values)), list(values.values()), color=color)
         ax.bar_label(bars, [form.format(v) for v in values.values()], padding=2, fontsize=9)
-        ax.set_xticks(range(len(values)), [k.replace(" map", "\nmap").replace(" at ", "\nat ") for k in values], fontsize=8)
+        ax.set_xticks(
+            range(len(values)),
+            [k.replace(" map", "\nmap").replace(" at ", "\nat ") for k in values],
+            fontsize=10,
+        )
         ax.set(title=title, ylabel=label)
         ax.margins(y=0.15)
         ax.grid(axis="x", visible=False)
