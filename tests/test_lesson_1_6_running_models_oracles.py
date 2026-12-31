@@ -20,7 +20,7 @@ SOLUTIONS = {"test_disk_activation_store": sol.DiskActivationStore}
 
 @pytest.mark.parametrize("name", [n for n in dir(lesson_tests) if n.startswith("test_")])
 def test_lesson_test_passes_on_solution(name):
-    getattr(lesson_tests, name)(SOLUTIONS.get(name) or getattr(sol, name[len("test_"):]))
+    getattr(lesson_tests, name)(SOLUTIONS.get(name) or getattr(sol, name[len("test_") :]))
 
 
 def fails(test, *args):
@@ -31,7 +31,11 @@ def fails(test, *args):
 def test_wrong_parameter_counts_fail():
     def no_qk_norms(cfg):
         out = sol.count_parameters(cfg)
-        return {**out, "per_layer": out["per_layer"] - 2 * cfg["head_dim"], "total": out["total"] - 2 * cfg["head_dim"] * cfg["num_hidden_layers"]}
+        return {
+            **out,
+            "per_layer": out["per_layer"] - 2 * cfg["head_dim"],
+            "total": out["total"] - 2 * cfg["head_dim"] * cfg["num_hidden_layers"],
+        }
 
     def every_head_has_kv(cfg):
         return sol.count_parameters({**cfg, "num_key_value_heads": cfg["num_attention_heads"]})
@@ -42,20 +46,37 @@ def test_wrong_parameter_counts_fail():
 
     def two_norms(cfg):
         out = sol.count_parameters(cfg)
-        return {**out, "per_layer": out["per_layer"] - 2 * cfg["hidden_size"], "total": out["total"] - 2 * cfg["hidden_size"] * cfg["num_hidden_layers"]}
+        return {
+            **out,
+            "per_layer": out["per_layer"] - 2 * cfg["hidden_size"],
+            "total": out["total"] - 2 * cfg["hidden_size"] * cfg["num_hidden_layers"],
+        }
 
     for wrong in (no_qk_norms, every_head_has_kv, untied_head, two_norms):
         fails(lesson_tests.test_count_parameters, wrong)
 
 
 def test_wrong_kv_caches_fail():
-    fails(lesson_tests.test_kv_cache_bytes, lambda cfg, n, b, v: sol.kv_cache_bytes({**cfg, "layer_types": ["full_attention"] * len(cfg["layer_types"])}, n, b, v))
-    fails(lesson_tests.test_kv_cache_bytes, lambda cfg, n, b, v: sol.kv_cache_bytes(cfg, n, 1, v))  # forgets the batch
-    fails(lesson_tests.test_kv_cache_bytes, lambda cfg, n, b, v: sol.kv_cache_bytes(cfg, n, b, v) / 2)  # keys only
+    fails(
+        lesson_tests.test_kv_cache_bytes,
+        lambda cfg, n, b, v: sol.kv_cache_bytes(
+            {**cfg, "layer_types": ["full_attention"] * len(cfg["layer_types"])}, n, b, v
+        ),
+    )
+    fails(
+        lesson_tests.test_kv_cache_bytes, lambda cfg, n, b, v: sol.kv_cache_bytes(cfg, n, 1, v)
+    )  # forgets the batch
+    fails(
+        lesson_tests.test_kv_cache_bytes, lambda cfg, n, b, v: sol.kv_cache_bytes(cfg, n, b, v) / 2
+    )  # keys only
 
     def window_even_when_short(cfg, n, b, v):
         per_token = 2 * cfg["num_key_value_heads"] * cfg["head_dim"] * v
-        return b * sum(n if k == "full_attention" else cfg["sliding_window"] for k in cfg["layer_types"]) * per_token
+        return (
+            b
+            * sum(n if k == "full_attention" else cfg["sliding_window"] for k in cfg["layer_types"])
+            * per_token
+        )
 
     fails(lesson_tests.test_kv_cache_bytes, window_even_when_short)
 
@@ -64,7 +85,8 @@ def test_cache_quiz_same_total_tokens_but_twice_as_many_windows():
     # Read the actual Q1 inputs without loading the models in the rest of the quiz cell.
     master = sol.root_dir / "infrastructure/chapters/chapter1_transformer_interp/master_1_6.py"
     (q1,) = [
-        node.value for node in ast.parse(master.read_text()).body
+        node.value
+        for node in ast.parse(master.read_text()).body
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "q1"
     ]
     assert isinstance(q1, ast.BinOp) and isinstance(q1.left, ast.Call)
@@ -94,7 +116,12 @@ def test_wrong_estimates_fail():
         out = sol.estimate_inference_memory(cfg, n, b, bits, compute, mask_bytes)
         if bits != 4:
             return out
-        extra = (sol.count_parameters(cfg)["total"] - sol.count_parameters(cfg)["embedding"]) * 4 / 64 / 1e9
+        extra = (
+            (sol.count_parameters(cfg)["total"] - sol.count_parameters(cfg)["embedding"])
+            * 4
+            / 64
+            / 1e9
+        )
         return {**out, "weights": out["weights"] - extra, "total": out["total"] - extra}
 
     def ignores_masks(cfg, n, b, bits, compute, mask_bytes=0):
@@ -105,7 +132,13 @@ def test_wrong_estimates_fail():
         emb = sol.count_parameters(cfg)["embedding"] * compute / 1e9
         return {**out, "weights": out["weights"] - emb, "total": out["total"] - emb}
 
-    for wrong in (kv_in_weight_precision, quantizes_the_embedding, no_scales, ignores_masks, layers_only):
+    for wrong in (
+        kv_in_weight_precision,
+        quantizes_the_embedding,
+        no_scales,
+        ignores_masks,
+        layers_only,
+    ):
         fails(lesson_tests.test_estimate_inference_memory, wrong)
 
 
@@ -160,7 +193,12 @@ def test_wrong_kl_fails():
         lp, lq = p.log_softmax(-1), q.log_softmax(-1)
         return (lp.exp() * (lp - lq)).sum(-1).mean().item()
 
-    for wrong in (float32_probabilities, reversed_direction, sum_over_positions, float32_log_softmax):
+    for wrong in (
+        float32_probabilities,
+        reversed_direction,
+        sum_over_positions,
+        float32_log_softmax,
+    ):
         fails(lesson_tests.test_mean_kl_divergence, wrong)
 
 
@@ -237,7 +275,12 @@ def test_wrong_seeding_and_reruns_fail():
         return (first.double() - second.double()).abs().max().item()
 
     try:
-        for wrong in (ignores_flag, never_restores, returns_a_bool, always_deterministic_restores_false):
+        for wrong in (
+            ignores_flag,
+            never_restores,
+            returns_a_bool,
+            always_deterministic_restores_false,
+        ):
             fails(lesson_tests.test_run_twice, wrong)
     finally:
         t.use_deterministic_algorithms(False)
@@ -248,21 +291,35 @@ def test_wrong_loaders_fail():
 
     def load(bits, device, from_pretrained, mutate):
         kwargs = {"revision": "x", "device_map": {"": device}}
-        correct = sol.load_quantized("m", "x", bits, device, lambda mid, **kw: type("M", (), {"eval": lambda self: self, "kw": kw})())
+        correct = sol.load_quantized(
+            "m",
+            "x",
+            bits,
+            device,
+            lambda mid, **kw: type("M", (), {"eval": lambda self: self, "kw": kw})(),
+        )
         kwargs.update(correct.kw)
         mutate(bits, kwargs)
         return from_pretrained("m", **kwargs).eval()
 
     def make(mutate):
-        return lambda model_id, revision, bits, device, from_pretrained=AutoModelForCausalLM.from_pretrained: load(bits, device, from_pretrained, mutate)
+        return (
+            lambda model_id, revision, bits, device, from_pretrained=AutoModelForCausalLM.from_pretrained: (
+                load(bits, device, from_pretrained, mutate)
+            )
+        )
 
     def fp4(bits, kw):
         if bits == 4:
-            kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="fp4", bnb_4bit_compute_dtype=t.bfloat16)
+            kw["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True, bnb_4bit_quant_type="fp4", bnb_4bit_compute_dtype=t.bfloat16
+            )
 
     def float32_compute(bits, kw):
         if bits == 4:
-            kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4")
+            kw["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True, bnb_4bit_quant_type="nf4"
+            )
 
     def no_revision(bits, kw):
         kw.pop("revision")
@@ -272,16 +329,27 @@ def test_wrong_loaders_fail():
 
     def eight_bit_as_four(bits, kw):
         if bits == 8:
-            kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=t.bfloat16)
+            kw["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=t.bfloat16
+            )
 
     def no_device_map(bits, kw):
         kw.pop("device_map")
 
-    for wrong in (fp4, float32_compute, no_revision, fp16_not_bf16, eight_bit_as_four, no_device_map):
+    for wrong in (
+        fp4,
+        float32_compute,
+        no_revision,
+        fp16_not_bf16,
+        eight_bit_as_four,
+        no_device_map,
+    ):
         fails(lesson_tests.test_load_quantized, make(wrong))
 
     def accepts_any_bits(model_id, revision, bits, device, from_pretrained=None):
-        return sol.load_quantized(model_id, revision, bits if bits in (32, 16, 8, 4) else 16, device, from_pretrained)
+        return sol.load_quantized(
+            model_id, revision, bits if bits in (32, 16, 8, 4) else 16, device, from_pretrained
+        )
 
     fails(lesson_tests.test_load_quantized, accepts_any_bits)
 
@@ -324,7 +392,10 @@ def test_wrong_feature_agreement_fails():
         oa, ob = on(a), on(b)
         union = (oa | ob).sum(-1)
         keep = union > 0
-        return {**sol.feature_agreement(a, b, k), "overlap": ((oa & ob).sum(-1)[keep] / union[keep]).mean().item()}
+        return {
+            **sol.feature_agreement(a, b, k),
+            "overlap": ((oa & ob).sum(-1)[keep] / union[keep]).mean().item(),
+        }
 
     def covariance_not_correlation(a, b, k):
         out = sol.feature_agreement(a, b, k)
