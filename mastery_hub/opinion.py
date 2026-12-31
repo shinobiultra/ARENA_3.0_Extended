@@ -47,7 +47,8 @@ def render_opinion() -> None:
     pairing = "Recorded pairing" if x == 34 else "Hypothetical pairing"
     st.markdown(
         f"**{pairing} · x = {x}**\n\n"
-        "| Color | Both pass | A only | B only | Neither |\n"
+        "Each column gives the two results in AB order. 1 means pass and 0 means fail.\n\n"
+        "| Color | 11 | 10 | 01 | 00 |\n"
         "|---|---:|---:|---:|---:|\n"
         f"| Red | {x} | {43 - x} | {39 - x} | {x - 34} |\n"
         "| Blue | 32 | 0 | 16 | 0 |"
@@ -58,7 +59,7 @@ def render_opinion() -> None:
         "On a tie either choice costs the same, so we skip B."
     )
     st.markdown(
-        "| A result | Loss avoided | Query fees | Decision |\n"
+        "| A | Loss saved | Fees | Action |\n"
         "|---|---:|---:|---|\n"
         f"| Pass (75) | {passed.saved}¢ | {passed.fees}¢ | {passed.action} |\n"
         f"| Fail (21) | {failed.saved}¢ | {failed.fees}¢ | {failed.action} |"

@@ -54,9 +54,9 @@ def render_pulse() -> None:
         "h₀ is smallest and h₁ is largest. Test that candidate against all four intervals."
     )
     st.code(
-        "Lag   Allowed range        Candidate\n"
+        "Lag Allowed range   Candidate\n"
         + "\n".join(
-            f"{lag}     {float(y - error):.4f} – {float(y + error):.4f}      {float(x):.5f}"
+            f"{lag}   {float(y - error):.4f} – {float(y + error):.4f} {float(x):.5f}"
             for lag, (x, y) in enumerate(zip(trace, TRACE, strict=True))
         ),
         language=None,
