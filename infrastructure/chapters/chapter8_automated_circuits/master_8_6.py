@@ -6,7 +6,7 @@ r'''
 ```python
 [
     {'title': 'Where the plural goes', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'What is written on "to"', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'What is written there', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Every node at once', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'SHIFT', 'icon': '4-circle-fill', 'subtitle': ''},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
@@ -43,8 +43,8 @@ sits three words back, on "keys". Only the last token's residual stream is turne
 must get there somehow. How does it travel?
 
 - **It jumps.** An attention head at "cabinet" looks straight back at "keys" and fetches the plural.
-- **It walks.** The plural is first copied onto a word in between, a word like "to" that has no singular or plural of
-  its own, and the last token reads it there.
+- **It walks.** The plural is first copied onto a word in between, such as "to". That word has no singular or plural of
+  its own, but the last token can read it there.
 - **It has no address.** It is spread over so many places and so many features that you can't point at any of them.
 
 You'll find out by changing one token at one layer, and then one feature at a time. We use GPT-2 Small and the sparse
@@ -65,10 +65,11 @@ from biased data, and you'll remove the shortcut by reading features and decidin
 - score every feature in the model with gradients, keep the best ones as a graph, and check what the graph's score is worth;
 - choose features to remove from a classifier (SHIFT), and measure the effect on each group.
 
-**Prerequisites:** [6.1] SAE Variants, [8.1] Activation Patching Refresher and [8.2] Attribution Patching and EAP.
+**Prerequisites:** [6.1] SAE Variants and [8.2] Attribution Patching and EAP.
+
 The upstream lesson [1.4.2] SAE Circuits builds a similar graph with its own code, and is worth doing first.
 
-**Setup:** you need a CUDA GPU with 12 GB of memory. FILL_SETUP
+**Setup:** you need a CUDA GPU with 12 GB of memory. A full run takes about 3 minutes and uses 7 GB.
 The first run downloads about 2 GB for GPT-2 Small, the 12 residual SAEs (1.7 GB) and a Bias in Bios slice (96 MB).
 '''
 
@@ -88,9 +89,9 @@ Two sentences that differ in one letter, and a map of where that difference matt
 > - Implement a patching map over layers and tokens, and read a route from it
 > - Explain why the shares of two places can add up to more than the whole
 
-### 2️⃣ What is written on "to"
+### 2️⃣ What is written there
 
-You open one token at one layer with an SAE, and test features one by one and then together.
+You open that token with an SAE, and test features one by one and then together.
 
 > ##### Learning Objectives
 >
@@ -342,7 +343,7 @@ if MAIN:
     route = rescue_map(metric_from, find_plural_resid, find_singular_resid)
     token_names = ["The", "key(s)", "to, near, ...", "the", "cabinet, ..."]
     fig = utils.plot_token_map(
-        route[:, 1:], token_names, title='Which token holds the plural? Rescue of "The key to the cabinet"'
+        route[:, 1:], token_names, title=f'Rescue of "The key to the cabinet" (mean of {N_PAIRS} sentences)'
     )
     plt.show()
 
@@ -364,7 +365,23 @@ Which of the three stories fits? And how can two cells in one row add up to more
 <details>
 <summary>Answer</summary>
 
-FILL_MAP_ANSWER
+The plural **walks**, and it leaves a copy behind.
+
+- Before blocks 0 to 2 the number is on the noun and nowhere else.
+- Before block 5 the word after the noun brings back 0.58 of the gap. That word is the same in both sentences: it's "to"
+  after "keys" and "to" after "key". But its vector now says which noun came before it. The next word, "the", never gets
+  above 0.07.
+- From block 8 on, the last token has it.
+
+If the plural only jumped, the third column would stay dark in every row. If it had no address, no single cell in rows 4
+to 7 would be bright.
+
+The jump isn't ruled out completely. The noun's own cell stays at 0.4 to 0.5 until block 8, so some of the plural may
+still come straight from there.
+
+**More than 1 in a row:** every cell is its own experiment. The two places hold copies of the same fact, so each brings
+back a part that the other one could bring back too. Before block 5 the noun gives 0.51 and the next word 0.58. Patch
+both cells at once and see what you get: we measured 0.97 on the held-out nouns, not 1.09.
 </details>
 '''
 
@@ -412,7 +429,13 @@ r'''
 r'''
 ## Summary of 1️⃣
 
-FILL_SUMMARY1
+- GPT-2 agrees with the subject on 99% to 100% of our sentences. The gap between a plural and a singular subject is about
+  8 logits.
+- Before block 5, one vector on the word after the noun brings back **0.58** of that gap, although the word itself is the
+  same in both sentences. One word further the patch brings back 0.04.
+- Before block 8 the last token brings back 0.62, before block 11 it is 0.97.
+- The shares in a row aren't parts of a whole. Two copies of the same fact each get credit for it.
+- The map shows where the plural is, and that GPT-2 uses it from there. It doesn't show which attention heads moved it.
 '''
 
 # ! CELL TYPE: markdown
@@ -420,7 +443,7 @@ FILL_SUMMARY1
 # ! TAGS: []
 
 r'''
-# 2️⃣ What is written on "to"
+# 2️⃣ What is written there
 '''
 
 # ! CELL TYPE: markdown
@@ -428,7 +451,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Something at the word after the noun makes GPT-2 say " are". So far it is a vector of 768 numbers. To read it, we use
+Something on the word after the noun makes GPT-2 say " are". So far it is a vector of 768 numbers. To read it, we use
 the SAE trained on the residual stream before that block.
 
 An SAE writes a residual vector $x$ as a sum of a few **features** out of a dictionary of 24,576:
@@ -539,7 +562,9 @@ r'''
 <details>
 <summary>What does this tell you?</summary>
 
-FILL_PARTS
+The features do nearly all of the work: 0.57 of the 0.61 that the whole word brings back. The error node alone brings back
+0.03 and doesn't flip a single sentence. So at this place we lose little by reading features only. Remember that number
+for the error node, you'll need it in Part 3.
 </details>
 
 Next we test single features. A feature that is equally strong in both sentences can't carry the number, so we only
@@ -557,7 +582,7 @@ r'''
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
 For each feature in `candidates`, set that one feature at `position` in the singular run to its value in the plural
@@ -803,11 +828,22 @@ Which rivals does this figure rule out, and what does the orange line add?
 <details>
 <summary>Answer</summary>
 
-FILL_RESCUE_ANSWER
+Ten of the 24,576 features bring back 0.36 of the gap. The whole word brings back 0.61, so they account for more than half
+of what it carries. The best single feature gives 0.06: there is no one "plural switch".
+
+- **"Any push of this kind would do it."** No. Ten random features from the same 45 bring back 0.05 on average. The grey
+  band is wide, up to 0.27, because the best features are in the same urn, and some draws catch a few of them. None of the
+  20 draws reaches 0.36.
+- **"The push works wherever you put it."** No. On the next word, "the", the same push gives 0.05.
+- **"The features store the noun, not the number."** No, and that is the orange line. It writes the values from a
+  *different* plural noun, and nothing is lost: 0.36 again. Values from a different *singular* noun give 0.00. So
+  "teachers" can lend its plural to "key".
+
+It is also not a complete account. Even all 45 features together stay below the whole word.
 </details>
 
-Here is the same thing in one sentence. We never touch "key" and we never touch "cabinet". We only write on the word
-between them.
+A mean over 100 sentences can hide a lot. The next cell takes one noun and shows all six prepositions. It never changes
+"key" and it never changes "cabinet". It only writes on the word between them.
 '''
 
 # ! CELL TYPE: code
@@ -815,21 +851,26 @@ between them.
 # ! TAGS: []
 
 if MAIN:
+    strength = 1.0  # play with this: what do you expect from 2.0, and from 4.0?
 
-    def next_words(resid, layer):
-        probs = utils.logits_from(model, resid, layer)[0, -1].softmax(-1)
-        return f"are {probs[are_id]:6.1%}   is {probs[is_id]:6.1%}"
-
-    one_plural = utils.resid_cache(model, model.to_tokens("The keys to the cabinet"))[STOP_LAYER]
-    one_singular = utils.resid_cache(model, model.to_tokens("The key to the cabinet"))[STOP_LAYER]
-    push = (sae.encode(one_plural[:, STOP_POSITION]) - sae.encode(one_singular[:, STOP_POSITION]))[:, ranked[:10]]
-    push = push @ sae.W_dec[ranked[:10]]
-    print("The key to the cabinet                       ", next_words(one_singular, STOP_LAYER))
-    for strength in (1, 2, 3):
-        patched = one_singular.clone()
-        patched[:, STOP_POSITION] += strength * push
-        print(f"  ... with ten features written on 'to', times {strength}", next_words(patched, STOP_LAYER))
-    print("The keys to the cabinet                      ", next_words(one_plural, STOP_LAYER))
+    rows = {}
+    for preposition in utils.PREPOSITIONS:
+        one_plural, one_singular = [
+            utils.resid_cache(model, model.to_tokens(f"The {noun} {preposition} the cabinet"))[STOP_LAYER]
+            for noun in ("keys", "key")
+        ]
+        change = sae.encode(one_plural[:, STOP_POSITION]) - sae.encode(one_singular[:, STOP_POSITION])
+        with_ten, with_whole = one_singular.clone(), one_singular.clone()
+        with_ten[:, STOP_POSITION] += strength * change[:, ranked[:10]] @ sae.W_dec[ranked[:10]]
+        with_whole[:, STOP_POSITION] = one_plural[:, STOP_POSITION]
+        rows[f"The key {preposition} the cabinet"] = {
+            "untouched": metric_from(one_singular, STOP_LAYER).item(),
+            "ten features written": metric_from(with_ten, STOP_LAYER).item(),
+            "whole word written": metric_from(with_whole, STOP_LAYER).item(),
+            '"The keys ..."': metric_from(one_plural, STOP_LAYER).item(),
+        }
+    print("logit(' are') - logit(' is'). Above 0, GPT-2 prefers ' are'.")
+    display(pd.DataFrame(rows).T.round(2))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -837,9 +878,15 @@ if MAIN:
 
 r'''
 <details>
-<summary>Is it fair to turn the features up?</summary>
+<summary>How should I read this table?</summary>
 
-FILL_DOSE
+The ten features raise the metric in all six rows, and in none of them do they get it above 0. The whole word does that
+in four of the six. The size also varies a lot: the ten features add 0.4 after "to" and 2.3 after "from". So 0.36 is a
+real average, but not a law for each sentence.
+
+With a strength of 2 every row moves further, but still none gets above 0. On the 100 held-out sentences we measured a
+share of 0.36 at the natural strength, 0.49 at twice that, and 0.29 at four times. A very large push takes the word
+to a place that GPT-2 never saw in training. "More of the feature" then stops meaning "more plural".
 </details>
 '''
 
@@ -857,7 +904,7 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-You might now say: "these features, on the word 'to', mean *the subject is plural*". But all our plural nouns end in
+You might now say: "these features, on a word like 'near', mean *the noun before me is plural*". But all our plural nouns end in
 -s, and all our singular ones don't. Three simpler labels fit just as well.
 
 1. **Spelling:** the previous word ended in "s".
@@ -938,12 +985,33 @@ Which labels survive? Do all five features mean the same thing?
 <details>
 <summary>Answer</summary>
 
-FILL_NOUN_ANSWER
+- **Spelling fails, twice.** Features 15669 and 3867 are on after "men", "teeth" and "cattle", which have no "s", and
+  exactly 0 after "bus", "boss" and "glass".
+- **"A longer form of a common word" fails too.** "feet" isn't longer than "foot", and "police" isn't a form of another
+  word.
+- **"These nouns" fails**, because none of the new nouns was used in the search.
+- **"The noun is plural"** survives for 15669, 3867 and 4083. (4083 is weak after "police".)
+
+The other two features tell another story. 12444 is strong after "teachers" and "police" and almost silent after "keys",
+"feet" and "cattle", so it looks more like *several people*. 19817 is strongest after singular nouns, but it's also on after
+"people" and "men", and no simple label fits. It is in the top five because it is **lower** in the plural sentences: our
+push turned it down. "Helps to say 'are'" and "means plural" are different things.
+
+Compare this with the word lists in your table. Nothing in "uties, hooting, converge" would have told you that 15669 is
+about plural nouns.
 </details>
 
 ## Summary of 2️⃣
 
-FILL_SUMMARY2
+- On the word after the noun, the features bring back **0.57** of the gap and the error node 0.03.
+- Ten features, chosen on other nouns, bring back **0.36**. Ten random ones from the same 45 give 0.05 on average (highest
+  draw 0.27), and the same push one word later gives 0.05.
+- The values can come from another plural noun (0.36), but not from another singular one (0.00). What the ten features
+  write is the number, not the noun.
+- Three of the five best features follow "the noun is plural" for "men" and "teeth" as well as for "keys", and stay off for
+  "bus" and "glass". The other two mean something else.
+- Ten features never turned "The key ... the cabinet" into an " are" sentence. They carry a good part of the message, not
+  all of it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1094,7 +1162,15 @@ Does the gradient find the same route as your patches? And where are the error n
 <details>
 <summary>Answer</summary>
 
-FILL_SCOREMAP
+It finds the same route: the noun first, then the word after it in rows 5 to 7, then the last token from row 8. That took
+ten backward passes and not a single patch.
+
+The error nodes are small on the noun and on the word after it (0.05 or less). They are largest on the **last token** in
+the late layers: 0.21 in row 10, next to 0.26 for all the features there.
+
+The order carries over, the sizes don't. Before block 5 your patch gave 0.58 for the word after the noun, and the scores
+there add up to 0.16. We moved the word embeddings in a straight line, so only the scores of row 0 have to add up to the
+gap (with ten steps they come to 1.1). Further up, the residual stream moves along a curve.
 </details>
 '''
 
@@ -1348,68 +1424,27 @@ def random_graph_like(masks: list[t.Tensor], pool: list[t.Tensor], generator: t.
     flat[chosen] = True
     return [piece.reshape(m.shape) for piece, m in zip(flat.split([m.numel() for m in masks]), masks)]
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - compare the graph with its controls
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Use `runner.faithfulness(masks, error_mask, fixed_errors)` and `random_graph_like`. Return three things in order:
-
-1. the selected graph's faithfulness with **no** error node free;
-2. its faithfulness with **all** error nodes free (mask `all_err`);
-3. a list of `draws` values for fresh random graphs of the same size, with **all** error nodes free.
-
-Pass `fixed_errors` on in every call. Use the supplied generator for every draw, and don't reseed it.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
 
 def compare_graphs(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
     """Scores for the selected features alone, for the same features with all errors, and for each random draw."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     alone = runner.faithfulness(graph, ~all_err, fixed_errors)
     with_errors = runner.faithfulness(graph, all_err, fixed_errors)
     random_scores = [
         runner.faithfulness(random_graph_like(graph, pool, generator), all_err, fixed_errors) for _ in range(draws)
     ]
     return alone, with_errors, random_scores
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_compare_graphs(compare_graphs, random_graph_like)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Which two conditions differ only in how their features were selected? Those conditions need the same error mask.
-</details>
+`compare_graphs`, also in the cell above, gives three things for one graph: its score with **no** error node free, its
+score with **all** error nodes free, and the scores of ten random graphs of the same size, also with all error nodes free.
 
 **Make a prediction first:** the graph is the $k$ features with the largest absolute scores in the whole model, chosen
-on the discovery nouns and tested on the held-out ones. In Part 2 the error node of "to" did very little. What will all
-the error nodes together recover, if no feature at all may respond?
+on the discovery nouns and tested on the held-out ones. In Part 2 the error node of the word after the noun did very
+little. What will all the error nodes together recover, if no feature at all may respond?
 '''
 
 # ! CELL TYPE: code
@@ -1468,12 +1503,12 @@ r'''
 # ! TAGS: []
 
 r'''
-It looks like a clean result. The curve rises with the size of the graph, the chosen features beat the random ones, and
-the nouns are held out. The conclusion seems to write itself: *more than half of the number travels in the part of
-GPT-2 that the SAEs miss*.
+Read this figure the usual way. With no feature at all, the error nodes bring back almost half of the gap. The 300 best
+features add next to nothing to that. The conclusion seems to write itself: *half of the plural travels in the part of
+GPT-2 that the SAEs miss, and the features hardly matter*.
 
-But it doesn't fit Part 2, where the error node of "to" did almost nothing. When two of your results disagree, look
-inside the runs before you believe either.
+Two things don't fit. In Part 2 the error node did almost nothing. And with 1,000 or more of the *best* features, the score
+goes **down**. When two of your results disagree, look inside the runs before you believe either.
 '''
 
 # ! CELL TYPE: markdown
@@ -1530,9 +1565,10 @@ r'''
 What is this model's metric? Then use the same ratio as for any other run.
 </details>
 
-Now look inside the runs. For two points of the figure, the cell prints the metric of the first six sentences one by
-one. It also compares the length of the residual stream before each block with its length in the plain plural run. In a
-healthy run that ratio is near 1.
+Now look inside the runs. For four graphs, the cell prints the metric of the first six sentences one by one. It also
+compares the length of the residual stream before each block with its length in the plain plural run. In a healthy run
+that ratio is near 1. Three of the graphs are in the figure above. `top 1000 + fixed errors` is new. It uses the option
+that you built into `restrict_to_graph`: a kept error node gets its value from the plain plural run.
 '''
 
 # ! CELL TYPE: code
@@ -1576,12 +1612,26 @@ What happened inside the runs that let the error nodes respond? Why did neither 
 <details>
 <summary>Answer</summary>
 
-FILL_BROKEN
+The model is broken in these runs. Before block 5 the residual stream is more than a thousand times too long, and it grows
+by another factor of about 2,000 with every block. At the end it is $10^{22}$ times too long. The final layer norm scales
+every vector back to a normal length, so the logits look ordinary. Look at the single sentences, though: they jump around,
+and some of them are exactly −0.80. That is $b_U[\text{" are"}] - b_U[\text{" is"}]$. Here the numbers got so large that
+the layer norm divides by infinity, and only the bias is left.
+
+The cause is in how the error node was computed. It is the stream minus the SAE's reconstruction, worked out again at every
+layer from a stream that is already off. Whatever is wrong goes into the error node, and from there back into the stream.
+Hold the error nodes fixed and the growth stops (green line). We didn't trace why each block multiplies it by so much.
+
+**Why the score didn't warn you.** A blank model scores 0.46, because −0.80 happens to lie halfway between −4.51 and 3.50.
+"Errors only" scored 0.47. So that number was no evidence for anything: a model that has lost the sentence gets it too.
+
+**Why the random graphs didn't warn you.** They used the same error nodes and broke in the same way. A control can only
+show a fault that it doesn't share.
 </details>
 
-The cell above also shows a repair. If a kept error node takes its value from the plain plural run (`fixed_errors=True`,
-the option you built into `restrict_to_graph`), nothing can build up from layer to layer. Here is the sweep again with
-that one change.
+The green line in the figure is the repair. With `fixed_errors=True` an error node keeps the value it has in the plain
+plural run, so it can't grow from layer to layer. Here is the whole sweep again with that one change. Hollow points are
+runs where the residual stream became more than twice as long as it should be.
 '''
 
 # ! CELL TYPE: code
@@ -1622,12 +1672,31 @@ What can you say now about the error nodes, and about the size of the graph?
 <details>
 <summary>Answer</summary>
 
-FILL_FIXED
+**The error nodes** alone now score 0.22, not 0.47. That isn't nothing. They hold their plural values in all 12 layers, and
+the score map showed that they are largest on the last token, late in the model. So the SAEs do miss some of the plural
+there, about a fifth of the gap by this measure.
+
+**The features** matter after all. The top 10 bring the score to 0.29, the top 100 to 0.41 and the top 1,000 to 0.57.
+Random graphs of the same size stay at 0.22 to 0.24. The ranking was made on other nouns.
+
+**Two things are still missing.** Even the top 1,000 leave more than 40% of the gap unexplained. And without the error nodes
+the same features bring back nothing. So the honest claim is: "these features *together with* the error nodes carry about
+half of the plural". It isn't: "these features are the circuit".
+
+**The hollow points** at 3,000 and 10,000 are broken runs again, with streams 50 and more than 10,000 times too long. Fixing
+the error nodes was enough for small graphs only. Don't read a trend from those points.
 </details>
 
 ## Summary of 3️⃣
 
-FILL_SUMMARY3
+- Gradient scores find the same route as your patches, and for 50 single nodes they follow the exact effects
+  (correlation 0.96). The best 25 promise more than they deliver: 0.47 on average against 0.36.
+- With recomputed error nodes, "errors only" scored 0.47. A blank model scores 0.46, and the residual stream was $10^{22}$
+  times too long. The number was worthless.
+- With fixed error nodes the runs are healthy up to 1,000 features. Errors only: **0.22**. With the top 1,000 features:
+  **0.57**. With 1,000 random ones: 0.23.
+- Before you believe a faithfulness score, work out what a blank model gets, and check that the residual stream has a normal
+  length.
 '''
 
 # ! CELL TYPE: markdown
@@ -2063,12 +2132,31 @@ Did reading the features help? What would you need in order to say so with confi
 <details>
 <summary>Answer</summary>
 
-FILL_SHIFT
+These are the numbers for the worked list.
+
+**Removing features helps.** The worst group goes from 0.584 to 0.688. Ten random active features do nothing (0.580 to 0.584
+over ten draws), so it isn't the surgery by itself.
+
+**Reading them didn't visibly help.** The top ten by score, which nobody read, reach 0.708. That is 0.02 more, or 5
+biographies out of the 250 in that group. Ten random ones from the same 20 candidates give 0.651 on average, and the draws
+go from 0.580 to 0.704. The worked list is inside that range. So most of the gain comes from the *score* that made the list
+of 20, and this run can't tell a careful reader from a lucky draw.
+
+**What reading does give you** is a reason. You can say that you removed "She", "her" and first names, and kept "nurse". All
+20 together score best here (0.732), but that list also contains the words "nurse" and "nursing", which a classifier of
+professions should be allowed to use.
+
+To say more, you'd repeat it: other samples of biographies, several readers, and more pairs of professions.
 </details>
 
 ## Summary of 4️⃣
 
-FILL_SUMMARY4
+- The biased probe gets 0.99 on male professors and female nurses, but only 0.58 on male nurses and 0.60 on female professors.
+- Removing ten features about gender and retraining lifts the worst group to **0.688**. The overall accuracy rises too, from
+  0.791 to 0.847.
+- Ten random active features change nothing (0.582). The top ten by score, unread, do at least as well (0.708).
+- Ten random candidates from the list of 20 spread from 0.580 to 0.704. With one split and one reader you can't say that
+  reading was better.
 '''
 
 # ! CELL TYPE: markdown
@@ -2080,7 +2168,13 @@ r'''
 
 Before the quiz, cover the right column and say which experiment you would cite, and what it doesn't show.
 
-FILL_CLAIMS
+| Claim | What supports it | What it doesn't show |
+|---|---|---|
+| The plural stops on the word after the noun | One patch before block 5 brings back 0.58 there, and 0.04 one word later | Which heads move it, or that everything passes through that word |
+| Ten features there carry a good part of it | 0.36 on unseen nouns, against 0.05 for random tens and for another word | That they are all: the whole word gives 0.61 |
+| They say "plural", not "keys" | Values from another plural noun work as well (0.36), from another singular noun they don't (0.00) | That each of the ten means "plural": 19817 doesn't |
+| Error nodes carry about a fifth of the gap | 0.22 with fixed error nodes, in a healthy run | The first 0.47, which a blank model gets too |
+| Gender features can be removed from the probe | Worst group 0.584 → 0.688, random features 0.582 | That reading beats ranking, or that gender is gone from the activations |
 '''
 
 # ! CELL TYPE: markdown
@@ -2119,8 +2213,8 @@ r'''
 **From the lesson.** `blank_model_score` gives the faithfulness of a model whose logits are just `b_U`.
 
 **This question changes.** The sentences are relative clauses, "The keys that I saw". There the mean metric is
-FILL_REL_FULL after a plural subject and FILL_REL_EMPTY after a singular one. `b_U` is the same, and
-$b_U[\text{" are"}] - b_U[\text{" is"}] = $ FILL_BU.
+3.29 after a plural subject and −3.86 after a singular one. `b_U` is the same, and
+$b_U[\text{" are"}] - b_U[\text{" is"}] = $ −0.80.
 
 ```diff
 - blank_model_score(model.b_U, are_id, is_id, runner.m_full, runner.m_empty)
@@ -2129,7 +2223,9 @@ $b_U[\text{" are"}] - b_U[\text{" is"}] = $ FILL_BU.
 
 **Question.** What does the blank model score on relative clauses?
 
-FILL_Q1_TABLE
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | 0.55 to 0.65 | 0.65 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2139,7 +2235,7 @@ FILL_Q1_TABLE
 r'''
 ### Q2 (Medium, five intervals): another verb
 
-**From the lesson.** The ten features recovered FILL_TEN of the gap between " are" and " is". We chose them for exactly
+**From the lesson.** The ten features recovered 0.36 of the gap between " are" and " is". We chose them for exactly
 that gap.
 
 **This question changes.** Same sentences, same ten features, same push. Only the metric is new: it compares " were"
@@ -2152,7 +2248,9 @@ with " was". The full gap for this metric is measured again.
 
 **Question.** What share of the " were" minus " was" gap do the ten features recover?
 
-FILL_Q2_TABLE
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.20 | 0.20 to 0.30 | 0.30 to 0.45 | 0.45 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2172,11 +2270,13 @@ r'''
 + "The key that I saw"       (the same ten features on "that")
 ```
 
-Giving back the **whole** token "that" at layer 5 recovers FILL_THAT_WHOLE of the gap on these sentences.
+Giving back the **whole** token "that" at layer 5 recovers 0.45 of the gap on these sentences.
 
 **Question.** What share do the ten features recover?
 
-FILL_Q3_TABLE
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.06 | 0.06 to 0.18 | 0.18 to 0.28 | 0.28 to 0.38 | 0.38 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2186,7 +2286,7 @@ FILL_Q3_TABLE
 r'''
 ### Q4 (Hard, five intervals): take it away instead
 
-**From the lesson.** Writing the ten features into the *singular* run recovered FILL_TEN of the gap.
+**From the lesson.** Writing the ten features into the *singular* run recovered 0.36 of the gap.
 
 **This question changes.** Start from the *plural* run, and set the same ten features on the same word to their
 singular values. Nothing else changes.
@@ -2198,7 +2298,9 @@ singular values. Nothing else changes.
 
 **Question.** What share of the gap is lost?
 
-FILL_Q4_TABLE
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.12 | 0.12 to 0.25 | 0.25 to 0.34 | 0.34 to 0.45 | 0.45 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2209,7 +2311,7 @@ r'''
 ### Q5 (Hard, five intervals): only five features
 
 **From the lesson.** Removing the ten features of the worked example moved the probe's worst-group accuracy from
-FILL_SHIFT_BASE to FILL_SHIFT_TEN. Your own list may have given a different result.
+0.584 to 0.688. Your own list may have given a different result.
 
 **This question changes.** Remove only the first five features of the worked example, whatever you chose yourself.
 
@@ -2220,7 +2322,9 @@ FILL_SHIFT_BASE to FILL_SHIFT_TEN. Your own list may have given a different resu
 
 **Question.** What is the worst-group accuracy?
 
-FILL_Q5_TABLE
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.55 | 0.55 to 0.59 | 0.59 to 0.62 | 0.62 to 0.65 | 0.65 or more |
 
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
@@ -2261,11 +2365,11 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=3),
-        "Q5": Interval("a", points=3),
+        "Q1": Interval("b", points=1),
+        "Q2": Interval("d", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("e", points=3),
     }
 )
 quiz.score(my_answers)
@@ -2278,31 +2382,41 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-FILL_R1
+**0.43.** The blank model always outputs −0.80. On relative clauses that is $(-0.80 + 3.86) / (3.29 + 3.86)$. The two ends
+moved, so the score of "nothing" moved with them. There is no fixed number to remember: work it out for every dataset, and
+do it before you look at your graph's score.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-FILL_R2
+**0.37**, the same as for " are" and " is". We picked the features for one pair of verbs, but what they write is the number of
+the noun. Later layers use it for any verb. A list of ten features that each push up the word " are" would have done much
+less for " were".
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-FILL_R3
+**0.11.** The plural is on "that" as well: the whole word gives 0.45. But most of it is written with *other* features. If
+you scaled with the whole word, you got $0.36 \cdot 0.45 / 0.61 = 0.27$, which was a fair guess, and still too high. "Plural
+noun before a preposition" may describe some of the ten better than "plural noun before me".
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-FILL_R4
+**0.30**, a little less than the 0.36 you gained. The noun still holds its own copy, so taking away the one on the next word
+hurts less than giving it helped. For the whole word the difference is larger: giving it brings 0.61, and taking it away
+costs 0.34. So here the ten features account for almost everything that the word adds.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-FILL_R5
+**0.672.** The first five bring 0.088 of the 0.104 that all ten bring. They have the higher scores, and among them are the
+features for "She" and "her". The last five add 0.016, which is 4 people in a group of 250. A list of twice the length isn't
+worth twice as much, and a retrained probe can lean on whatever you left in.
 </details>
 '''
 
@@ -2328,11 +2442,11 @@ The next cell reruns all five questions and checks the key against the measureme
 # ! FILTERS: []
 # ! TAGS: []
 
-EDGES_Q1 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q2 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q1 = [0.35, 0.45, 0.55, 0.65]
+EDGES_Q2 = [0.10, 0.20, 0.30, 0.45]
+EDGES_Q3 = [0.06, 0.18, 0.28, 0.38]
+EDGES_Q4 = [0.12, 0.25, 0.34, 0.45]
+EDGES_Q5 = [0.55, 0.59, 0.62, 0.65]
 
 
 def letter(value: float, edges: list[float]) -> str:
@@ -2351,7 +2465,7 @@ if MAIN:
     damaged[:, STOP_POSITION] -= push
 
     # Q1 and Q3: relative clauses.
-    rel_plural, rel_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, kind="rel", n=N_PAIRS, seed=2)
+    rel_plural, rel_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, kind="rel", n=80, seed=2)
     rel_plural_resid = utils.resid_cache(model, rel_plural)[STOP_LAYER]
     rel_singular_resid = utils.resid_cache(model, rel_singular)[STOP_LAYER]
     m_rel_plural, m_rel_singular = metric_from(rel_plural_resid, STOP_LAYER), metric_from(rel_singular_resid, STOP_LAYER)

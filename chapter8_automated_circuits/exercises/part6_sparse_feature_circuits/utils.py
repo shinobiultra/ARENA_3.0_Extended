@@ -50,7 +50,7 @@ def load_saes(device: str, layers: range | list[int] = range(N_LAYERS)):
     return saes
 
 
-def agreement_prompts(model, nouns: list[str], kind: str = "prep", n: int = 100, seed: int = 0):
+def agreement_prompts(model, nouns: list[str], kind: str = "prep", n: int = 80, seed: int = 0):
     """Plural-subject prompts and their singular-subject twins, as two token tensors of the same shape.
 
     kind="prep":  "The keys to the cabinet" / "The key to the cabinet".
@@ -62,6 +62,8 @@ def agreement_prompts(model, nouns: list[str], kind: str = "prep", n: int = 100,
     def pick(words: list[str]) -> str:
         return words[int(t.randint(len(words), (), generator=generator))]
 
+    n_tails = {"prep": len(PREPOSITIONS) * len(OBJECTS), "rel": len(RELATIVE_CLAUSES)}[kind]
+    assert n <= len(nouns) * n_tails // 2, f"only {len(nouns) * n_tails} different sentences exist, ask for at most half"
     rows: list[tuple[str, str]] = []
     while len(rows) < n:
         noun = nouns[len(rows) % len(nouns)]
@@ -190,9 +192,9 @@ def plot_token_map(shares: t.Tensor, token_names: list[str], title: str):
 def plot_score_maps(feature_share: t.Tensor, error_share: t.Tensor, token_names: list[str]):
     """Summed IG scores by layer and token as shares of the gap: features on the left, error nodes on the right."""
     fig, axes = plt.subplots(1, 2, figsize=(11, 5), constrained_layout=True, sharey=True)
-    for ax, values, title in zip(axes, (feature_share, error_share), ("all features", "error node")):
+    for ax, values, title in zip(axes, (feature_share, error_share), ("all features added up", "error node")):
         image = _token_heatmap(ax, values.float().cpu().numpy(), token_names)
-        ax.set(xlabel="token", title=f"IG score of the {title}")
+        ax.set(xlabel="token", title=f"IG score: {title}")
     axes[0].set_ylabel("before block")
     fig.colorbar(image, ax=axes, label="score / measured gap")
     return fig

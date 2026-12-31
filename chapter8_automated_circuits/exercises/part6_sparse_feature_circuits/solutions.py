@@ -95,7 +95,7 @@ if MAIN:
     route = rescue_map(metric_from, find_plural_resid, find_singular_resid)
     token_names = ["The", "key(s)", "to, near, ...", "the", "cabinet, ..."]
     fig = utils.plot_token_map(
-        route[:, 1:], token_names, title='Which token holds the plural? Rescue of "The key to the cabinet"'
+        route[:, 1:], token_names, title=f'Rescue of "The key to the cabinet" (mean of {N_PAIRS} sentences)'
     )
     plt.show()
 
@@ -262,21 +262,26 @@ if MAIN:
 # %%
 
 if MAIN:
+    strength = 1.0  # play with this: what do you expect from 2.0, and from 4.0?
 
-    def next_words(resid, layer):
-        probs = utils.logits_from(model, resid, layer)[0, -1].softmax(-1)
-        return f"are {probs[are_id]:6.1%}   is {probs[is_id]:6.1%}"
-
-    one_plural = utils.resid_cache(model, model.to_tokens("The keys to the cabinet"))[STOP_LAYER]
-    one_singular = utils.resid_cache(model, model.to_tokens("The key to the cabinet"))[STOP_LAYER]
-    push = (sae.encode(one_plural[:, STOP_POSITION]) - sae.encode(one_singular[:, STOP_POSITION]))[:, ranked[:10]]
-    push = push @ sae.W_dec[ranked[:10]]
-    print("The key to the cabinet                       ", next_words(one_singular, STOP_LAYER))
-    for strength in (1, 2, 3):
-        patched = one_singular.clone()
-        patched[:, STOP_POSITION] += strength * push
-        print(f"  ... with ten features written on 'to', times {strength}", next_words(patched, STOP_LAYER))
-    print("The keys to the cabinet                      ", next_words(one_plural, STOP_LAYER))
+    rows = {}
+    for preposition in utils.PREPOSITIONS:
+        one_plural, one_singular = [
+            utils.resid_cache(model, model.to_tokens(f"The {noun} {preposition} the cabinet"))[STOP_LAYER]
+            for noun in ("keys", "key")
+        ]
+        change = sae.encode(one_plural[:, STOP_POSITION]) - sae.encode(one_singular[:, STOP_POSITION])
+        with_ten, with_whole = one_singular.clone(), one_singular.clone()
+        with_ten[:, STOP_POSITION] += strength * change[:, ranked[:10]] @ sae.W_dec[ranked[:10]]
+        with_whole[:, STOP_POSITION] = one_plural[:, STOP_POSITION]
+        rows[f"The key {preposition} the cabinet"] = {
+            "untouched": metric_from(one_singular, STOP_LAYER).item(),
+            "ten features written": metric_from(with_ten, STOP_LAYER).item(),
+            "whole word written": metric_from(with_whole, STOP_LAYER).item(),
+            '"The keys ..."': metric_from(one_plural, STOP_LAYER).item(),
+        }
+    print("logit(' are') - logit(' is'). Above 0, GPT-2 prefers ' are'.")
+    display(pd.DataFrame(rows).T.round(2))
 
 # %%
 
@@ -451,7 +456,6 @@ def random_graph_like(masks: list[t.Tensor], pool: list[t.Tensor], generator: t.
     flat[chosen] = True
     return [piece.reshape(m.shape) for piece, m in zip(flat.split([m.numel() for m in masks]), masks)]
 
-# %%
 
 def compare_graphs(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
     """Scores for the selected features alone, for the same features with all errors, and for each random draw."""
@@ -461,10 +465,6 @@ def compare_graphs(runner, graph, pool, all_err, generator, draws=10, fixed_erro
         runner.faithfulness(random_graph_like(graph, pool, generator), all_err, fixed_errors) for _ in range(draws)
     ]
     return alone, with_errors, random_scores
-
-
-if MAIN:
-    tests.test_compare_graphs(compare_graphs, random_graph_like)
 
 # %%
 
@@ -733,22 +733,22 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=3),
-        "Q5": Interval("a", points=3),
+        "Q1": Interval("b", points=1),
+        "Q2": Interval("d", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("e", points=3),
     }
 )
 quiz.score(my_answers)
 
 # %%
 
-EDGES_Q1 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q2 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
-EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q1 = [0.35, 0.45, 0.55, 0.65]
+EDGES_Q2 = [0.10, 0.20, 0.30, 0.45]
+EDGES_Q3 = [0.06, 0.18, 0.28, 0.38]
+EDGES_Q4 = [0.12, 0.25, 0.34, 0.45]
+EDGES_Q5 = [0.55, 0.59, 0.62, 0.65]
 
 
 def letter(value: float, edges: list[float]) -> str:
@@ -767,7 +767,7 @@ if MAIN:
     damaged[:, STOP_POSITION] -= push
 
     # Q1 and Q3: relative clauses.
-    rel_plural, rel_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, kind="rel", n=N_PAIRS, seed=2)
+    rel_plural, rel_singular = utils.agreement_prompts(model, utils.HELDOUT_NOUNS, kind="rel", n=80, seed=2)
     rel_plural_resid = utils.resid_cache(model, rel_plural)[STOP_LAYER]
     rel_singular_resid = utils.resid_cache(model, rel_singular)[STOP_LAYER]
     m_rel_plural, m_rel_singular = metric_from(rel_plural_resid, STOP_LAYER), metric_from(rel_singular_resid, STOP_LAYER)

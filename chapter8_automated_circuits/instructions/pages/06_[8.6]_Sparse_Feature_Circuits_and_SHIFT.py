@@ -13,7 +13,7 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'Where the plural goes', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'What is written on "to"', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'What is written there', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Every node at once', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'SHIFT', 'icon': '4-circle-fill', 'subtitle': ''},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},

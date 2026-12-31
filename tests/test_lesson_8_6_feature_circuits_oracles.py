@@ -220,23 +220,6 @@ def _restrict_fixed_error_everywhere(sae, resid, keep_features, keep_error, corr
     return sae.decode(features) + fixed
 
 
-def _compare_random_without_errors(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
-    alone, both, _ = solutions.compare_graphs(runner, graph, pool, all_err, generator, 1, fixed_errors)
-    scores = [
-        runner.faithfulness(solutions.random_graph_like(graph, pool, generator), ~all_err, fixed_errors)
-        for _ in range(draws)
-    ]
-    return alone, both, scores
-
-
-def _compare_forgets_fixed_errors(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
-    return solutions.compare_graphs(runner, graph, pool, all_err, generator, draws)
-
-
-def _compare_reseeds(runner, graph, pool, all_err, generator, draws=10, fixed_errors=False):
-    return solutions.compare_graphs(runner, graph, pool, all_err, t.Generator().manual_seed(0), draws, fixed_errors)
-
-
 def _blank_metric_not_score(b_U, are_id, is_id, m_full, m_empty):
     return (b_U[are_id] - b_U[is_id]).item()
 
@@ -368,13 +351,6 @@ def test_wrong_variant_fails(test_name, wrong):
 )
 def test_other_correct_solution_passes(test_name, other):
     getattr(tests, test_name)(other)
-
-
-def test_compare_graphs_accepts_solution_and_rejects_variants():
-    tests.test_compare_graphs(solutions.compare_graphs, solutions.random_graph_like)
-    for wrong in (_compare_random_without_errors, _compare_forgets_fixed_errors, _compare_reseeds):
-        with pytest.raises(AssertionError):
-            tests.test_compare_graphs(wrong, solutions.random_graph_like)
 
 
 def test_noun_lists_reject_nouns_that_cannot_separate_the_labels():

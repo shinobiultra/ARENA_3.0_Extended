@@ -237,38 +237,6 @@ def test_restrict_to_graph(fn):
     print("All tests in `test_restrict_to_graph` passed!")
 
 
-def test_compare_graphs(fn, random_graph_like):
-    selected = [t.tensor([[True, False, False, False]])]
-    pool = [~selected[0]]
-    all_err = t.ones(1, 1, dtype=t.bool)
-    seen_fixed = []
-
-    def faithfulness(masks, error_mask, fixed_errors=False):
-        assert len(masks) == 1 and masks[0].sum() == 1, "match the number of selected features"
-        seen_fixed.append(fixed_errors)
-        # A distinct score per feature plus an offset for keeping the error node.
-        score = (masks[0] * t.arange(1, 5)).sum().item()
-        return (score + 4 * int(error_mask.item())) / 8
-
-    runner = SimpleNamespace(faithfulness=faithfulness)
-    generator = t.Generator().manual_seed(7)
-    initial = generator.get_state()
-    alone, with_errors, random = fn(runner, selected, pool, all_err, generator, 16)
-    assert not t.equal(generator.get_state(), initial), "advance the supplied generator when drawing control graphs"
-    assert (alone, with_errors) == (1 / 8, 5 / 8), "compare the same graph with no errors and all errors"
-    assert len(random) == 16 and all(score in (6 / 8, 7 / 8, 1) for score in random), (
-        "keep errors free for every random graph and return one score per draw"
-    )
-    assert len(set(float(score) for score in random)) > 1, "draw a new graph each time"
-    assert not any(seen_fixed), "by default the error nodes are recomputed"
-    after_draws = generator.get_state()
-    seen_fixed.clear()
-    fn(runner, selected, pool, all_err, generator, 16, fixed_errors=True)
-    assert all(seen_fixed) and len(seen_fixed) == 18, "pass `fixed_errors` on in every call"
-    assert not t.equal(generator.get_state(), after_draws), "continue the random sequence across calls without reseeding"
-    print("All tests in `test_compare_graphs` passed!")
-
-
 def test_blank_model_score(fn):
     b_U = t.tensor([0.5, 3.0, 1.0, -7.0])
     assert _close(fn(b_U, 1, 2, 4.0, -4.0), 0.75), "the blank model's metric is 3 - 1 = 2, three quarters of the way up"
