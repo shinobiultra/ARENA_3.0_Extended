@@ -258,6 +258,28 @@ def test_normal_generate_then_cli_source_only_master_is_valid(tmp_path, monkeypa
         generated.exercises_dir / "solutions.py").read_text()
 
 
+def test_extension_ratings_survive_conversion_without_rewriting_code(tmp_path, monkeypatch):
+    source, config = isolated_generation(tmp_path, monkeypatch, "5.99")
+    ratings = "> Difficulty: 🔴🔴⚪⚪⚪\n> Importance: 🔵🔵🔵🔵🔵"
+    literal = 'example = """\n> Difficulty: 🔴⚪⚪⚪⚪\n"""'
+    original = small_source("5.99") + (
+        "# ! CELL TYPE: markdown\n# ! FILTERS: []\n# ! TAGS: []\n\nr'''\n"
+        f"### Exercise - read the ratings\n\n> ```yaml\n{ratings}\n> ```\n'''\n\n"
+        f"# ! CELL TYPE: code\n# ! FILTERS: []\n# ! TAGS: []\n\n{literal}\n"
+    )
+    source.write_text(original)
+    master = build.generate("5.99", config)
+    assert source.read_text() == original
+    for path in [master.master_path, *master.exercises_dir.glob("*.ipynb")]:
+        book = json.loads(path.read_text())
+        assert ratings in "".join(book["cells"][-2]["source"])
+        assert literal == "".join(book["cells"][-1]["source"])
+    page = (master.instructions_dir / f"{master.streamlit_page_name}.md").read_text()
+    assert ratings in page and literal in page
+    assert page.startswith("# [5.99]")
+    assert (master.exercises_dir / "solutions.py").read_text().startswith("# %%")
+
+
 def test_successful_conversion_performs_one_already_valid_write(tmp_path, monkeypatch):
     master = master_instance(tmp_path)
     original = Path.write_text

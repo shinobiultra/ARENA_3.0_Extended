@@ -2777,6 +2777,19 @@ if MAIN:
     tests.test_assess_methodology(assess_methodology)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]

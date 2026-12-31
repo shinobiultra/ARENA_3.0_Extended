@@ -53,6 +53,8 @@ sys.path.insert(0, str(CORE))
 
 from conversion import MasterFileData
 from conversion import master_file as core_master_file
+from conversion.cell import RATING_EMOJI, Cell, _expand_ratings
+from conversion.converters import _split_into_cells
 
 from infrastructure.extension.notebook_figures import compact_notebook_figures
 
@@ -63,17 +65,57 @@ LESSON_TIME_LIMIT_S = 1800
 TIMEOUT_EXIT_CODE = 124
 MEDIA_PATTERN = re.compile(r"""src=["']media/([\w\-]+)\.png["']""")
 FIGURE_SUMMARY = "Expected figure (make your prediction first)"
+RATINGS = {
+    f"> {name}: {dot * n}{'⚪' * (5 - n)}": f"> {name}: {n}"
+    for name, dot in RATING_EMOJI.items()
+    for n in range(6)
+}
+
+
+def _split_extension_cells(lines: list[str]) -> list[Cell]:
+    """Translate extension ratings for upstream validation, keeping the bars in saved masters."""
+    converted = lines.copy()
+    markdown = False
+    for i, line in enumerate(lines):
+        if line.startswith("# ! CELL TYPE: "):
+            markdown = line == "# ! CELL TYPE: markdown"
+        if markdown and line in RATINGS:
+            converted[i] = RATINGS[line]
+    cells = _split_into_cells(converted)
+    for cell in cells:
+        if cell.cell_type == "markdown":
+            cell.source = _expand_ratings(cell.source)
+    return cells
 
 
 class ExtensionMasterFile(MasterFileData):
     """The original converter, with local-notebook page headers and hidden expected figures."""
+
+    @property
+    def cells(self) -> list[Cell]:
+        return _split_extension_cells(self.master_py_path.read_text(encoding="utf-8").splitlines())
+
+    def generate_files(
+        self, overwrite: bool = False, verbose: bool = False, ruff_format: bool = False
+    ) -> None:
+        """Retain the extension's existing page and Python headers across upstream builds."""
+        super().generate_files(overwrite, verbose, ruff_format)
+        notices = {
+            ".py": "".join(f"# {line}\n" for line in self.generated_notice) + "\n",
+            ".md": "<!--\n" + "\n".join(self.generated_notice) + "\n-->\n\n",
+        }
+        for filename in self.files:
+            path = Path(filename)
+            if prefix := notices.get(path.suffix):
+                text = path.read_text(encoding="utf-8")
+                path.write_text(text.removeprefix(prefix), encoding="utf-8")
 
     def create_arena_files(self, verbose: bool = False) -> None:
         """Run the upstream converter, then close a dropdown over every expected-output figure."""
         split = core_master_file._split_into_cells
 
         def split_and_hide(lines):
-            cells = split(lines)
+            cells = _split_extension_cells(lines)
             for cell in cells:
                 hide_figure_on_page(cell)
             return cells
@@ -85,9 +127,13 @@ class ExtensionMasterFile(MasterFileData):
         finally:
             core_master_file._split_into_cells = split
         # By now the converter has serialised the notebook. Only the exercises one gets dropdowns.
-        notebook = json.loads(self.colab_ex_cells)
-        hide_figure_outputs(notebook["cells"])
-        self.colab_ex_cells = json.dumps(notebook, indent=2)
+        exercises = json.loads(self.colab_ex_cells)
+        solutions = json.loads(self.colab_soln_cells)
+        for notebook in (exercises, solutions):
+            notebook["metadata"].pop("generated", None)
+        hide_figure_outputs(exercises["cells"])
+        self.colab_ex_cells = json.dumps(exercises, indent=2)
+        self.colab_soln_cells = json.dumps(solutions)
 
     def master_py_to_ipynb(self, overwrite: bool = False, ignore_errors: bool = False) -> None:
         """Write the saved master notebook through the schema normaliser."""

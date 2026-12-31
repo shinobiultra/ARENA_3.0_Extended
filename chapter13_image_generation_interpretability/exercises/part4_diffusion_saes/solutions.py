@@ -758,8 +758,8 @@ if MAIN:
 if MAIN:
     # five rows of six letters: L, R or -
     my_notes = """
-    
-    """
+
+"""
 
 # %%
 
