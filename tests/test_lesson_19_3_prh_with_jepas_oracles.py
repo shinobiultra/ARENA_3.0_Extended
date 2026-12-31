@@ -67,10 +67,9 @@ SIMPLE = [
     "patching_errors",
     "misalignment_and_bound",
     "worst_change",
-    "transport_edit",
-    "edit_landing_accuracy",
     "nuisance_share",
-    "compare_transport",
+    "cross_modal_error",
+    "anchor_accuracy",
 ]
 
 
@@ -79,9 +78,8 @@ def test_solution_passes(sol, T, name):
     getattr(T, "test_" + name)(getattr(sol, name))
 
 
-def test_bound_and_controls_pass(sol, T):
+def test_bound_on_random_worlds_passes(sol, T):
     T.test_bound_on_random_worlds(sol.misalignment_and_bound)
-    T.test_edit_transport_controls(sol.transport_edit, sol.edit_landing_accuracy)
 
 
 def test_no_mistake_variant_passes(sol, T):
@@ -478,61 +476,80 @@ def test_absolute_tolerance_hides_rare_state_mismatch(sol, T):
         T.test_misalignment_and_bound(wrong)
 
 
-# ---- transport and nuisance -------------------------------------------------------------------------------------------
+# ---- two modalities, anchors and nuisance --------------------------------------------------------------------------------
 
 
-def test_inverse_shuffle_fails(sol, T):
-    wrong = variant(
-        sol,
-        "compare_transport",
-        "shuffled[anchors] = Phi_tgt[shuffled_anchors]",
-        "shuffled[shuffled_anchors] = Phi_tgt[anchors]",
-    )
-    with pytest.raises(AssertionError, match="shuffled anchors"):
-        T.test_compare_transport(wrong)
+def test_cross_modal_mistakes_fail(sol, T):
+    name = "cross_modal_error"
+    wrong = [
+        variant(sol, name, "return sums / p_house[:, None], p_house", "return sums, p_house"),  # sums instead of means
+        variant(sol, name, "(p_house[:, None] * means1).T @ means2", "means1.T @ means2 / n_houses"),  # every house counts the same
+        variant(sol, name, "t.linalg.svdvals(C).sum()", "C.trace()"),  # no rotation
+        variant(sol, name, "t.linalg.svdvals(C).sum()", "C.norm()"),  # the wrong norm
+        variant(sol, name, ".clamp_min(0).sqrt())", ".clamp_min(0))"),  # no root
+        variant(sol, name, "lengths = (p1 * Phi1.double().square().sum(1)).sum() + (p2 * Phi2.double().square().sum(1)).sum()", "lengths = 2 * k"),
+        variant(sol, name, "return float((lengths", "lengths = (p_house[:, None] * (means1**2 + means2**2)).sum()\n    return float((lengths"),  # forgets the nuisance
+    ]
+    for function in wrong:
+        assert fails(T.test_cross_modal_error, function)
 
 
-def test_l1_nearest_state_fails(sol, T):
-    wrong = variant(
-        sol,
-        "edit_landing_accuracy",
-        "t.cdist(landed, Phi_tgt.double())",
-        "t.cdist(landed, Phi_tgt.double(), p=1)",
-    )
-    with pytest.raises(AssertionError, match="Euclidean"):
-        T.test_edit_landing_accuracy(wrong)
-    with pytest.raises(AssertionError, match="Euclidean"):
-        T.test_edit_transport_controls(sol.transport_edit, wrong)
+def test_anchor_mistakes_fail(sol, T):
+    name = "anchor_accuracy"
+    fit = "weighted_procrustes(Phi_tgt[partners], Phi_src[anchors], p[anchors])"
+    wrong = [
+        variant(sol, name, fit, "weighted_procrustes(Phi_tgt[partners], Phi_src[anchors], t.ones_like(p[anchors]))"),
+        variant(sol, name, fit, "weighted_procrustes(Phi_tgt, Phi_src, p)"),  # fits on the states that are scored
+        variant(sol, name, fit, "weighted_procrustes(Phi_tgt[anchors], Phi_src[anchors], p[anchors])"),  # ignores the partners
+        variant(sol, name, "Phi_src[others].double() @ Q.T", "Phi_src[others].double() @ Q"),
+        variant(sol, name, "if state not in set(anchors.tolist())", "if True"),  # scores the anchors too
+        variant(sol, name, "Phi_tgt.double()).argmin(1)", "Phi_tgt.double(), p=1).argmin(1)"),
+    ]
+    for function in wrong:
+        assert fails(T.test_anchor_accuracy, function)
 
 
-def test_unweighted_anchor_fit_fails(sol, T):
-    wrong = variant(sol, "transport_edit", "p[anchors])", "t.ones_like(p[anchors]))")
-    assert fails(T.test_transport_edit, wrong)
+def test_differently_written_part_3_solutions_pass(sol, T):
+    def cross_modal_error(Phi1, house1, p1, Phi2, house2, p2):
+        onehot1, onehot2 = (t.nn.functional.one_hot(h).double() for h in (house1, house2))
+        weight = p1 @ onehot1
+        cross = Phi1.T @ (p1[:, None] * onehot1) @ t.diag(1 / weight) @ (onehot2.T * p2) @ Phi2
+        return float(((p1 @ Phi1**2).sum() + (p2 @ Phi2**2).sum() - 2 * t.linalg.matrix_norm(cross, "nuc")).clamp_min(0)) ** 0.5
+
+    def anchor_accuracy(Phi_src, Phi_tgt, p, anchors, partners):
+        if len(anchors) < Phi_src.shape[1]:
+            raise ValueError("too few anchors")
+        U, _, Vh = t.linalg.svd(Phi_src[anchors].T @ t.diag(p[anchors]) @ Phi_tgt[partners])
+        distance = ((Phi_src @ U @ Vh)[:, None] - Phi_tgt[None]).norm(dim=-1)
+        hit = distance.argmin(1) == t.arange(len(p))
+        scored = t.ones(len(p), dtype=t.bool).index_fill(0, anchors, False)
+        return hit[scored].double().mean().item()
+
+    T.test_cross_modal_error(cross_modal_error)
+    T.test_anchor_accuracy(anchor_accuracy)
 
 
-def test_edit_not_carried_fails(sol, T):
-    wrong = variant(
-        sol, "transport_edit", "return edit_src.double() @ Q.T", "return edit_src.double()"
-    )
-    assert fails(T.test_transport_edit, wrong)
-    assert fails(T.test_edit_transport_controls, wrong, sol.edit_landing_accuracy)
+def test_each_lost_direction_costs_two(sol, U):
+    """Theorem 3 and Proposition 3: the squared error is 2r with exact tables, and more data climbs to it from below."""
+    town = U.ring_world(U.WIDE_TILT)
+    Pi_text, house_text, _ = U.nuisance_world(town, 4, 0.0)
 
+    def gap(Pi_photo, Pi_description, house):
+        photo, text = sol.spectral_embedding(Pi_photo, 3)[0], sol.spectral_embedding(Pi_description, 3)[0]
+        return sol.cross_modal_error(photo, house, Pi_photo.sum(1), text, house_text, Pi_description.sum(1))
 
-def test_fit_on_all_states_fails(sol, T):
-    wrong = variant(
-        sol,
-        "transport_edit",
-        "Q = weighted_procrustes(Phi_tgt[anchors], Phi_src[anchors], p[anchors])",
-        "Q = weighted_procrustes(Phi_tgt, Phi_src, p)",
-    )
-    assert fails(T.test_transport_edit, wrong)
-
-
-def test_inverse_map_fails(sol, T):
-    wrong = variant(
-        sol, "transport_edit", "return edit_src.double() @ Q.T", "return edit_src.double() @ Q"
-    )
-    assert fails(T.test_transport_edit, wrong)
+    for shared, lost in [(0.0, 0), (0.5, 0), (0.65, 1), (0.7, 2), (0.8, 3)]:
+        Pi, house, colour = U.nuisance_world(town, 4, shared)
+        assert gap(Pi, Pi_text, house) ** 2 == pytest.approx(2 * lost, abs=1e-6)
+        share, _ = sol.nuisance_share(sol.spectral_embedding(Pi, 3)[0], colour, house, Pi.sum(1))
+        assert 3 * share == pytest.approx(lost, abs=1e-6)
+        few, many = (
+            float(t.tensor([gap(U.sample_pairs(Pi, n, 7000 + s), U.sample_pairs(Pi_text, n, 8000 + s), house) for s in range(15)]).median())
+            for n in (3_000, 1_000_000)
+        )
+        assert (many < 0.1 * few) if lost == 0 else (many**2 == pytest.approx(2 * lost, rel=0.03)), (shared, few, many)
+        if lost >= 2:
+            assert many > few + 0.1
 
 
 def test_unweighted_nuisance_share_fails(sol, T):

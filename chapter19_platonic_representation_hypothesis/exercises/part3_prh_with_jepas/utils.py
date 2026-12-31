@@ -196,29 +196,6 @@ def random_rotation(k: int, generator: t.Generator) -> Tensor:
     return q * t.sign(t.diag(r))
 
 
-def shuffle_anchor_pairing(Phi_tgt: Tensor, anchors: Tensor, generator: t.Generator) -> Tensor:
-    """Control: shuffle the target rows at `anchors` among themselves. Fixed points are allowed."""
-    out = Phi_tgt.clone()
-    out[anchors] = Phi_tgt[anchors[t.randperm(len(anchors), generator=generator)]]
-    return out
-
-
-def random_edit_like(edit: Tensor, generator: t.Generator) -> Tensor:
-    """Control: a random direction with the same norm as each row of `edit` (`[m, k]`)."""
-    direction = t.randn(edit.shape, generator=generator, dtype=edit.dtype)
-    return direction / direction.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
-
-
-def edit_pairs(n_states: int, exclude: Tensor) -> tuple[Tensor, Tensor]:
-    """All ordered pairs `(start, goal)` of distinct states that are not in `exclude` (the anchors)."""
-    keep = t.ones(n_states, dtype=t.bool)
-    keep[exclude] = False
-    states = t.arange(n_states)[keep]
-    start, goal = t.meshgrid(states, states, indexing="ij")
-    off = start != goal
-    return start[off], goal[off]
-
-
 def lift_merged_kernel(Pi_merged: Tensor, index: Tensor, p: Tensor) -> Tensor:
     """A lossy observer's kernel written on all `S` original states, with the world's own marginal `p`.
 
@@ -427,6 +404,36 @@ def plot_error_and_bound(sweeps: dict[str, dict[str, list]], aimed: dict[str, tu
         right.scatter([bound], [error], marker=marker, s=260 if marker == "*" else 45, color="k" if marker == "*" else "w", edgecolor="k", zorder=5, label=name)
     right.set(xscale="log", yscale="log", xlabel="Eq. 3 bound", ylabel="RMS error", xlim=(8e-3, 5e2), ylim=(1e-4, 4), title="How much of the bound is used?")
     right.legend(fontsize=8, loc="lower right")
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_modality_gap(pair_counts, gaps: dict[float, list[list[float]]], floors: dict[float, float]) -> None:
+    """The error between two modalities against the number of pairs: median and 10-90% band, with the error for exact tables as a dashed line."""
+    fig, ax = plt.subplots(figsize=(8.6, 4.6))
+    colours = plt.cm.viridis(np.linspace(0.0, 0.85, len(gaps)))
+    for (shared, errors), colour in zip(gaps.items(), colours):
+        low, middle, high = np.quantile(np.array(errors), [0.1, 0.5, 0.9], axis=1)
+        ax.fill_between(pair_counts, low, high, color=colour, alpha=0.2, lw=0)
+        ax.plot(pair_counts, middle, "o-", color=colour, label=f"{shared:.0%} of colours copied")
+        if floors[shared] > 1e-6:
+            ax.axhline(floors[shared], color=colour, ls="--", lw=1.2)
+            ax.text(pair_counts[0] * 0.8, floors[shared] + 0.03, f"squared error {floors[shared] ** 2:.0f}", fontsize=8, color=colour, va="bottom")
+    ax.set(xscale="log", ylim=(-0.05, 2.75), xlabel="pairs seen by each observer", ylabel="RMS error after the best rotation",
+           title="A photo observer against a description observer (dashed: exact tables)")
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_anchor_accuracy(mapped: dict[float, tuple[list[float], list[float]]]) -> None:
+    """One dot per world: how many states find their partner through 8 anchors, against the misalignment of the two observers."""
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    for i, (sigma, (errors, accuracies)) in enumerate(mapped.items()):
+        ax.scatter(errors, accuracies, s=26, alpha=0.75, color=f"C{i}", label=rf"$\sigma$ = {sigma}")
+    ax.axhline(1 / 30, color="0.35", ls="--", lw=1.2, label="guessing (1 in 30)")
+    ax.set(xlabel="misalignment of the two observers", ylabel="share of states that find their partner", ylim=(-0.03, 1.05), title="Mapping 22 states with 8 anchors, 30 worlds per noise level")
+    ax.legend(fontsize=8)
     fig.tight_layout()
     plt.show()
 

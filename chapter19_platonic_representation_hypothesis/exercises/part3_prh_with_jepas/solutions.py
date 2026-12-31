@@ -242,6 +242,17 @@ if MAIN:
             gap = ((measured - predicted + 90) % 180 - 90).abs()  # needles at -90 and +90 degrees are the same
             row += f"{float(gap.median()):>9.1f}°, {float(gap.quantile(0.9)):>5.1f}°"
         print(f"{town:<7} {float(count_arrow(utils.group_shares(Pi))[0]):>19.5f}    {row}")
+    # How bad can the prediction get? 400 observers of the narrow town with 10,000 pairs each.
+    misses, lengths = [], []
+    for seed in range(400):
+        table = utils.sample_pairs(towns["narrow"], 10_000, seed)
+        x, y = needle(spectral_embedding(table, 1)[0], SPLITS, p)
+        arrow = count_arrow(utils.group_shares(table))
+        misses.append(abs((math.degrees(math.atan2(y, x)) - needle_angle(arrow) + 90) % 180 - 90))
+        lengths.append(10_000 * float(arrow.norm()))
+    misses, lengths = np.array(misses), np.array(lengths)
+    print(f"400 observers, narrow, 10,000 pairs: median {np.median(misses):.1f}°, 90th percentile {np.quantile(misses, 0.9):.1f}°, more than 5° off {(misses > 5).mean():.1%}, worst {misses.max():.0f}°")
+    print(f"median arrow length (pairs per 10,000): {np.median(lengths[misses > 5]):.0f} where the prediction is more than 5° off, {np.median(lengths[misses <= 5]):.0f} elsewhere, {lengths[misses.argmax()]:.1f} for the worst one")
     utils.plot_arrow_clouds(arrows, needles)
 
 # %%
@@ -284,7 +295,6 @@ if MAIN:
     for name, values in patching.items():
         low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
         print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
-    utils.plot_patching(patching, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
 
 # %%
 
@@ -316,6 +326,9 @@ if MAIN:
         low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
         print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
     print(f"before the repair: {negative} of 200 tables have a negative entry, {self_pairs} pair a house with itself")
+    figure = {"no patch": patching["no patch"], "block": patching["block"], "only the\nangle": smaller["only the angle"],
+              "m and the\nlength": smaller["m and the length"], "wrong donor": patching["wrong donor"], "everything\nelse": patching["everything else"]}
+    utils.plot_patching(figure, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
 
 # %%
 
@@ -440,96 +453,85 @@ if MAIN:
 
 # %%
 
-def transport_edit(Phi_src: Tensor, Phi_tgt: Tensor, anchors: Tensor, edit_src: Tensor, p: Tensor) -> Tensor:
-    """Carry an edit of the source embedding into the target's coordinates, through a rotation fitted on the anchors only."""
-    k = Phi_src.shape[1]
+def cross_modal_error(Phi1: Tensor, house1: Tensor, p1: Tensor, Phi2: Tensor, house2: Tensor, p2: Tensor) -> float:
+    """RMS distance, after the best rotation, between the embeddings of two observations of one house with independent nuisances."""
+    n_houses, k = int(house1.max()) + 1, Phi1.shape[1]
+
+    def house_means(Phi: Tensor, house: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        p_house = t.zeros(n_houses, dtype=t.float64).index_add(0, house, p.double())
+        sums = t.zeros(n_houses, k, dtype=t.float64).index_add(0, house, p.double()[:, None] * Phi.double())
+        return sums / p_house[:, None], p_house
+
+    means1, p_house = house_means(Phi1, house1, p1)
+    means2, _ = house_means(Phi2, house2, p2)
+    C = (p_house[:, None] * means1).T @ means2
+    lengths = (p1 * Phi1.double().square().sum(1)).sum() + (p2 * Phi2.double().square().sum(1)).sum()
+    return float((lengths - 2 * t.linalg.svdvals(C).sum()).clamp_min(0).sqrt())
+
+
+if MAIN:
+    tests.test_cross_modal_error(cross_modal_error)
+
+# %%
+
+if MAIN:
+    PAIR_COUNTS = (3_000, 10_000, 100_000, 1_000_000, 10_000_000)
+    Pi_text, house_text, _ = utils.nuisance_world(Pi_state, 4, 0.0)  # good views: nothing but the house is shared
+    p_text = Pi_text.sum(1)
+    
+    def modality_gap(Pi_photo: Tensor, Pi_description: Tensor, house_photo: Tensor) -> float:
+        """The error between the best photo observer and the best description observer for two tables of pairs."""
+        photo, description = spectral_embedding(Pi_photo, 3)[0], spectral_embedding(Pi_description, 3)[0]
+        return cross_modal_error(photo, house_photo, Pi_photo.sum(1), description, house_text, p_text)
+    
+    gaps, floors = {}, {}
+    print(f"{'colour copied':>13} " + "".join(f"{n:>12,}" for n in PAIR_COUNTS) + f"{'exact tables':>14}{'squared':>9}")
+    for shared in (0.0, 0.5, 0.65, 0.7, 0.8):
+        Pi_photo, house_photo, _ = utils.nuisance_world(Pi_state, 4, shared)
+        gaps[shared] = [
+            [modality_gap(utils.sample_pairs(Pi_photo, n, seed), utils.sample_pairs(Pi_text, n, 1000 + seed), house_photo) for seed in range(30)]
+            for n in PAIR_COUNTS
+        ]
+        floors[shared] = modality_gap(Pi_photo, Pi_text, house_photo)
+        print(f"{shared:>13.0%} " + "".join(f"{np.median(errors):>12.3f}" for errors in gaps[shared]) + f"{floors[shared]:>14.3f}{floors[shared] ** 2:>9.2f}")
+    utils.plot_modality_gap(PAIR_COUNTS, gaps, floors)
+
+# %%
+
+def anchor_accuracy(Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, partners: Tensor) -> float:
+    """Fit a rotation from source rows `anchors` to target rows `partners`. How often is another state's nearest target row its own?"""
+    n, k = Phi_src.shape
     if len(anchors) < k:
-        raise ValueError(f"need at least k = {k} anchor states to fix a rotation, got {len(anchors)}")
-    Q = weighted_procrustes(Phi_tgt[anchors], Phi_src[anchors], p[anchors])
-    return edit_src.double() @ Q.T
-
-
-def edit_landing_accuracy(Phi_tgt: Tensor, start: Tensor, goal: Tensor, edit_tgt: Tensor) -> float:
-    """The exact state oracle: the fraction of edits whose start embedding plus edit has the goal as its nearest state."""
-    landed = Phi_tgt[start].double() + edit_tgt.double()
-    nearest = t.cdist(landed, Phi_tgt.double()).argmin(1)
-    return float((nearest == goal).double().mean())
+        raise ValueError(f"need at least k = {k} anchors to fix a rotation, got {len(anchors)}")
+    Q = weighted_procrustes(Phi_tgt[partners], Phi_src[anchors], p[anchors])
+    others = t.tensor([state for state in range(n) if state not in set(anchors.tolist())])
+    nearest = t.cdist(Phi_src[others].double() @ Q.T, Phi_tgt.double()).argmin(1)
+    return float((nearest == others).double().mean())
 
 
 if MAIN:
-    tests.test_transport_edit(transport_edit)
-    tests.test_edit_landing_accuracy(edit_landing_accuracy)
-
-# %%
-
-def compare_transport(
-    Phi_src: Tensor, Phi_tgt: Tensor, p: Tensor, anchors: Tensor, shuffled_anchors: Tensor, directions: Tensor
-) -> dict[str, float]:
-    """Score the same ordered non-anchor edits with a real fit, shuffled fit, length control and no map."""
-    start, goal = utils.edit_pairs(len(p), anchors)
-    edit = Phi_src[goal] - Phi_src[start]
-    shuffled = Phi_tgt.clone()
-    shuffled[anchors] = Phi_tgt[shuffled_anchors]
-    random_edit = directions / directions.norm(dim=-1, keepdim=True) * edit.norm(dim=-1, keepdim=True)
-    candidates = {
-        "real map": transport_edit(Phi_src, Phi_tgt, anchors, edit, p),
-        "shuffled anchors": transport_edit(Phi_src, shuffled, anchors, edit, p),
-        "random edit": transport_edit(Phi_src, Phi_tgt, anchors, random_edit, p),
-        "untransported": edit,
-    }
-    return {name: edit_landing_accuracy(Phi_tgt, start, goal, candidate) for name, candidate in candidates.items()}
-
-
-if MAIN:
-    tests.test_compare_transport(compare_transport)
+    tests.test_anchor_accuracy(anchor_accuracy)
 
 # %%
 
 if MAIN:
-    def transport_inputs(seed: int, sigma: float, k: int = 3, n_anchors: int = 8):
-        """Keep the anchor set and random coordinates paired across changes to sigma."""
-        Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
-        Phi_src, _ = spectral_embedding(Pi1, k)
-        Phi_tgt, _ = spectral_embedding(Pi2, k)
-        generator = make_generator(seed + 1)
-        Phi_tgt = Phi_tgt @ utils.random_rotation(k, generator)
-        anchors = t.randperm(30, generator=generator)[:n_anchors]
-        return Phi_src, Phi_tgt, Pi1.sum(1), anchors, generator
-    # Trace one edit from seed 0. Neither state 1 nor state 2 is an anchor.
-    for sigma in (0.0, 0.2):
-        src, tgt, weights, anchors, _ = transport_inputs(0, sigma)
-        landed = tgt[1] + transport_edit(src, tgt, anchors, src[2] - src[1], weights)
-        nearest = (tgt - landed).norm(dim=1).argmin()
-        print(f"sigma = {sigma}, edit 1 -> 2, nearest target state = {nearest.item()}")
-
-# %%
-
-if MAIN:
-    def transport_trial(seed: int, sigma: float, k: int = 3, n_anchors: int = 8) -> dict[str, float]:
-        """One world pair with the same held-out edits in every condition."""
-        src, tgt, p, anchors, generator = transport_inputs(seed, sigma, k, n_anchors)
-        shuffled_anchors = anchors[t.randperm(len(anchors), generator=generator)]
-        n_held = len(p) - len(anchors)
-        directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
-        scores = compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
-        scores["anchors in place"] = int((shuffled_anchors == anchors).sum())  # the shuffle can leave some where they were
-        start, goal = utils.edit_pairs(len(p), anchors)
-        mapped_goal = transport_edit(src, tgt, anchors, src[goal], p)  # rotate the goal's own embedding
-        scores["goal directly"] = edit_landing_accuracy(tgt, start, goal, mapped_goal - tgt[start])  # start + this = mapped goal
-        return scores
-    # First average within each world, then give each world the same weight.
-    names = ("real map", "shuffled anchors", "random edit", "untransported", "goal directly")
-    print(f"{'sigma':>6}  " + "  ".join(f"{name:>16}" for name in names))
+    mapped = {}
+    print(f"{'sigma':>6}{'3 anchors':>11}{'4':>7}{'8':>7}{'16':>7}{'shuffled':>10}{'median misalignment':>21}{'correlation with accuracy':>27}")
     for sigma in (0.0, 0.1, 0.2, 0.4):
-        trials = [transport_trial(seed, sigma) for seed in range(10)]
-        print(f"{sigma:>6}  " + "  ".join(f"{np.mean([trial[name] for trial in trials]):>16.2f}" for name in names))
-    # Why isn't the shuffled fit at chance? Sort 60 worlds by the number of anchors that the shuffle left in place.
-    trials = [transport_trial(seed, 0.0) for seed in range(60)]
-    print("Shuffled anchors at sigma = 0, by the number of anchors that stayed in place:")
-    for label, low, high in (("none", 0, 0), ("one", 1, 1), ("two or more", 2, 8)):
-        scores = [trial["shuffled anchors"] for trial in trials if low <= trial["anchors in place"] <= high]
-        print(f"  {label:<12} {len(scores)} worlds, mean {np.mean(scores):.3f}, range {min(scores):.3f} to {max(scores):.3f}")
-    tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
+        table, errors = [], []
+        for seed in range(30):
+            Pi1, Pi2 = utils.edit_world_pair(seed, 30, sigma)
+            generator = make_generator(seed + 1)
+            source, target = spectral_embedding(Pi1, 3)[0], spectral_embedding(Pi2, 3)[0] @ utils.random_rotation(3, generator)
+            weights, order = Pi1.sum(1), t.randperm(30, generator=generator)
+            row = [anchor_accuracy(source, target, weights, order[:n], order[:n]) for n in (3, 4, 8, 16)]
+            table.append([*row, anchor_accuracy(source, target, weights, order[:8], order[:8].roll(1))])
+            errors.append(misalignment(target, source, weights))
+        mapped[sigma] = (errors, [row[2] for row in table])
+        means = np.mean(table, axis=0)
+        correlation = f"{np.corrcoef(*mapped[sigma])[0, 1]:.2f}" if sigma else "-"
+        print(f"{sigma:>6}{means[0]:>11.2f}{means[1]:>7.2f}{means[2]:>7.2f}{means[3]:>7.2f}{means[4]:>10.2f}{np.median(errors):>21.2f}{correlation:>27}")
+    utils.plot_anchor_accuracy(mapped)
 
 # %%
 

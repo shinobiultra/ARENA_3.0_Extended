@@ -483,93 +483,6 @@ def test_worst_change(student_fn, min_share: float = 0.95):
     print("All tests in `test_worst_change` passed!")
 
 
-def _transport_setup(seed: int = 0, n: int = 30, k: int = 3, sigma: float = 0.2, n_anchors: int = 8):
-    """Two observers of one world; the target's embedding is rotated so that the map is not the identity."""
-    Pi1, Pi2 = utils.edit_world_pair(seed, n, sigma)
-    H1, _ = _oracle_embedding(Pi1, k)
-    H2, _ = _oracle_embedding(Pi2, k)
-    g = utils.make_generator(seed + 1)
-    Phi_src = t.from_numpy(H1)
-    Phi_tgt = t.from_numpy(H2) @ utils.random_rotation(k, g)
-    anchors = t.randperm(n, generator=g)[:n_anchors]
-    return Pi1.sum(1), Phi_src, Phi_tgt, anchors, g
-
-
-def test_transport_edit(student_fn):
-    p, Phi_src, Phi_tgt, anchors, _ = _transport_setup(0, sigma=0.2)
-    start, goal = utils.edit_pairs(len(p), anchors)
-    edit_src = Phi_src[goal] - Phi_src[start]
-    out = student_fn(Phi_src, Phi_tgt, anchors, edit_src, p)
-    assert out.shape == edit_src.shape, f"one transported edit per source edit, expected {tuple(edit_src.shape)}, got {tuple(out.shape)}"
-    # independent oracle: scipy Procrustes on the anchors, rows scaled by sqrt(p)
-    w = np.sqrt(p[anchors].numpy())[:, None]
-    R, _ = scipy.linalg.orthogonal_procrustes(w * Phi_src[anchors].numpy(), w * Phi_tgt[anchors].numpy())
-    assert np.allclose(out.numpy(), edit_src.numpy() @ R, atol=1e-8), (
-        "the edit should be carried through the p-weighted Procrustes map fitted on the anchor states only"
-    )
-    one = student_fn(Phi_src, Phi_tgt, anchors, edit_src[0], p)
-    assert one.shape == edit_src[0].shape and t.allclose(one, out[0]), "a single edit vector `[k]` should work too"
-    # an exact rotated copy: the edit becomes Q0 @ edit and the map is recovered from the anchors alone
-    Q0 = utils.random_rotation(3, utils.make_generator(5))
-    exact = student_fn(Phi_src, Phi_src @ Q0.T, anchors, edit_src, p)
-    assert t.allclose(exact, edit_src @ Q0.T, atol=1e-9), "for an exact rotated copy the edit should be rotated by the same Q"
-    try:
-        student_fn(Phi_src, Phi_tgt, anchors[:2], edit_src, p)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("fewer anchors than dimensions k cannot fix a rotation: raise ValueError")
-    print("All tests in `test_transport_edit` passed!")
-
-
-def _check_euclidean(student_fn):
-    # From the origin, (1, 1) is nearer than (1.5, 0) in L2, but farther in L1.
-    table = t.tensor([[10.0, 10.0], [1.0, 1.0], [1.5, 0.0]], dtype=t.float64)
-    assert student_fn(table, t.tensor([0]), t.tensor([1]), -table[:1]) == 1, (
-        "Use Euclidean distance. From the origin, (1, 1) is sqrt(2) away and (1.5, 0) is 1.5 away."
-    )
-
-
-def test_edit_landing_accuracy(student_fn):
-    _check_euclidean(student_fn)
-    n, k = 12, 2
-    Phi = t.randn(n, k, generator=utils.make_generator(0), dtype=t.float64)
-    start, goal = utils.edit_pairs(n, t.tensor([0]))
-    exact = Phi[goal] - Phi[start]
-    assert student_fn(Phi, start, goal, exact) == 1.0, "the exact edit lands on the goal state"
-    assert student_fn(Phi, start, goal, t.zeros_like(exact)) < 0.2, "no edit leaves the embedding at its start state, not the goal"
-    wrong = student_fn(Phi, start, goal, exact + 100.0)
-    assert wrong < 0.2, "far from every state it lands on the nearest state, which is rarely the goal"
-    half = exact.clone()
-    half[: len(half) // 2] = 0.0
-    assert abs(student_fn(Phi, start, goal, half) - 0.5) < 1e-6, "accuracy is the fraction of edits whose nearest state is the goal"
-    # Both edits miss their exact goals. Only the first lands nearest its goal.
-    table = t.tensor([[0.0], [1.0], [1.4], [3.0]], dtype=t.float64)
-    edits = t.tensor([[0.9], [1.3]], dtype=t.float64)
-    score = student_fn(table, t.tensor([0, 0]), t.tensor([1, 1]), edits)
-    assert abs(float(score) - 0.5) < 1e-6, (
-        "Score against all target rows. The edit to 0.9 lands nearest 1.0, but the edit to 1.3 lands nearest 1.4."
-    )
-    print("All tests in `test_edit_landing_accuracy` passed!")
-
-
-def test_edit_transport_controls(transport_fn, accuracy_fn):
-    """The real map beats the shuffled-anchor and random-edit controls, with the margins the lesson shows."""
-    _check_euclidean(accuracy_fn)
-    real, shuffled, rand = [], [], []
-    for seed in range(8):
-        p, Phi_src, Phi_tgt, anchors, g = _transport_setup(seed, sigma=0.05)
-        start, goal = utils.edit_pairs(len(p), anchors)
-        edit = Phi_src[goal] - Phi_src[start]
-        real.append(accuracy_fn(Phi_tgt, start, goal, transport_fn(Phi_src, Phi_tgt, anchors, edit, p)))
-        bad = utils.shuffle_anchor_pairing(Phi_tgt, anchors, g)
-        shuffled.append(accuracy_fn(Phi_tgt, start, goal, transport_fn(Phi_src, bad, anchors, edit, p)))
-        rand.append(accuracy_fn(Phi_tgt, start, goal, transport_fn(Phi_src, Phi_tgt, anchors, utils.random_edit_like(edit, g), p)))
-    r, s, c = (sum(x) / len(x) for x in (real, shuffled, rand))
-    assert r > 0.8 and r > s + 0.5 and r > c + 0.6, f"real {r:.2f}, shuffled anchors {s:.2f}, random edit {c:.2f}"
-    print(f"All tests in `test_edit_transport_controls` passed! (real {r:.2f}, shuffled anchors {s:.2f}, random edit {c:.2f})")
-
-
 def test_nuisance_share(student_fn):
     n_state, n_nuis = 6, 4
     Pi_state = _random_kernel(n_state, 11)
@@ -620,40 +533,83 @@ def test_nuisance_share(student_fn):
     print("All tests in `test_nuisance_share` passed!")
 
 
-def test_compare_transport(student_fn):
-    """Use a separate SciPy fit and brute-force nearest neighbours for all four conditions."""
-    hints = {
-        "real map": "Fit only the matching anchors with their weights. Score all ordered pairs of non-anchors.",
-        "shuffled anchors": "Shuffle the target anchor rows for the fit only. Score against the original target.",
-        "random edit": "Use the supplied source directions, match each edit's own length and apply the real rotation.",
-        "untransported": "Keep each original source edit. Add it to the target start without a fitted map.",
-    }
-    for seed, n, k, sigma in [(0, 14, 2, 0.0), (1, 21, 3, 0.2), (5, 28, 4, 0.4)]:
-        p, source, target, anchors, generator = _transport_setup(seed, n=n, k=k, sigma=sigma, n_anchors=k + 3)
-        shuffled = anchors[t.randperm(len(anchors), generator=generator)]
-        held = sorted(set(range(n)) - set(anchors.tolist()))
-        start, goal = np.array([(a, b) for a in held for b in held if a != b]).T
-        directions = t.randn(len(start), k, generator=generator, dtype=t.float64)
-        args = (source, target, p, anchors, shuffled, directions)
-        snapshots = [v.clone() for v in args]
-        got = student_fn(*args)
-        assert all(t.equal(v, old) for v, old in zip(args, snapshots)), "Keep the original inputs for the other controls."
-        assert isinstance(got, dict) and got.keys() == hints.keys(), f"Return the four fractions under {list(hints)}."
-        src, tgt = source.numpy(), target.numpy()
-        weights = np.sqrt(p[anchors].numpy())[:, None]
-        mapped = []
-        for partner in (anchors, shuffled):
-            rotation, _ = scipy.linalg.orthogonal_procrustes(weights * src[anchors.numpy()], weights * tgt[partner.numpy()])
-            mapped.append(rotation)
-        real, bad = mapped
-        edits = src[goal] - src[start]
-        radii = np.linalg.norm(edits, axis=1) / np.linalg.norm(directions.numpy(), axis=1)
-        random = directions.numpy() * radii[:, None]
-        for name, changes in zip(hints, (edits @ real, edits @ bad, random @ real, edits)):
-            landed = tgt[start] + changes
-            nearest = np.square(landed[:, None, :] - tgt).sum(axis=2).argmin(axis=1)
-            want = np.mean(nearest == goal)
-            assert abs(float(got[name]) - want) < 1e-6, (
-                f"{name}, seed {seed}: got {float(got[name]):.4f}, expected {want:.4f}. {hints[name]}"
+def _two_modalities(seed: int, k: int, n_houses: int = 6, n1: int = 3, n2: int = 4):
+    """Two random embedding tables of one set of houses, with unequal weights and shuffled rows."""
+    g = utils.make_generator(seed)
+    p_house = t.rand(n_houses, generator=g, dtype=t.float64) + 0.1
+    p_house /= p_house.sum()
+    tables = []
+    for n in (n1, n2):
+        within = t.rand(n_houses, n, generator=g, dtype=t.float64) + 0.1
+        weights = (p_house[:, None] * within / within.sum(1, keepdim=True)).flatten()
+        house = t.arange(n_houses).repeat_interleave(n)
+        Phi = (t.randn(n_houses, k, generator=g, dtype=t.float64) + 0.3)[house] + 0.7 * t.randn(n_houses * n, k, generator=g, dtype=t.float64)
+        order = t.randperm(len(house), generator=g)
+        tables += [Phi[order], house[order], weights[order]]
+    return tables
+
+
+def _oracle_cross_modal_error(Phi1, house1, p1, Phi2, house2, p2) -> float:
+    """Write out every (photo, description) combination of one house and solve one weighted Procrustes problem."""
+    p_house = {int(z): float(p1[house1 == z].sum()) for z in house1.unique()}
+    pairs = [(i, j) for i in range(len(house1)) for j in range(len(house2)) if house1[i] == house2[j]]
+    w = np.sqrt([float(p1[i] * p2[j]) / p_house[int(house1[i])] for i, j in pairs])[:, None]
+    A, B = w * Phi1.numpy()[[i for i, _ in pairs]], w * Phi2.numpy()[[j for _, j in pairs]]
+    R, _ = scipy.linalg.orthogonal_procrustes(B, A)
+    return float(np.linalg.norm(A - B @ R))
+
+
+def test_cross_modal_error(student_fn):
+    for seed, k in [(0, 1), (1, 2), (2, 3), (3, 3)]:
+        tables = _two_modalities(seed, k)
+        got, want = float(student_fn(*tables)), _oracle_cross_modal_error(*tables)
+        assert abs(got - want) < 1e-8, (
+            f"error {got:.4f}, expected {want:.4f} (k = {k}). Average within each house with weights that sum to 1, weight the houses in C, use singular values, take the root"
+        )
+    # the two observers use different axes, and one of them may be mirrored
+    Phi1, house1, p1, Phi2, house2, p2 = _two_modalities(4, 3)
+    turned = Phi2 @ t.from_numpy(_random_rotation(3, 5)) @ t.diag(t.tensor([1.0, 1.0, -1.0], dtype=t.float64))
+    assert abs(float(student_fn(Phi1, house1, p1, turned, house2, p2)) - float(student_fn(Phi1, house1, p1, Phi2, house2, p2))) < 1e-9, (
+        "turning the axes of one observer should not change the error"
+    )
+    # one observation per house: the ordinary misalignment, and 0 for a rotated copy
+    house = t.arange(24)
+    uniform = t.full((24,), 1 / 24, dtype=t.float64)
+    splits = utils.two_splits()
+    assert float(student_fn(splits, house, uniform, splits.flip(1), house, uniform)) < 1e-6, "swapping the two axes is a rotation (with a reflection)"
+    assert abs(float(student_fn(splits[:, :1], house, uniform, splits[:, 1:], house, uniform)) - 2**0.5) < 1e-9, "two unrelated splits: the error is sqrt(2)"
+    print("All tests in `test_cross_modal_error` passed!")
+
+
+def test_anchor_accuracy(student_fn):
+    n, k = 12, 3
+    g = utils.make_generator(0)
+    p = t.rand(n, generator=g, dtype=t.float64) ** 3 + 0.01
+    p /= p.sum()
+    source = t.randn(n, k, generator=g, dtype=t.float64)
+    Q0 = t.from_numpy(_random_rotation(k, 1))
+    anchors = t.tensor([7, 2, 10, 4])
+    assert student_fn(source, source @ Q0.T, p, anchors, anchors) == 1.0, "for a rotated copy, four anchors should bring every other state to its partner"
+    seen = set()
+    for seed in range(12):  # noisy targets, with the right partners and with shuffled ones
+        target = source @ Q0.T + 0.6 * t.randn(n, k, generator=utils.make_generator(10 + seed), dtype=t.float64)
+        for partners in (anchors, anchors.roll(1)):
+            before = source.clone(), target.clone()
+            got = float(student_fn(source, target, p, anchors, partners))
+            assert t.equal(source, before[0]) and t.equal(target, before[1]), "leave the inputs as they are"
+            w = np.sqrt(p[anchors].numpy())[:, None]
+            R, _ = scipy.linalg.orthogonal_procrustes(w * source[anchors].numpy(), w * target[partners].numpy())
+            others = [z for z in range(n) if z not in anchors.tolist()]
+            hits = [int(np.linalg.norm(target.numpy() - source[z].numpy() @ R, axis=1).argmin()) == z for z in others]
+            assert abs(got - np.mean(hits)) < 1e-6, (
+                f"accuracy {got:.3f}, expected {np.mean(hits):.3f}. Fit on the anchors with weights p[anchors], score only the other states, and search the whole target table"
             )
-    print("All tests in `test_compare_transport` passed!")
+            seen.add(got)
+    assert len(seen) > 3
+    try:
+        student_fn(source, source, p, anchors[:2], anchors[:2])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("two anchors can't fix a rotation in three dimensions: raise ValueError")
+    print("All tests in `test_anchor_accuracy` passed!")
