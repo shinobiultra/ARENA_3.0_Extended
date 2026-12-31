@@ -10,7 +10,9 @@ An optional 4½–6 hour laboratory sequence, plus research challenges. The budg
 
 ## Paper club and spaced retrieval
 
-Read the first link in each row after committing a prediction. Consult the second when arguing the strongest rival. Day numbers count from each lab. Cover the last column during recall. Save a version of the argument that would change your proposed experiment.
+<details><summary>Open the recall questions after making your predictions</summary>
+
+Read the first link in each row. Consult the second when arguing the strongest rival. Day numbers count from each lab. Cover the last column during recall. Save a version of the argument that would change your proposed experiment.
 
 | Readings | Day 2, from memory | Day 9, contrast | Day 30, transfer and minimum answer |
 |---|---|---|---|
@@ -19,6 +21,8 @@ Read the first link in each row after committing a prediction. Consult the secon
 | [Decomposing the Dark Matter of Sparse Autoencoders](https://arxiv.org/abs/2410.14670) • [Karvonen et al., SAEBench](https://arxiv.org/abs/2503.09532) | What does averaging opposite perpendicular errors remove? | Predict a case where a random direction improves readout. | Test a nonlinear downstream reader. Preserve the signed pre-threshold diagnostics, report threshold crossings separately and resample scene families. |
 | [Radford et al., CLIP](https://proceedings.mlr.press/v139/radford21a.html) • [Huh et al., The Platonic Representation Hypothesis](https://proceedings.mlr.press/v235/huh24a.html) | Why can equal calibration performance conceal incompatible edits? | Compare matched neighborhoods, aligned vectors and equivalent interventions. | Remove an attribute combination from calibration. Exhibit a null direction, add a separating pair and test against actual rerenders. |
 | [Geiger et al., Causal Abstractions of Neural Networks](https://arxiv.org/abs/2106.02997) • [Delta on coordinate systems](../../Frontier/Equivalence.md) | State the intervention including its complement. | Contrast matching the donor label with matching a counterfactual. | Design a test where an unrelated attribute reliably drives the answer. Preserve residuals, use a physical control and repeat on the decorrelated model. |
+
+</details>
 
 ## Instructor notes
 
