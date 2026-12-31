@@ -29,7 +29,8 @@ def organism_pairs(organism: dict, repeats: int, seed: int, copy_direction: t.Te
     """All 16 base/source variable pairs, each with fresh independent nuisances.
 
     `copy_direction` (default: the rotation's third column) is the neural direction that carries the
-    unused copy of R. The readout never reads it.
+    extra copy of R. The readout ignores the default direction. A direction that overlaps the used
+    feature does reach the readout, through that overlap.
     """
     variables = t.tensor(list(itertools.product((0, 1), repeat=2)))
     base_variables = variables.repeat_interleave(4, 0).repeat(repeats, 1)
@@ -43,7 +44,7 @@ def organism_pairs(organism: dict, repeats: int, seed: int, copy_direction: t.Te
     def encode(values):
         latent = t.randn(len(values), rotation.shape[0], dtype=t.float64, generator=generator)
         latent[:, :2] = 2 * values - 1
-        latent[:, 2] = latent[:, 0]  # Perfectly predictive; the readout ignores this column.
+        latent[:, 2] = latent[:, 0]  # A second copy of R, written along directions[:, 2].
         return latent @ directions.T
 
     return {
@@ -171,6 +172,7 @@ def native_metrics(logits, pairs, rows, names, native_logits) -> dict:
     `both_native_correct_cross_changed` keeps only pairs where GPT-2 answers both the base prompt and
     the explicit counterfactual prompt correctly; `native_wrong_cross_changed` is the rest.
     """
+    logits, native_logits = logits.cpu(), native_logits.cpu()
     targets = t.tensor([names[p["target"]] for p in pairs])
     base = t.tensor([p["base"] for p in pairs])
     source = t.tensor([p["source"] for p in pairs])
@@ -203,3 +205,34 @@ def native_metrics(logits, pairs, rows, names, native_logits) -> dict:
     )
     result["native_prompt_accuracy"] = float(native_correct.float().mean())
     return result
+
+
+# ---------------------------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------------------------
+
+
+def plot_who_answers(counts: dict[str, t.Tensor]) -> None:
+    """One panel per kind of source: whose name GPT-2 says after the copy, at each depth."""
+    import matplotlib.pyplot as plt
+
+    labels = ["the base's answer (Mary)", "the base's other name (John)", "the source's answer (James)", "something else"]
+    colors = ["#487d9b", "#bf4c28", "#e3a93c", "#d5dbe1"]
+    fig, axes = plt.subplots(1, len(counts), figsize=(12, 4.2), sharey=True, constrained_layout=True)
+    for ax, (title, table) in zip(axes, counts.items()):
+        bottom = t.zeros(len(table))
+        for column, (label, color) in enumerate(zip(labels, colors)):
+            height = table[:, column].float()
+            ax.bar(range(len(table)), height, bottom=bottom, color=color, width=0.92, label=label)
+            for depth, value in enumerate(height.tolist()):
+                if value >= 4:
+                    ax.text(depth, float(bottom[depth]) + value / 2, f"{value:.0f}", ha="center", va="center", fontsize=8,
+                            color="white" if column < 2 else "#182c3a")
+            bottom = bottom + height
+        ax.grid(False)
+        ax.set(title=title, xlabel="Vector copied at the input of block", xticks=range(len(table)))
+    axes[0].set_ylabel(f"Pairs (of {int(table.sum(1)[0])})")
+    handles, names = axes[0].get_legend_handles_labels()
+    fig.legend(handles, names, loc="outside lower center", ncols=4, frameon=False)
+    fig.suptitle("Whose name does GPT-2 say?")
+    plt.show()
