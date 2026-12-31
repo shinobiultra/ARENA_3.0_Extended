@@ -61,6 +61,12 @@ WRONG = [
     ("rule_or_table", "unseen[start, moment]", "unseen[:, -1]"),
     ("rule_or_table", ">= learned", ">= 0.9"),
     ("rule_or_table", ">= learned", ">= 0.95"),
+    ("rule_or_table", '("control", ALL_PAIRS)', '("control", None)'),
+    (
+        "rule_or_table",
+        "moment = (seen >= learned).float().argmax(-1)",
+        "moment = (seen >= learned).float().argmax(-1) if not result else moment",
+    ),
     ("rule_or_table", "(seen >= learned)", "(run.accuracy.amin(-1) >= learned)"),
     ("rule_or_table", "run.accuracy[..., CAPITAL]", "run.accuracy[..., FIRST]"),
     ("rule_or_table", "run.unseen_accuracy[..., CAPITAL]", "run.unseen_accuracy.mean(-1)"),
