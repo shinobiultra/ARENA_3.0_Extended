@@ -2682,13 +2682,14 @@ We load GPT-2 Small *without* folding its layernorm into the following matrices,
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
-gpt2 = HookedTransformer.from_pretrained(
-    "gpt2", revision=GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+gpt2 = TransformerBridge.boot_transformers(
+    "gpt2", revision=GPT2_REVISION, device="cpu"
 )
-gpt2.requires_grad_(False)
+gpt2.enable_compatibility_mode(fold_ln=False, center_writing_weights=False, center_unembed=False)
+gpt2.eval().requires_grad_(False)
 sink_texts = [
     "The history of the Roman Empire spans many centuries, and its influence on law, language and architecture is still visible today.",
     "In 1969 the first humans walked on the Moon, a feat that required thousands of engineers working for almost a decade.",

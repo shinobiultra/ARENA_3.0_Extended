@@ -808,7 +808,7 @@ r'''
 ### The residual stream, layer by layer
 
 Matching logits says nothing about the insides, and interpretability reads the insides. If a model's logits match at the end, did every layer match along the way? To find out, we need to compare **the residual stream entering each
-block**. One subtlety: TransformerLens, by default, **folds** each LayerNorm's weights into the matrices that follow it and **centres** every weight that writes into the residual stream, so that each write has mean zero over the
+block**. One subtlety: in compatibility mode, TransformerLens **folds** each LayerNorm's weights into the matrices that follow it and **centres** every weight that writes into the residual stream, so that each write has mean zero over the
 768 dimensions.
 That changes the residual stream by a constant (the same number added to all its dimensions) at every position, which the next LayerNorm removes, so the model's output is unchanged.
 '''
@@ -883,23 +883,25 @@ The test should print `All tests in test_layerwise_parity passed!`.
 r'''
 ## GPT-2 in TransformerLens against Hugging Face
 
-We load GPT-2 Small at a pinned revision in Hugging Face and compare it with two TransformerLens versions. One uses the default processing (folding LayerNorm and centring the weights). The other keeps the weights as released.
+We load GPT-2 Small at a pinned revision in Hugging Face and compare it with two ways of running the same checkpoint in TransformerLens 4. In compatibility mode the default settings fold LayerNorm and centre the weights. We turn off those three switches in the second run. Both runs fold value biases into the attention output bias.
 
-**Make a prediction first:** on this 22-token prompt, will the default TransformerLens model match Hugging Face's raw logits to within 1e-3, its top-1 predictions, both or neither?
+**Make a prediction first:** on this 22-token prompt, will the centred TransformerLens model match Hugging Face's raw logits to within 1e-3, its top-1 predictions, both or neither?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 gpt2_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=utils.GPT2_REVISION)
 hf_gpt2 = AutoModelForCausalLM.from_pretrained("gpt2", revision=utils.GPT2_REVISION).eval()
-tl_default = HookedTransformer.from_pretrained("gpt2", revision=utils.GPT2_REVISION, device="cpu")
-tl_raw = HookedTransformer.from_pretrained(
-    "gpt2", revision=utils.GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+tl_default = TransformerBridge.boot_transformers("gpt2", revision=utils.GPT2_REVISION, device="cpu")
+tl_default.enable_compatibility_mode()
+tl_raw = TransformerBridge.boot_transformers(
+    "gpt2", revision=utils.GPT2_REVISION, device="cpu"
 )
+tl_raw.enable_compatibility_mode(fold_ln=False, center_writing_weights=False, center_unembed=False)
 prompt = "The Eiffel Tower is in Paris, and the Louvre museum is also in the city of Paris."
 gpt2_tokens = gpt2_tokenizer(prompt, return_tensors="pt")["input_ids"]
 with t.no_grad():
@@ -908,8 +910,8 @@ with t.no_grad():
     tl_logits_raw, cache_raw = tl_raw.run_with_cache(gpt2_tokens)
 print(f"{gpt2_tokens.shape[1]} tokens")
 print(pd.DataFrame({
-    "default TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
-    "no processing": compare_logits(hf_out.logits, tl_logits_raw),
+    "centred TransformerLens": compare_logits(hf_out.logits, tl_logits_default),
+    "no centring": compare_logits(hf_out.logits, tl_logits_raw),
 }).map("{:.3g}".format))
 
 # ! CELL TYPE: markdown
@@ -921,7 +923,7 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">22 tokens
-                default TransformerLens no processing
+                centred TransformerLens no centring
 max_abs_logit                       134      0.000137
 max_abs_logprob                 9.3e-05       6.1e-05
 top1                                  1             1
@@ -933,8 +935,8 @@ Which operation could change every logit at a position without changing any of i
 <details>
 <summary>Answer</summary>
 
-The raw logits of the default TransformerLens model differ from Hugging Face's by up to 134, so they don't match to 1e-3. Yet the two models agree on every top-1 prediction, and after `log_softmax` the largest difference is 9.3e-5 (the KL is 6.6e-11).
-TransformerLens centres the unembedding by default, subtracting the same number from every logit at a position. Softmax cancels that shift. Without processing, the raw logits are within 1.4e-4 of Hugging Face's.
+The raw logits of the centred TransformerLens model differ from Hugging Face's by up to 134, so they don't match to 1e-3. Yet the two models agree on every top-1 prediction, and after `log_softmax` the largest difference is 9.3e-5 (the KL is 6.6e-11).
+The first run centres the unembedding, subtracting the same number from every logit at a position. Softmax cancels that shift. With those three switches off, the raw logits are within 1.4e-4 of Hugging Face's.
 
 The KL divergences of 6.6e-11 and 1.6e-11 are consistent with very close agreement on this prompt. Raw logit differences alone would give a misleading picture.
 
@@ -951,9 +953,9 @@ hf_states = [hf_out.hidden_states[i] for i in range(12)]
 states_default = [cache_default[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
 states_raw = [cache_raw[f"blocks.{i}.hook_resid_pre"] for i in range(12)]
 curves = {
-    "default, as they are": layerwise_parity(hf_states, states_default, center=False),
-    "default, centred": layerwise_parity(hf_states, states_default, center=True),
-    "no processing": layerwise_parity(hf_states, states_raw, center=False),
+    "folded, as they are": layerwise_parity(hf_states, states_default, center=False),
+    "folded, centred": layerwise_parity(hf_states, states_default, center=True),
+    "no centring": layerwise_parity(hf_states, states_raw, center=False),
     "control: next layer": layerwise_parity(hf_states[:-1], states_raw[1:], center=False),
 }
 print(pd.DataFrame({name: pd.Series(values) for name, values in curves.items()}).iloc[[0, 3, 6, 9, 10]].map("{:.2e}".format))
@@ -975,7 +977,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   default, as they are default, centred no processing control: next layer
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   folded, as they are folded, centred no centring   control: next layer
 0              1.41e-02         4.38e-08      0.00e+00            1.13e+01
 3              4.28e-02         3.02e-07      2.00e-07            7.70e-02
 6              4.28e-02         1.20e-07      2.56e-07            3.98e-02
@@ -986,8 +988,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Uncentred, the default TransformerLens model is 1.4% off at block 0 and about 4.2% off from block 3 on, because of the constants its weight-centring adds to the residual stream. Centre both models' vectors and the difference falls to 4e-8 to 3e-7. The model without processing is within 3e-7 of Hugging Face's everywhere, which is float32 rounding: blocks 0 to 11 agree.
-The control that should fail, the wrong layer, doesn't look as bad as we'd like. Block 0 against block 1's input is off by 11 (the first block writes a lot), but from block 3 on the wrong layer is only 4% to 16% off, about as close as the default model's constants make the right layer look.
+Before we subtract the mean from each residual vector, the folded model is 1.4% off at block 0 and about 4.2% off from block 3 on, because of the constants its weight-centring adds to the residual stream. Centre both models' vectors and the difference falls to 4e-8 to 3e-7. The model without processing is within 3e-7 of Hugging Face's everywhere, which is float32 rounding: blocks 0 to 11 agree.
+The control that should fail, the wrong layer, doesn't look as bad as we'd like. Block 0 against block 1's input is off by 11 (the first block writes a lot), but from block 3 on the wrong layer is only 4% to 16% off, about as close as the folded model's constants make the right layer look.
 The residual stream changes slowly from layer to layer, so a wrong-layer control is a weak one when the right answer is a few percent. A check that can see a 1e-7 difference is what makes the control's 4% to 16% mean something.
 
 </details>

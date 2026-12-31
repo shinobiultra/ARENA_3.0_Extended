@@ -164,7 +164,7 @@ from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -772,8 +772,9 @@ with redirect_stdout(io.StringIO()):  # 12.3's solutions file prints its own qui
 import part3_mini_vlm_from_scratch.utils as vlm_utils
 
 REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # GPT-2 Small, as in 12.3
-gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device, revision=REVISION)
-gpt2.requires_grad_(False)
+gpt2 = TransformerBridge.boot_transformers("gpt2", device=device, revision=REVISION)
+gpt2.enable_compatibility_mode()
+gpt2.eval().requires_grad_(False)
 gpt2.tokenizer.pad_token = gpt2.tokenizer.eos_token  # prompts are right-padded with the end-of-text token
 siglip = vlm_utils.load_siglip(device)
 COLOURS = ANSWER_WORDS["colour"]
@@ -1187,7 +1188,8 @@ r'''
 > ```
 
 Freeze every parameter of the language model, then create one `AttnLoRA(model.blocks[layer].attn, r, alpha)` for each layer in `layers`.
-Keep them reachable from the model (`model.lora = nn.ModuleList(...)`) so that they appear in `model.parameters()`, and return that list.
+Register the list on the PyTorch module behind the bridge (`model.original_model.lora = nn.ModuleList(...)`).
+Check it appears in `model.parameters()` and return the list, which the bridge exposes as `model.lora`.
 Afterwards only the adapters' parameters may require gradients, and with `B = 0` the language model's logits must be unchanged.
 '''
 
@@ -1195,13 +1197,13 @@ Afterwards only the adapters' parameters may require gradients, and with `B = 0`
 # ! FILTERS: []
 # ! TAGS: []
 
-def add_language_lora(model: HookedTransformer, layers: list[int], r: int, alpha: float) -> nn.ModuleList:
+def add_language_lora(model: TransformerBridge, layers: list[int], r: int, alpha: float) -> nn.ModuleList:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     model.requires_grad_(False)
-    model.lora = nn.ModuleList([AttnLoRA(model.blocks[layer].attn, r, alpha) for layer in layers])
+    model.original_model.lora = nn.ModuleList([AttnLoRA(model.blocks[layer].attn, r, alpha) for layer in layers])
     return model.lora
     # END SOLUTION
 
@@ -1347,7 +1349,7 @@ Include every target, even vocabulary ID 0. Be careful about which position pred
 # ! TAGS: []
 
 @t.no_grad()
-def text_only_nll(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> float:
+def text_only_nll(model: TransformerBridge, tokens: Int[Tensor, "batch seq"]) -> float:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1636,7 +1638,14 @@ def layer_residuals(lm, proj, feats, Q) -> Float[Tensor, "layer batch seq d_mode
     """Residual stream before block 0 and after every block: 13 entries."""
     saved = {}
     names = [f"blocks.{i}.hook_resid_pre" for i in range(lm.cfg.n_layers)] + [f"blocks.{lm.cfg.n_layers - 1}.hook_resid_post"]
-    hooks = [(name, lambda act, hook: saved.__setitem__(hook.name, act.detach().clone())) for name in names]
+    # A bridge can report a canonical hook name different from the alias we requested.
+    def saver(name):
+        def save(act, hook):
+            saved[name] = act.detach().clone()
+
+        return save
+
+    hooks = [(name, saver(name)) for name in names]
     forward_with_hooks(lm, proj, feats, Q, hooks)
     return t.stack([saved[name] for name in names])
 
