@@ -113,7 +113,7 @@ We read the residual stream at the end of the passage list and ask whether the m
 
 ### 4️⃣ Who reads the walls?
 
-Something can be written in a network without anybody reading it. We change what is stored in different places and watch the solver's choice at a fork.
+We change what is stored in different places inside the solver, and watch which exit it takes at a fork.
 
 > ##### Learning Objectives
 >
@@ -143,9 +143,9 @@ Open questions, limits, and where to read about the same effects in larger model
 r'''
 ## Setup code
 
-Use a CUDA GPU with bfloat16 support. Our run took 18 minutes 27 seconds, including 265 seconds for the main training loop and 742 seconds for the quiz runs. The CPU fallback is slower. We generate the mazes here and train from scratch.
+Use a CUDA GPU with bfloat16 support. The whole notebook took «MIN» minutes on our laptop GPU (an RTX 5090), and most of that is training three small solvers: about «TRAIN» seconds each for the two with four blocks. We generate the mazes here and train from scratch, so there's nothing to download.
 
-Allow room for the whole process. The GPU scheduler measured a peak of 8,664 MiB (about 8.5 GiB) for the process. PyTorch reported 1.4 GiB at peak for the tensors it allocated.
+PyTorch reports a peak of «GIB» GiB for its tensors; a card with 6 GB is enough. Without a GPU the trainings would take hours.
 '''
 
 # ! CELL TYPE: code
@@ -153,12 +153,15 @@ Allow room for the whole process. The GPU scheduler measured a peak of 8,664 MiB
 # ! TAGS: []
 
 import math
+import os
 import random
 import sys
 import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # our sequences grow while we decode; this keeps PyTorch from hoarding memory
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -856,7 +859,7 @@ Does this mean the model can solve a whole maze?
 
 <details><summary>Answer</summary>
 
-Giving the correct token probability $1/2$ costs $-\log(1/2) \approx 0.693$ nats. The last 200 batches average 0.058. But every prediction saw a **correct prefix** from BFS.
+Giving the correct token probability $1/2$ costs $-\log(1/2) \approx 0.693$ nats. The last 200 batches average «LOSS». But every prediction saw a **correct prefix** from BFS.
 At test time a single wrong turn could lead to a prefix the solver has never seen in training.
 
 </details>
@@ -865,7 +868,7 @@ At test time a single wrong turn could lead to a prefix the solver has never see
 
 - A maze is a set of passages; breadth-first search gives the optimal path that all of our scoring uses, and loops give a maze more than one route.
 - The model reads the maze as an adjacency list, then the question, and writes the path. Only the answer is trained.
-- Over the last 200 batches the loss averaged 0.058 nats per path token. What happens when the solver has to supply its own prefix?
+- Over the last 200 batches the loss averaged «LOSS» nats per path token. What happens when the solver has to supply its own prefix?
 '''
 
 # ! CELL TYPE: markdown
@@ -1187,11 +1190,11 @@ Why is the second score for the swapped paths so important? And which of the thr
 
 <details><summary>Answer</summary>
 
-**Same paths, different judges.** Only 21 of 400 swapped paths are legal on the original maze, close to the 23 legal wall-blind walks. Score the *same paths* on the maze shown and 339 are legal. The list matters.
+**Same paths, different judges.** Only «SWO» of 400 swapped paths are legal on the original maze, close to the «WBL» legal wall-blind walks. Score the *same paths* on the maze shown and «SWS» are legal. The list matters.
 We still don't know whether the solver builds a map or looks up passages as needed.
 
-**What the mask buys.** With the right list and no mask, 350 of 400 paths are legal, 345 reach the target and 301 are optimal. That's 44 successful detours. Constraining the decoder guarantees legality on these connected mazes.
-Now 373 reach the target and 303 are optimal. The mask buys 28 more arrivals but just two more shortest paths.
+**What the mask buys.** With the right list and no mask, «LEG» of 400 paths are legal, «REA» reach the target and «OPT» are optimal. That's «DET» successful detours. Constraining the decoder guarantees legality on these connected mazes.
+Now «CRE» reach the target and «COP» are optimal. The mask buys «CR2» more arrivals but only «CO2» more shortest paths.
 
 **The shifts.** None of the four shifted batches contains a successful route. The two 6×6 shifts change connectivity **and** move the question to unfamiliar positions.
 Even the 5×5 mazes, whose cell tokens all occurred in training, give zero successes. The 7×7 mazes also introduce cells never seen as inputs.
@@ -1207,7 +1210,7 @@ We'd need a separate test to distinguish sensitivity to position from difficulty
 r'''
 ## Summary of 2️⃣
 
-- On 400 held-out mazes like the training ones, the solver produces 350 legal paths, 345 legal arrivals and 301 shortest paths.
+- On 400 held-out mazes like the training ones, the solver produces «LEG» legal paths, «REA» legal arrivals and «OPT» shortest paths.
 - The wall-blind baseline and the wrong-maze control say where the competence comes from: the paths follow the adjacency list that is shown.
 - The solver legally reached the goal on 0 of 400 mazes in each shifted batch. Changing grid size or the number of loops also changes the length of the list.
 '''
@@ -1662,7 +1665,7 @@ def twin_batch(twins, seed=5):
 # ! FILTERS: []
 # ! TAGS: [main]
 
-all_twins = find_twins(generate_puzzles(6000, seed=12, exclude=train_keys))
+all_twins = find_twins(generate_puzzles(7500, seed=12, exclude=train_keys))
 twins = [w for w in all_twins if w.ahead == 0][:200] + [w for w in all_twins if w.ahead >= 1][:200]
 b = twin_batch(twins)
 print(f"{len(all_twins)} twins found; we keep {sum(w.ahead == 0 for w in twins)} that change right at the fork and {sum(w.ahead >= 1 for w in twins)} that change further on.")
@@ -1708,7 +1711,7 @@ r'''
 You have a probe's 60 scores for maze A and its 60 scores for maze B (high means open). Only four pairs of cells differ: A has the two `lost` passages, B has the two `gained` ones.
 
 Boil each row of scores down to one number: the evidence that we're looking at maze A. Add up the scores of the two `lost` passages and subtract those of the two `gained` ones.
-A pair of twins is told apart correctly if A's row gives **more** evidence for A than B's row does. An exact tie is a coin flip, so it counts one half.
+A pair of twins is told apart correctly if A's row gives **more** evidence for A than B's row does. A tie is a coin flip, so it counts one half. Because of rounding, call it a tie when the two numbers differ by less than $10^{-4}$.
 
 Return the share of twins told apart, as a float.
 
@@ -1730,7 +1733,8 @@ def twin_accuracy(scores_a: Tensor, scores_b: Tensor, lost: Tensor, gained: Tens
     # SOLUTION
     evidence = lambda scores: scores.gather(1, lost).sum(1) - scores.gather(1, gained).sum(1)
     difference = evidence(scores_a) - evidence(scores_b)
-    return ((difference > 0).float() + 0.5 * (difference == 0).float()).mean().item()
+    tie = difference.abs() < 1e-4
+    return (((difference > 0) & ~tie).float() + 0.5 * tie.float()).mean().item()
     # END SOLUTION
 
 
@@ -1806,7 +1810,7 @@ Which of the two contests would you use to answer "does it know the walls?", and
 <details><summary>Answer</summary>
 
 The left panel asks how many walls you'd get right on average. Counting wins it: «TALLY» against «PB». The right panel asks about the one thing a tally can't have, namely *which* cells were paired.
-There the tally is stuck at exactly 0.5 (its two rows are identical, so every pair is a tie), the untrained transformer stays between «UTMIN» and «UTMAX», and the trained solver reaches «TWMAX».
+There the tally is stuck at 0.5 by construction (its two rows are identical, so every pair is a tie), the untrained transformer stays between «UTMIN» and «UTMAX», and the trained solver reaches «TWMAX».
 
 So the solver does store walls at `ADJ_END`. Training put something there that isn't in the counts. The average score alone would have led us astray twice: first it looked like a map because we compared it with a weak baseline, then it
 looked like a tally because we compared it with a strong one.
@@ -2097,15 +2101,16 @@ def at_the_fork(model, tokens, patch, batch):
     return logits[rows, batch["new"]] - logits[rows, batch["old"]], logits.argmax(-1)
 
 
-def share_and_interval(hits, n_boot=2000):
-    """A mean over twins and its 95% bootstrap interval (resampling twins)."""
-    hits = hits.float().cpu().numpy()
-    means = np.random.default_rng(0).choice(hits, (n_boot, len(hits))).mean(1)
-    return hits.mean(), *np.quantile(means, [0.025, 0.975])
+def interval(top, bottom=None, n_boot=2000):
+    """mean(top), or mean(top) / mean(bottom), with a 95% bootstrap interval from resampling the twins."""
+    top = top.cpu().numpy()
+    bottom = np.ones_like(top) if bottom is None else bottom.cpu().numpy()
+    rows = np.random.default_rng(0).integers(0, len(top), (n_boot, len(top)))
+    ratios = top[rows].mean(1) / bottom[rows].mean(1)
+    return top.mean() / bottom.mean(), *np.quantile(ratios, [0.025, 0.975])
 
 
 conditions = compare_edits(model, b, probe_weights)
-start_rows = b["a"].clone()  # the list and the question only: the solver writes the route itself
 margins, choices, routes = {}, {}, {}
 for name, (tokens, patch) in conditions.items():
     margins[name], choices[name] = at_the_fork(model, tokens, patch, b)
@@ -2113,12 +2118,16 @@ for name, (tokens, patch) in conditions.items():
     routes[name] = rollout_model(model, [w.puzzle for w in twins], patch=patch, batch=(prompt, b["prefix"]))
 
 near = b["near"]
-print(f"{'':28s}  takes the new exit: near           far              | whole route is B's shortest")
+print(f"{len(twins)} pairs of twins, 95% intervals in brackets")
+print(f"{'':27s} takes the new exit                       | share of the way from A's margin to B's  | writes B's")
+print(f"{'':27s} near               far                 | near                far                  | shortest route")
 for name in conditions:
-    took_new = choices[name] == b["new"]
-    cells = ["{:.2f} [{:.2f}, {:.2f}]".format(*share_and_interval(took_new[half])) for half in (near, ~near)]
-    whole = np.mean([tuple(r) == w.new_path for r, w in zip(routes[name], twins)])
-    print(f"{name:28s}  {cells[0]:>25s}  {cells[1]:>17s}  | {whole:.2f}")
+    took_new = (choices[name] == b["new"]).float()
+    exits = ["{:.2f} [{:.2f}, {:.2f}]".format(*interval(took_new[half])) for half in (near, ~near)]
+    moved, whole_way = margins[name] - margins["maze A"], margins["maze B"] - margins["maze A"]
+    shares = ["{:.3f} [{:.3f}, {:.3f}]".format(*interval(moved[half], whole_way[half])) for half in (near, ~near)]
+    route = np.mean([tuple(r) == w.new_path for r, w in zip(routes[name], twins)])
+    print(f"{name:27s} {exits[0]:18s} {exits[1]:19s} | {shares[0]:19s} {shares[1]:20s} | {route:.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2156,10 +2165,12 @@ for k, name in enumerate(conditions):
         values = margins[name][half].cpu().numpy()
         ax.scatter(k + shift + rng.uniform(-0.11, 0.11, len(values)), values, s=9, alpha=0.45, color=color, lw=0, label=label if k == 0 else None)
         ax.plot([k + shift - 0.14, k + shift + 0.14], [values.mean()] * 2, color="black", lw=2.5)
+        ax.text(k + shift, 19.5, f"{(choices[name] == b['new'])[half].float().mean().item():.0%}", ha="center", color=color, fontsize=12, weight="bold")
+ax.text(-0.52, 19.5, "takes the\nnew exit:", ha="right", va="center", fontsize=9)
 ax.axhline(0, color="#212529", lw=1)
 ax.set_xticks(range(len(conditions)), [name.replace(": ", ":\n") for name in conditions])
-ax.set(ylabel="← old exit      margin (logits)      new exit →", title="What moves the solver at the fork? One dot per pair of twins, black bar = mean")
-ax.legend(loc="upper left", fontsize=9, markerscale=2)
+ax.set(ylabel="← old exit      margin (logits)      new exit →", ylim=(-19, 22), xlim=(-0.5, 5.5), yticks=range(-15, 16, 5), title="What moves the solver at the fork? One dot per pair of twins, black bar = mean")
+ax.legend(loc="lower right", fontsize=9, markerscale=2)
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -2179,7 +2190,18 @@ At `ADJ_END`, the probe told «TWMAX» of the twins apart. What happened when we
 
 <details><summary>Answer</summary>
 
-«ANSWER_SIG»
+**Nothing happened.** With B's whole state at `ADJ_END`, after every block, the solver takes the new exit in «E0N» of the near twins and «E0F» of the far ones, exactly as in plain maze A. The margin moves by «SEN» and «SEF» of the way to maze B,
+and the intervals leave no room for more than about «SMAX»%. The probe edit does no better. And this can't be a matter of the wrong direction or the wrong layer, because we replaced *everything* that position holds at every depth.
+
+**The traded tokens change its mind.** Swap the state there and the solver behaves as if it were in maze B: «ETN» and «ETF». Look at the third maze on top. The solver still reads maze A, and walks straight through a wall of it.
+We should be honest about this one: it's our positive control more than a discovery. After one block, the two traded tokens are the only places that can know much about the turn, so the news has to start there.
+
+**The control doesn't move towards B.** Turning another square in the same way gives «ECN» and «ECF». For far twins the margin even goes a little the *other* way («SCF»). That makes sense: in some mazes the other square lies on the way behind the new exit, and turning it makes that way longer.
+
+So the solver isn't blind to walls (the first story), and it doesn't consult the map at the end of the list (the second). It stores the walls at `ADJ_END`, a probe can read them there, and at this fork nobody looks. Decodable isn't the same as used.
+This leaves the third story, looking things up. But does the fork cell really fetch everything from the list itself?
+
+Two more things to notice. The solver is far from perfect on far twins: even in maze B itself, it takes the right exit in only «EBF» of them. And "nobody looks" is a claim about these twins at this fork. We'll come back to its limits below.
 
 </details>
 '''
@@ -2229,17 +2251,36 @@ def patch_map(model, batch, half):
     return list(masks), out
 
 
-maps = {}
-fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), sharey=True, constrained_layout=True)
-for ax, half, title in zip(axes, (near, ~near), ("Near: the change touches the fork", "Far: the change comes at least one step later")):
-    names, maps[title] = patch_map(model, b, half)
-    image = ax.imshow(maps[title], cmap="Reds", vmin=0, vmax=1, aspect="auto")
-    for (i, j), v in np.ndenumerate(maps[title]):
-        ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9, color="white" if v > 0.6 else "black")
-    ax.set(title=title, xlabel="B's state swapped in after this many blocks", xticks=range(model.n_layers + 1), yticks=range(len(names)), yticklabels=names)
-    ax.grid(False)
-fig.colorbar(image, ax=axes, label="share of the change from A to B")
-plt.show()
+def draw_maps(model, title=""):
+    """The near and the far map of one solver, side by side."""
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), sharey=True, constrained_layout=True)
+    out = []
+    for ax, half, name in zip(axes, (near, ~near), ("Near: the change touches the fork", "Far: the change comes at least one step later")):
+        places, values = patch_map(model, b, half)
+        out.append(values)
+        image = ax.imshow(values, cmap="Reds", vmin=0, vmax=1, aspect="auto")
+        for (i, j), v in np.ndenumerate(values):
+            ax.text(j, i, f"{abs(v) if abs(v) < 0.005 else v:.2f}", ha="center", va="center", fontsize=9, color="white" if v > 0.6 else "black")
+        ax.set(title=name, xlabel="B's state swapped in after this many blocks", xticks=range(model.n_layers + 1), yticks=range(len(places)), yticklabels=places)
+        ax.grid(False)
+    fig.colorbar(image, ax=axes, label="share of the change from A to B")
+    fig.suptitle(title)
+    plt.show()
+    for name, values in zip(("near", "far"), out):
+        for place, row in (("traded", 0), ("goal", 4), ("fork", 7)):
+            print(f"{name:4s} {place:6s}", *(f"{v:6.2f}" for v in values[row]))
+    return out
+
+
+def swap_share(model, place, layers, half):
+    """interval() for one swap of B's state: the share of the way from A's to B's mean margin."""
+    low, high = (at_the_fork(model, b[k], {}, b)[0] for k in "ab")
+    moved = at_the_fork(model, b["a"], swap_patch(model, b["b"], b[place], layers), b)[0] - low
+    return interval(moved[half], (high - low)[half])
+
+
+near_map, far_map = draw_maps(model)
+print("far twins, the goal's token after two blocks: {:.2f} [{:.2f}, {:.2f}]".format(*swap_share(model, "goal", [2], ~near)))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2258,9 +2299,183 @@ Two columns of each map had to come out the way they did. Which ones, and why? T
 
 <details><summary>Answer</summary>
 
-«ANSWER_MAP»
+**The outer columns are fixed.** Before the first block, the two rows differ only in the two traded tokens. Swapping those gives maze B exactly (1.00), and swapping anything else changes nothing.
+After the last block there's no attention left to carry news anywhere, so only the fork cell's own state counts. Everything in between was open.
+
+**Near twins** take a direct flight. The news sits in the traded tokens after one block, and then moves to the fork cell: «MNF2» after two blocks and «MNF3» after three. The solver stands at the fork and looks up the passages that start there.
+
+**Far twins** have a stopover. After two blocks, «MFG2» of the change sits at **the goal's token**, 95% interval [«MFG2LO», «MFG2HI»], and the fork cell still knows nothing («MFF2»). One block later, the goal's row is dark again («MFG3») and the fork cell has «MFF3».
+Part of the news goes from the list to the goal, and from the goal to the walker. The solver does prepare something before it needs it. But it does so at the token that says where the exit is, not at the end of the list where we went looking for a map.
+
+`ADJ_END` stays blank in every column of both maps. So the truth is a mixture of the second and the third story, and we would have missed it if we had trusted the probe about *where* to look.
 
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### The solver, or just this training run?
+
+All of this came from one set of random starting weights. Let's train a second solver with another seed and draw its maps on the same twins.
+
+**Make a prediction first:** here are three findings. Which will survive in the second solver?
+
+1. A swap at `ADJ_END` does nothing.
+2. For far twins, some of the news stops at the goal's token.
+3. It gets there after two blocks.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+second, second_losses = train_maze_transformer(make_batch, seed=1)
+print(f"second solver: loss {np.mean(second_losses[-200:]):.3f} (first solver {np.mean(train_losses[-200:]):.3f})")
+second_maps = draw_maps(second, "A second solver, trained from another seed")
+for half, name in ((near, "near"), (~near, "far")):
+    print(f"{name:4s} twins, ADJ_END swapped after every block: " + "{:.3f} [{:.3f}, {:.3f}]".format(*swap_share(second, "end", range(1, 5), half)))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/maze_patch_map_seed1.png" width="940">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Answer</summary>
+
+**1 survives.** Swapping B's whole state in at `ADJ_END`, after every block, moves the second solver by «S2N» of the change for near twins and «S2F» for far ones.
+
+**2 survives.** In far twins, the goal's token carries «M2FG3» of the change after three blocks.
+
+**3 doesn't.** After two blocks the goal's row is still blank («M2FG2»), and the traded tokens hold everything («M2FT2»). This solver runs one block late. Near news reaches the fork cell only in the third block (in the first solver it starts to arrive in the second), and far news only in the last one.
+
+So two trainings on the same task found the same stopover, on a different schedule. If you'd studied only the first solver, you might have written "block 2 is where the goal reads the list" in a paper.
+Two solvers aren't many, either. They're enough to throw a claim out, but not enough to show that a claim always holds.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - what does "nobody reads it" mean? (no code)
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+A colleague sees the table and writes: *"The solver never uses the information it stores at `ADJ_END`."*
+
+1. Suppose every number in the table is right. Find two ways in which the sentence could still be false.
+2. For each of them, describe an experiment that could show it. Say what you'd swap or block, what you'd measure, and what result would prove your colleague wrong.
+
+<details><summary>Hint</summary>
+
+What is the same in both twins, so that a swap can't change it? And what would the solver do if it *couldn't* look at the list any more?
+
+</details>
+
+<details><summary>Solution</summary>
+
+There are more than two. Here are three.
+
+**A swap only tests what differs between the twins.** Both lists have the same length and the same tally, so `ADJ_END` could hold either of these, the solver could rely on it, and we'd see nothing. To test this, take donors that differ in the number of passages
+or in the tally (the "wrong maze" pairs from Part 2, for example), swap `ADJ_END` and score the routes. If legality drops, your colleague is wrong.
+
+**There could be a backup.** Perhaps the solver prefers the list, and falls back on `ADJ_END` when it can't reach the list. Block the attention from the question and the route to the list's tokens, then compare a swap at `ADJ_END` with no swap.
+If the margin now moves, the information *can* be used.
+
+**We only looked at one decision.** The table shows the choice at the fork and the routes on 400 selected puzzles in one trained solver. Another decision (when to stop, say) or another training run might read `ADJ_END`. Repeat the comparison there.
+
+What the experiment does show is narrower, and still surprising: *which of the twins we're in* is stored at `ADJ_END`, and at the fork the solver gets this from somewhere else.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Pick a twin (0 to 199 change right at the fork, 200 to 399 further on), a place and the blocks after which you swap. `"end"`, `"traded"`, `"elsewhere"` and `"goal"` are the places we've used.
+The cell first lists the far twins in which a swap at the goal's token alone turns the solver from the old exit to the new one, and draws the first of them. Some things to look for:
+
+- a far twin that isn't in the list, where the same swap isn't enough,
+- a twin that the solver gets wrong even in maze B. What does a swap do there?
+- layers `[0]` at `"traded"`. Why does this always give the same route as maze B?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def try_swap(index, place="goal", layers=(2,)):
+    """Draw the solver's route in maze A, in A with B's state at `place` after each number of blocks in `layers`, and in maze B."""
+    w, one = twins[index], {name: values[[index]] for name, values in b.items()}
+    donor = one["c"] if place == "elsewhere" else one["b"]
+    runs = {
+        "maze A": (one["a"], {}, w.puzzle.maze),
+        f"swap at {place}, blocks {list(layers)}": (one["a"], swap_patch(model, donor, one[place], layers), w.puzzle.maze),
+        "maze B": (one["b"], {}, w.turned),
+    }
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.7), constrained_layout=True)
+    for ax, (name, (tokens, patch, maze)) in zip(axes, runs.items()):
+        margin, choice = at_the_fork(model, tokens, patch, one)
+        length = int(one["prefix"])
+        route = rollout_model(model, [w.puzzle], patch=patch, batch=(tokens[:, :length], one["prefix"]))[0]
+        print(f"{name:32s} margin {margin.item():+6.2f}   route {route}")
+        utils.plot_maze(ax, maze, path=route, origin=w.puzzle.origin, target=w.puzzle.target, title=name, fork=w.old_path[w.fork], square=w.lost)
+    plt.show()
+
+
+_, after_goal = at_the_fork(model, b["a"], swap_patch(model, b["b"], b["goal"], [2]), b)
+turned_by_goal = ((choices["maze A"] == b["old"]) & (after_goal == b["new"]) & (choices["maze B"] == b["new"]) & ~near).nonzero().flatten().tolist()
+print("far twins turned around by the goal's token alone:", turned_by_goal)
+try_swap(index=turned_by_goal[0], place="goal", layers=(2,))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/maze_try_edit.png" width="820">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 4️⃣
+
+Each claim of this lesson, with the experiment behind it:
+
+| Claim | Experiment | What would have proved us wrong |
+|---|---|---|
+| The routes follow the list that is shown. | The same routes judged on the wrong and on the shown maze (Part 2) | Equal scores on both |
+| `ADJ_END` stores walls, not just a tally. | Twins with the same tally, with an untrained transformer next to it | The trained solver at 0.5 as well |
+| At this fork, the solver doesn't use that copy. | B's whole state at `ADJ_END`, after every block, in two solvers | A margin that moves towards B |
+| The news starts at the passages' own tokens. For a change right at the fork, the fork cell looks it up there. | One place and one depth at a time, near twins | A fork cell that stays blank until the last block |
+| For changes further on, part of the news stops at the goal's token. | The same map for far twins, with an interval, in two solvers | A blank row at the goal |
+
+A probe told us correctly *what* is stored. It couldn't tell us *who reads it*. For that we had to change the state and watch the behaviour.
 '''
 
 # ! CELL TYPE: markdown
@@ -2276,7 +2491,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've trained a maze solver, scored it three ways, probed what it decodes and edited a wall inside it. Now predict five results you haven't seen. Some runs reuse the same puzzles. What's held out is the result of each change.
+You've trained a maze solver, read walls out of it, and traced one piece of news from the list to a decision. Now predict five results you haven't seen.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried.
 A wrong answer here isn't a failure. It shows which part of your picture is off.
@@ -2289,11 +2504,11 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 
 **Difficulty** says how far a question takes you from what you ran:
 
-- **Easy** means something you built, used on a case it was designed for.
+- **Easy** means something you built, used on a case close to the one it was designed for.
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** Each question is worth three points. An interval or word earns all three for an exact match. The ranking earns one point per correctly ordered pair. Your score stays in this notebook.
+**Scoring.** An interval or a word earns three points for an exact match and nothing otherwise. The ranking earns one point per correctly ordered pair. Your score stays in this notebook.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2301,86 +2516,87 @@ A wrong answer here isn't a failure. It shows which part of your picture is off.
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-## Q1. The fewest loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+## Q1. A tally without loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On the mixture of 3 to 9 extra passages the solver found a shortest path on 301 of 400 mazes. With only 0 or 1 extra it solved none.
+**From the lesson.** With 3 to 9 extra passages, the majority rule gets «BASE» of the walls right and the ridge probe on the tally «TALLY».
+
+**This question changes.** All mazes are trees: no extra passage, so exactly 35 of the 60 pairs are open. The majority rule falls to $35/60 \approx 0.58$. We fit the tally probe again on 4,000 trees and test it on 400 other trees.
+
+```diff
+- probe_puzzles = generate_puzzles(4000, seed=11, exclude=train_keys)
++ trees = generate_puzzles(4000, seed=11, extra_edges=0)
+```
+
+**What share of the walls does the tally probe get right now?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.60 | 0.60 to 0.70 | 0.70 to 0.80 | 0.80 to 0.87 | 0.87 or more |
+
+## Q2. Trade the first tokens &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In `a c`, `d b` the two *second* tokens had traded places. When we swapped B's state into these two positions after one block, the near twins went the whole way to maze B («MNT1»).
+
+**This question changes.** We write both passages of the square the other way round, in both mazes. Now the two *first* tokens trade places: `b a` and `c d` turn into `c a` and `b d`. As before, we swap B's state into the two positions where the rows differ, after one block.
+
+```diff
+- swap_patch(model, b["b"], b["traded"], [1])
++ swap_patch(model, mirrored_b, b["traded"] - 1, [1])      # the solver reads mirrored_a
+```
+
+**What share of the way to maze B do the near twins go?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.35 | 0.35 to 0.65 | 0.65 to 0.90 | 0.90 or more |
+
+## Q3. The fewest loops &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On the mixture of 3 to 9 extra passages the solver found a shortest path on «OPT» of 400 mazes. With only 0 or 1 extra it solved «FEW».
 
 **This question changes.** Use exactly 3 extra passages, the fewest in training. Reusing the generator seed gives us the same underlying trees, but origins and goals can change.
 
 ```diff
 - held_puzzles = generate_puzzles(400, seed=2, exclude=train_keys)
-+ q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
++ q3_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
 ```
 
-**How does the number solved optimally change?** Predict the new count minus the mixture count. A change of ten solves is 2.5 percentage points.
+**How does the number solved optimally change?** Predict the new count minus the mixture count. A change of four solves is one percentage point.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below −40 | −40 to −11 | −10 to 9 | 10 to 39 | 40 or more |
+| below −60 | −60 to −21 | −20 to 19 | 20 to 59 | 60 or more |
 
-## Q2. Probing where the answer starts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q4. Two blocks instead of four &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 6 points
 
-**From the lesson.** At `ADJ_END` the probe peaked after three blocks. The model hadn't seen the query yet.
+**From the lesson.** The maps show how many blocks the news needs on its way to the fork, for near and for far twins.
 
-**This question changes.** Read `PATH_START`, the position that predicts the origin. Refit the probes on the same 4,000 mazes and evaluate them on the same 400.
-This run also shuffles the list with a continuous row index across each split. Part 3 restarted that index in each batch of 250.
-
-```diff
-- x, prefix_len = batch_tokens(puzzles[i : i + 250], seed=5, with_path=False)
-- positions = prefix_len - 6   # ADJ_END
-+ x, prefix_len = batch_tokens(puzzles, seed=5, with_path=False)  # then batch the forward passes
-+ positions = prefix_len - 1   # PATH_START
-```
-
-**After how many blocks is connectivity accuracy highest at this position?** Use `"0"`, `"1"`, `"2"`, `"3"` or `"4"`. Pick the first maximum in case of an exact tie.
-
-## Q3. Half the training &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
-
-**From the lesson.** The best `ADJ_END` probe scored 0.818 at 12,000 steps. The frequency baseline scored 0.684. That leaves a gain of about 0.134 over guessing from frequencies.
-
-**This question changes.** Train two new solvers for 6,000 steps each, rescaling the whole learning rate schedule to fit. Find the best probe accuracy separately for each seed, then average the two maxima.
+**This question changes.** Train a solver with two blocks and otherwise the same settings. For each solver, count the twins in which it picks the right exit in **both** mazes: the old one in A and the new one in B.
 
 ```diff
-- model, train_losses = train_maze_transformer(train_puzzles)
-+ half, _ = train_maze_transformer(train_puzzles, steps=6_000, seed=seed)  # seeds 1 and 2
+- model, train_losses = train_maze_transformer(make_batch)
++ shallow, _ = train_maze_transformer(make_batch, n_layers=2)
 ```
 
-**What fraction of the full run's gain over the frequency baseline do we recover?** Predict $(\text{mean peak}-\text{baseline})/(\text{full peak}-\text{baseline})$. Zero means no improvement and 1 means the full gain.
+**Rank the four shares, lowest first.** Use `<` between runs and `=` when the gap is **at most 0.10**.
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0 | 0 to 0.25 | 0.25 to 0.55 | 0.55 to 0.90 | 0.90 or more |
+- **A**: four blocks, near twins
+- **B**: four blocks, far twins
+- **C**: two blocks, near twins
+- **D**: two blocks, far twins
 
-## Q4. Two walls at once &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q5. The goal's own doors &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The one-wall identity edit did best after one block. There, 244 of 400 paths (0.610) were optimal in the edited maze. The unedited paths scored 35 of 400 (0.0875).
+**From the lesson.** For far twins, «MFG2» of the change passed through the goal's token after two blocks.
 
-**This question changes.** Close two passages along the BFS path, near one third and two thirds of the way along. Apply both identity edits at the **one-wall** winning layer. Start from the same 600 puzzles.
-Require at least eight original steps and a surviving route after both closures, which leaves 83 cases. The solver still sees the original list.
+**This question changes.** Split the far twins into two groups: those where the goal is one of the four cells of the turned square, and those where the goal lies outside it. Then repeat the swap at the goal's token after two blocks.
 
 ```diff
-- cases = make_cases(edit_puzzles)
-+ cases2 = make_cases(edit_puzzles, n_closed=2)
+- swap_share(model, "goal", [2], ~near)
++ swap_share(model, "goal", [2], ~near & goal_in_square), swap_share(model, "goal", [2], ~near & ~goal_in_square)
 ```
 
-**What share of the 83 paths is optimal in the twice-edited maze?** Think about when avoiding the first blocked passage might also avoid the second.
-
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0.20 | 0.20 to 0.40 | 0.40 to 0.60 | 0.60 to 0.80 | 0.80 or more |
-
-## Q5. Depth &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
-
-**From the lesson.** The four-layer model solved 301 of 400 mazes optimally. Some heads already show substantial neighbour attention in the second layer.
-
-**This question changes.** Train shallower models with the same width, data, batch size, seed and 12,000 updates.
-
-```diff
-- model, train_losses = train_maze_transformer(train_puzzles)
-+ model, train_losses = train_maze_transformer(train_puzzles, n_layers=1)  # or 2
-```
-
-**Rank the share of optimal paths for A (1 layer), B (2 layers) and C (4 layers).** List the lowest score first. Use `<` between runs and `=` when the gap is **at most 0.03**.
+**In which group does the goal's token carry the larger share?** Answer `"inside"` (the goal is in the square), `"outside"`, or `"same"` if the two shares differ by at most 0.10.
 
 ## Your answers
 
@@ -2395,10 +2611,10 @@ Fill in the cell below, every answer and one sentence of reasoning for each, bef
 
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # "0" to "4"
+    "Q2": "",
     "Q3": "",
-    "Q4": "",
-    "Q5": "",  # lowest to highest, using < or =
+    "Q4": "",  # lowest to highest, using < or =
+    "Q5": "",  # "inside", "outside" or "same"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -2425,11 +2641,11 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("b", points=3),
-        "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
-        "Q3": Interval("d", points=3),
-        "Q4": Interval("c", points=3),
-        "Q5": Ranking("A < B < C"),
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("a", points=3),
+        "Q3": Interval("b", points=3),
+        "Q4": Ranking("D < B < C = A"),
+        "Q5": Word("inside", points=3, choices=("inside", "outside", "same")),
     }
 )
 if MAIN:
@@ -2443,103 +2659,97 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. The fewest loops</summary>
+<summary>Q1. A tally without loops</summary>
 
-**Answer.** b. The seed-0 model solved 267 of 400 puzzles (0.6675), a change of **−34** from 301 (0.7525).
+**Answer.** d. The tally probe gets **«Q1»** of the walls right.
 
-**Mental model.** The strongest clue in Part 2 is where the question lands in the sequence. With three extra passages the list length is familiar. The training set includes 8,437 such mazes.
-There are fewer routes to choose from, and wrong turns can be expensive. The decline here is much smaller than the collapse outside the training range.
+**Mental model.** The majority rule lives off the base rate, so it drops by a tenth when the base rate does. The tally lives off the 36 sums: a cell that comes up once has one passage and otherwise walls, in a tree just as in a maze with loops.
+It loses a little, because fewer passages means less help from the base rate, but it stays far above the rule.
 
-If you chose c, reusing 301 would give a change of zero. If you chose a, remember that even the sparsest training mazes put the question at positions the solver has seen.
-The two samples share 52 maze layouts and no identical puzzles. Changing extra passages also changes which queries pass the minimum-distance filter, so the 34-solve gap doesn't isolate the effect of loops.
-
-</details>
-
-<details>
-<summary>Q2. Probing where the answer starts</summary>
-
-**Answer.** 2 blocks. Here are the two sweeps on the seed-0 solver.
-
-| Blocks | 0 | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|---|
-| `ADJ_END` | 0.684 | 0.767 | 0.809 | 0.818 | 0.807 |
-| `PATH_START` | 0.684 | 0.711 | 0.782 | 0.743 | 0.729 |
-
-**Mental model.** At layer 0 both markers reveal the list length and both probes equal the frequency baseline. Later, the readout at `PATH_START` needs to support copying the origin.
-A good representation for that job needn't retain an equally readable picture of every wall.
-
-If you chose 3, recall that the Part 3 peak was about 0.009 above layer 2. Here the peak comes earlier and the probe scores lower at each nonzero layer.
-To isolate position, read both markers from the very same forward passes so the passage order matches too.
+If you chose c, you probably took the ten points that the majority rule loses off the tally as well. If you chose e, you assumed that nothing changes. A tree is a little harder to pin down from its counts.
 
 </details>
 
 <details>
-<summary>Q3. Half the training</summary>
+<summary>Q2. Trade the first tokens</summary>
 
-**Answer.** d. Seeds 1 and 2 peak at 0.770 and 0.769, with a mean of 0.770 to three decimal places. The full seed-0 model peaked at 0.818. Subtract the 0.684 frequency baseline from each before dividing.
-With the unrounded scores we retain **0.637** of the full gain.
+**Answer.** a. The share is **«Q2»**. With the swap at the *second* tokens of the same two passages it is «Q2S», although these tokens are the same in both rows.
 
-**Mental model.** The early blocks of the full solver already yield a useful readout. A model trained for fewer steps might learn local passage information before it can reliably compose a whole path. This quiz measured the readout alone.
+**Mental model.** Attention looks back, never ahead. When the solver reads the first token of `c a`, it can't know yet that `a` comes next. Only the second token can find out who its partner is, and in this solver that happens in the first block.
+The map told you so: the fork cell already had some of the news after two blocks, so the second block must have found finished passages in the list. From then on, whatever is stored at the first tokens is no longer needed.
 
-If you chose c, a linear extrapolation in steps gives half the gain. If you chose e, dividing 0.770 by 0.818 gives credit for the 0.684 available from frequencies alone.
-These are separate runs with different seeds and schedules, so they don't trace a single training trajectory.
-
-</details>
-
-<details>
-<summary>Q4. Two walls at once</summary>
-
-**Answer.** c. The seed-0 solver gets **40/83 ≈ 0.482** after one block. The scores across layers 0 to 4 are 0.169, 0.482, 0.373, 0.289 and 0.060.
-
-**Mental model.** A detour can go round both obstacles at once. The one-wall score is a whole-path success rate on 400 cases. There's no reason to treat it as an independent probability of obeying each wall.
-Only 72 of the 83 puzzles were in the one-wall comparison, and we close different passages.
-
-If you chose b, squaring 0.610 gives 0.3721. If you chose d, carrying over 0.610 unchanged lands there. The observed rate falls between those guesses. We would need matched cases to attribute the difference to adding a second closure.
+If you chose e, you moved the result from the lesson over without asking which of the two tokens knows about the pair. At layer 0 you'd have been right: there, the swap hands the solver maze B.
 
 </details>
 
 <details>
-<summary>Q5. Depth</summary>
+<summary>Q3. The fewest loops</summary>
 
-**Answer.** A &lt; B &lt; C. The one-, two- and four-layer solvers score 0.2875, 0.5875 and 0.7525, respectively. All used seed 0.
+**Answer.** b. The solver finds a shortest path on «Q3N» of 400 puzzles, a change of **«Q3»** from «OPT».
 
-**Mental model.** Part 3 showed that some heads attend to neighbours. Extra blocks might let a solver combine that information with the goal. The observed gaps of 0.300 and 0.165 both exceed the 0.03 tie rule.
+**Mental model.** The strongest clue in Part 2 is where the question lands in the sequence. With three extra passages the list has a familiar length, so there's no collapse as with 0 or 1 extra.
+But there are fewer routes to choose from, a wrong turn costs more, and shortest routes get longer.
 
-If you chose B = C, finding neighbours alone might still leave the problem of choosing among them. We're comparing one run per depth with equal update counts.
-The deeper models also have more parameters and use more computation per step. We haven't measured variation across training seeds at each depth.
+If you chose a, remember that the sparsest training mazes also have 3 extra passages. If you chose c, you predicted no change.
+Changing the extra passages also changes which origins and goals pass the minimum distance, so the difference doesn't isolate the effect of loops.
+
+</details>
+
+<details>
+<summary>Q4. Two blocks instead of four</summary>
+
+**Answer.** D &lt; B &lt; C = A. The shares are A «Q4A», B «Q4B», C «Q4C» and D «Q4D».
+
+**Mental model.** Near twins need two blocks: one to join the two cells of a passage, one for the fork cell to look the passage up. The shallow solver has two, and it's almost as good as the deep one.
+Far twins need more. The news from beyond the next step has to be combined somewhere before the fork cell can use it, and the map showed a stopover at the goal. With two blocks there's no time for a stopover.
+
+If you ranked both shallow runs below both deep ones, you were thinking "deeper is better" in general. What matters is how many blocks a *particular* decision needs.
+Flipping a coin between the two exits would be right in both mazes a quarter of the time, so the deep solver isn't doing well on far twins either, and the shallow one is below even that: it often takes the same exit in both mazes.
+
+</details>
+
+<details>
+<summary>Q5. The goal's own doors</summary>
+
+**Answer.** inside. With the goal in the turned square («Q5NI» twins), the goal's token carries «Q5I» of the change. With the goal outside («Q5NO» twins), it carries «Q5O».
+
+**Mental model.** Near twins showed what a cell's token does in this solver: it looks up the passages that start at its own cell. The goal's token stands for a cell too. It collects its own doors, and the fork cell can then read there from which side the exit can be entered.
+A turned square that doesn't touch the goal is none of its business.
+
+If you chose "same", you took the goal's token for a summary of the whole maze. It's a much smaller note than that. The ranges are wide, since the outside group has a small total change («Q5GO» logits on average, against «Q5GI» inside).
 
 </details>
 
 ## Try it yourself - reproduce one result
 
-For Q1 you already have the trained solver. Try this in a new cell before deciding whether to rerun all five experiments.
+For Q2 you already have everything. Try this in a new cell before the key runs do it for you.
 
 ```python
-few = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
-paths = rollout_model(model, few)
-solved = round(len(few) * score_rollouts(paths, few)["optimal"])
-print(solved, solved - round(len(held_puzzles) * normal["optimal"]))
+mirrored_a, mirrored_b = (write_backwards(b[k], b["traded"]) for k in "ab")   # write_backwards is defined in the next cell
+patch = swap_patch(model, mirrored_b, b["traded"] - 1, [1])
+moved = at_the_fork(model, mirrored_a, patch, b)[0] - at_the_fork(model, mirrored_a, {}, b)[0]
+print(moved[near].mean())
 ```
 
 ## The key runs
 
-The next cell trains four more solvers. It took about 12 minutes on our GPU and checks the answers using unrounded values.
+The next cell trains the solver with two blocks, runs all five questions and checks the written key.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-The left panels show interval boundaries. For Q1 the reference is zero change in solves. In Q3 the small dots for the two seeds almost coincide and the larger dot shows their mean.
-In Q4 compare the two series at the layer selected by the one-wall run. On the right, compare the two probe peaks and the three depth scores.
+The three panels on the left show the intervals of Q1 to Q3 with their letters. The red dot is the result, the grey diamond is what you'd get if nothing changed. The panel at the top right has the four shares of Q4. A coin flip at each fork would be right in both mazes a quarter of the time.
+At the bottom right are the two groups of Q5 with 95% intervals.
 
 </details>
 
 **What this quiz tested**
 
-- Q1 separates a shift within the training range from one outside it.
-- Q2 tests whether the best layer transfers to a different position.
-- Q3 measures the gain above an informative baseline when training is shorter.
-- Q4 tests whether a single-closure result predicts a combined edit.
-- Q5 compares depth at fixed update count.
+- Q1: what the tally's score rests on.
+- Q2: which token can know about a pair, and when.
+- Q3: a shift inside the training range against one outside it.
+- Q4: counting the blocks that a decision needs.
+- Q5: what the goal's token stores.
 '''
 
 # ! CELL TYPE: code
@@ -2550,123 +2760,92 @@ def letter(value, edges):
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [-40, -10, 10, 40], "Q3": [0.0, 0.25, 0.55, 0.90], "Q4": [0.20, 0.40, 0.60, 0.80]}
+def write_backwards(tokens, second_positions):
+    """The same rows with the passages at `second_positions` (positions of their second tokens) written the other way round."""
+    out, rows = tokens.clone(), t.arange(len(tokens), device=tokens.device)[:, None]
+    out[rows, second_positions], out[rows, second_positions - 1] = tokens[rows, second_positions - 1], tokens[rows, second_positions]
+    return out
+
+
+def both_right(model, half):
+    """Share of twins in which the solver takes the old exit in maze A and the new one in maze B."""
+    in_a, in_b = (at_the_fork(model, b[k], {}, b)[1] for k in "ab")
+    return ((in_a == b["old"]) & (in_b == b["new"]))[half].float().mean().item()
+
+
+EDGES = {"Q1": [0.60, 0.70, 0.80, 0.87], "Q2": [0.10, 0.35, 0.65, 0.90], "Q3": [-60, -20, 20, 60]}
 start = time.time()
-quiz_runs = {}
-# Q1: the fewest loops
-q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
-q1_optimal = score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]
-q1_count = round(q1_optimal * len(q1_puzzles))
-base_count = round(normal["optimal"] * len(held_puzzles))
-quiz_runs["Q1"] = [q1_count - base_count]
-# Q2: the probe at PATH_START
-x_q2_probe, pl_q2_probe = batch_tokens(probe_puzzles, seed=5, with_path=False)
-x_q2_held, pl_q2_held = batch_tokens(held_puzzles, seed=5, with_path=False)
-def states_at(model, x, positions, batch_size=250):
-    out = [[] for _ in range(model.n_layers + 1)]
-    with t.no_grad():
-        for i in range(0, len(x), batch_size):
-            _, resid, _ = model(x[i : i + batch_size].to(device), cache=True)
-            for layer, r in enumerate(resid):
-                out[layer].append(r[t.arange(len(r), device=device), positions[i : i + batch_size].to(device)].float())
-    return [t.cat(c) for c in out]
-q2_acc = [open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held)
-          for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 1), states_at(model, x_q2_held, pl_q2_held - 1))]
-quiz_runs["Q2"] = q2_acc
-# Q3: half the training, two seeds
-q3 = []
-for seed in (1, 2):
-    half, _ = train_maze_transformer(train_puzzles, steps=6_000, seed=seed)
-    sp, sh = adjacency_end_states(half, probe_puzzles), adjacency_end_states(half, held_puzzles)
-    q3.append(max(open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held) for a, b in zip(sp, sh)))
-    del half
-full_gain = max(probe_acc) - baseline_acc
-assert full_gain > 0, "Q3 needs a full-run probe that beats the frequency baseline."
-quiz_runs["Q3"] = [(peak - baseline_acc) / full_gain for peak in q3]
-# Q4: two walls at once
-cases2 = make_cases(edit_puzzles, n_closed=2)
-ctx_a = build_context([(p, frozenset([sorted(c)[0]]), None, 0) for p, c, _, _ in cases2])
-ctx_b = build_context([(p, frozenset([sorted(c)[1]]), None, 0) for p, c, _, _ in cases2])
-def two_wall_paths(layer):
-    deltas = []
-    for c in (ctx_a, ctx_b):
-        deltas.append((c["second_pos"], identity_shift(c, layer, c["second_pos"], c["closed_edge"])))
-    def patch(x):
-        x = x.clone()
-        for positions, delta in deltas:
-            x[ctx_a["rows"], positions] = x[ctx_a["rows"], positions] + delta
-        return x
-    return rollout_model(model, ctx_a["puzzles"], patch=(layer, patch))
-q4 = [score_reroutes(two_wall_paths(layer), cases2)["correct"] for layer in range(model.n_layers + 1)]
-quiz_runs["Q4"] = [q4[best_edit_layer]]
-# Q5: depth
-q5 = {"A": None, "B": None, "C": score_rollouts(rollout_model(model, held_puzzles), held_puzzles)["optimal"]}
-for label, layers in (("A", 1), ("B", 2)):
-    deep, _ = train_maze_transformer(train_puzzles, n_layers=layers)
-    q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
-    del deep
-shared_mazes = {p.maze for p in held_puzzles} & {p.maze for p in q1_puzzles}
-print(f"Q1 overlap: {len(shared_mazes)} layouts, {len(set(held_puzzles) & set(q1_puzzles))} complete puzzles")
-print(f"Q4 overlap: {len({c[0] for c in cases} & {c[0] for c in cases2})} puzzles")
-print(f"Q1: {q1_count}/{len(q1_puzzles)} ({q1_optimal:.3f}), change {quiz_runs['Q1'][0]:+d} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
-print(f"Q2: probe accuracy at PATH_START by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
-print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> gain retained {np.mean(quiz_runs['Q3']):.3f} ({letter(np.mean(quiz_runs['Q3']), EDGES['Q3'])})")
-print(f"Q4: {len(cases2)} cases, correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
-print(f"Q5: optimal share, {q5}")
+# Q1: the tally on trees
+trees, more_trees = generate_puzzles(4000, seed=11, extra_edges=0), generate_puzzles(400, seed=2, extra_edges=0)
+y_trees, y_more = (t.stack([edge_labels(p.maze) for p in ps]).to(device) for ps in (trees, more_trees))
+tally_trees, tally_more = (count_cells(batch_tokens(ps, with_path=False)[0]).to(device) for ps in (trees, more_trees))
+q1 = open_accuracy(ridge_probe_predict(tally_trees, 2 * y_trees - 1, tally_more), y_more)
+# Q2: trade the first tokens
+mirrored_a, mirrored_b = (write_backwards(b[k], b["traded"]) for k in "ab")
+low, high = (at_the_fork(model, x, {}, b)[0][near].mean() for x in (mirrored_a, mirrored_b))
+q2, q2_second = (
+    ((at_the_fork(model, mirrored_a, swap_patch(model, mirrored_b, where, [1]), b)[0][near].mean() - low) / (high - low)).item()
+    for where in (b["traded"] - 1, b["traded"])
+)
+# Q3: the fewest loops
+q3_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
+q3_count = round(400 * score_rollouts(rollout_model(model, q3_puzzles), q3_puzzles)["optimal"])
+q3 = q3_count - round(400 * normal["optimal"])
+# Q4: two blocks
+shallow, _ = train_maze_transformer(make_batch, n_layers=2)
+q4 = {"A": both_right(model, near), "B": both_right(model, ~near), "C": both_right(shallow, near), "D": both_right(shallow, ~near)}
+# Q5: the goal's own doors
+goal_in_square = t.tensor([any(w.puzzle.target in e for e in w.lost) for w in twins], device=device)
+q5 = {"inside": ~near & goal_in_square, "outside": ~near & ~goal_in_square}
+q5_gap = {k: (margins["maze B"] - margins["maze A"])[group].mean().item() for k, group in q5.items()}
+q5_n = {k: int(group.sum()) for k, group in q5.items()}
+q5 = {k: swap_share(model, "goal", [2], group) for k, group in q5.items()}
+
+print(f"Q1: the tally gets {q1:.3f} of the walls in trees -> {letter(q1, EDGES['Q1'])}")
+print(f"Q2: swap at the traded first tokens {abs(q2):.3f} -> {letter(q2, EDGES['Q2'])}; at the second tokens of the same passages {q2_second:.3f}")
+print(f"Q3: {q3_count}/400, change {q3:+d} -> {letter(q3, EDGES['Q3'])}")
+print(f"Q4: right in both mazes { {k: round(v, 3) for k, v in q4.items()} } -> {Ranking.from_values(q4, eps=0.10).key_text}")
+print("Q5: " + "; ".join(f"goal {k} the square: {q5[k][0]:.2f} [{q5[k][1]:.2f}, {q5[k][2]:.2f}] of {q5_gap[k]:.1f} logits, {q5_n[k]} twins" for k in q5))
 print(f"(the key runs took {time.time() - start:.0f}s)")
 if t.cuda.is_available():
     print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
-assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
-assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
-assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in [*quiz_runs["Q3"], np.mean(quiz_runs["Q3"])]), "Q3"
-assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
-assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+assert letter(q1, EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
+assert letter(q2, EDGES["Q2"]) == quiz.questions["Q2"].key, "Q2"
+assert letter(q3, EDGES["Q3"]) == quiz.questions["Q3"].key, "Q3"
+assert Ranking.from_values(q4, eps=0.10).key_text == quiz.questions["Q4"].key_text, "Q4"
+assert q5["inside"][0] - q5["outside"][0] > 0.10 and quiz.questions["Q5"].key == "inside", "Q5"
 print("The written key matches these runs.")
-# Interval questions and their comparison runs
-fig = plt.figure(figsize=(11, 7.5), constrained_layout=True)
+
+fig = plt.figure(figsize=(11.5, 6), constrained_layout=True)
 grid = fig.add_gridspec(6, 2, width_ratios=(1.2, 1))
 red, grey = "#c1121f", "#495057"
-for i, (name, limits, xlabel) in enumerate([
-    ("Q1", (-65, 65), "change in solves out of 400"),
-    ("Q3", (-0.20, 1.15), "fraction of full probe gain retained"),
-    ("Q4", (0, 1), "optimal share in the edited maze"),
+for i, (name, value, unchanged, limits, xlabel) in enumerate([
+    ("Q1", q1, tally_acc, (0.5, 1), "share of walls right"),
+    ("Q2", q2, near_map[0, 1], (-0.05, 1.1), "share of the way to maze B"),
+    ("Q3", q3, 0, (-100, 100), "change in solves out of 400"),
 ]):
     ax = fig.add_subplot(grid[2 * i : 2 * i + 2, 0])
-    values = quiz_runs[name]
-    edges = EDGES[name]
-    value = np.mean(values)
     ax.grid(False)
-    for edge in edges:
+    for edge in EDGES[name]:
         ax.axvline(edge, color="#adb5bd", lw=0.8)
-    for label, lo, hi in zip("abcde", [limits[0], *edges], [*edges, limits[1]]):
-        ax.text((lo + hi) / 2, 0.91, label, ha="center", color=grey, transform=ax.get_xaxis_transform())
-    if name == "Q4":
-        ax.plot([r["correct"] for r in edit_results["tokens"]], range(5), "D", color=grey, ms=5, label="one wall")
-        ax.plot(q4, range(5), "o", color=red, label="two walls")
-        ax.plot(value, best_edit_layer, "o", mfc="none", mec=red, ms=13)
-        ax.set(yticks=range(5), ylabel="edit layer", ylim=(-0.6, 5.4))
-        ax.legend(loc="center right", fontsize=8)
-    else:
-        reference = 0 if name == "Q1" else 1
-        ax.plot(reference, 0, "D", color=grey)
-        ax.plot(value, 1, "o", color=red, ms=10)
-        ax.set(ylim=(-0.5, 2.5), yticks=[0, 1], yticklabels=["full run", "mean"] if name == "Q3" else ["mixture", "3 extra"])
-        if name == "Q3":
-            ax.scatter(values, [1.65] * len(values), color=red, s=22)
-            ax.set_yticks([0, 1, 1.65], ["full run", "mean", "seeds"])
-    result = f"{value:+.0f}" if name == "Q1" else f"{value:.3f}"
-    ax.set(title=f"{name}   {result} ({letter(value, edges)})", xlabel=xlabel, xlim=limits)
-# Probe position and depth
+    for label, lo, hi in zip("abcde", [limits[0], *EDGES[name]], [*EDGES[name], limits[1]]):
+        ax.text((lo + hi) / 2, 0.8, label, ha="center", color=grey, transform=ax.get_xaxis_transform())
+    ax.plot(unchanged, 0, "D", color=grey, label="if nothing changed")
+    ax.plot(value, 0, "o", color=red, ms=10, label="result")
+    ax.set(title=f"{name}   {value:+d}" if name == "Q3" else f"{name}   {abs(value):.3f}", xlabel=xlabel, xlim=limits, ylim=(-1, 1), yticks=[])
+    if i == 0:
+        ax.legend(fontsize=8, loc="lower left", ncol=2)
 ax = fig.add_subplot(grid[:3, 1])
-ax.plot(range(5), probe_acc, "s--", color=grey, label="ADJ_END")
-ax.plot(range(5), q2_acc, "o-", color=red, label="PATH_START")
-ax.axhline(baseline_acc, color=grey, ls=":", label="frequency baseline")
-ax.set(title="Q2   Connectivity at two positions", xlabel="blocks", ylabel="accuracy", xticks=range(5), ylim=(0.62, 0.84))
-ax.legend(fontsize=8, loc="lower right")
+bars = ax.bar(["A\n4 blocks, near", "B\n4 blocks, far", "C\n2 blocks, near", "D\n2 blocks, far"], list(q4.values()), color=["#1c7ed6", "#f08c00"] * 2)
+ax.bar_label(bars, fmt="%.2f")
+ax.axhline(0.25, color="black", ls=":", label="coin flips")
+ax.set(title="Q4   Right exit in both mazes", ylabel="share of twins", ylim=(0, 1))
+ax.legend(fontsize=8)
 ax = fig.add_subplot(grid[3:, 1])
-bars = ax.bar(["A (1 layer)", "B (2 layers)", "C (4 layers)"], list(q5.values()), color=[grey, grey, red])
-ax.bar_label(bars, fmt="%.3f")
-ax.set(title="Q5   Depth at fixed update count", ylabel="optimal share", xlabel="solver", ylim=(0, 1))
+for k, (share, lo, hi) in enumerate(q5.values()):
+    ax.errorbar(k, share, yerr=[[share - lo], [hi - share]], fmt="o", color=red, capsize=5, ms=9)
+ax.axhline(0, color="black", lw=0.8)
+ax.set(title="Q5   Far twins, swap at the goal's token", ylabel="share of the way to B", xticks=[0, 1], xticklabels=["goal in the square", "goal outside"], xlim=(-0.6, 1.6))
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -2690,34 +2869,34 @@ r'''
 # ! TAGS: []
 
 r'''
-## Probing position, and superposition (TaxiGPT)
+## Things to try next
 
-[Beckmann et al.](https://arxiv.org/abs/2609.21748) study **TaxiGPT**, a transformer trained on walks through Manhattan. They report cases where the model's representations of intersections interfere with each other.
-Can we distinguish an error about *where I am* from an error about *which exits are open* here?
+**Take the list away.** We found that the solver doesn't read `ADJ_END` at the fork. Would it, if it had to? Add an attention mask that hides the list from the question and the route, and see how much of the solver's skill is left. Then swap `ADJ_END` between twins again.
 
-First, try decoding the four open directions at a path position. The current cell token itself gives the row and column, so add a probe at the embedding layer as a control.
-Score directions other than the next BFS move separately. The next token is still hidden by the causal mask, but a representation that only predicts that move could already tell us about one exit.
+**Which head carries it?** The maps say *when* the news moves and from where to where. Now patch the output of single attention heads at the fork cell and at the goal's token. For near twins, is there one head that attends from a cell to the second tokens of its passages? What does its attention pattern look like along a whole route?
 
-Then compare two probes for passages sharing a cell. An edit $\delta = c w_1$ changes the second probe score by $c w_2^\top w_1$.
-Does that mean that the model confuses these two passages? Compare with pairs sharing no cells, match how often the passages co-occur, and look for changes in the solver's routes as well as in the readouts.
+**Train it to draw the map.** Add a second loss that asks the solver to list all neighbours of a random cell right after `ADJ_END`. Does it now read the end of the list at the fork too, or does it keep two copies that don't talk to each other?
 
-## Anomaly hunting
-
-Find four legal routes with large detours. Try a different ordering of each list while holding the puzzle fixed. Does the solver take the same detour? Next, inspect the edits that fail.
-Does the solver still cross the closed passage or does it find a longer route? Keep the failures when you compare layers.
+**Look at the mistakes.** In far twins the solver often takes the same exit in both mazes. Pick ten such pairs with `try_swap`. Does it head for the exit's direction, or for the exit with more passages behind it?
 
 ## What this lesson leaves open
 
-- **Scale and position.** Our shifts change the graph and the list length together. Try permuting the same list before comparing two grids.
-- **Replication.** We have one run per depth and two shorter runs. We don't know how stable the layer rankings are across training seeds.
-- **Locality.** The two edits change both position and direction. A null result on a single probe coordinate leaves many possible uses of that state.
-- **Adding a passage.** Our edits remove evidence for existing passages. How would you create evidence for a new one when there's no corresponding token to patch?
+- **One decision.** The twins test a single fork on puzzles with exactly one shortest route. Only about one puzzle in thirteen gives us such a pair. On most mazes several things change at once, and we haven't tested those.
+- **What twins have in common.** Swaps between twins can't say anything about information that both share, such as the length of the list, the tally, the origin and the goal.
+- **Averages.** A share of 0.4 can mean that every twin moves by 40%, or that four in ten move all the way. The dots in the big figure tell you more than the maps do.
+- **A small world.** This is a toy with six by six cells and four blocks. All other grid sizes and list lengths that we tried in Part 2 broke it.
+
+## The same question in larger models
+
+Language models also gather information at tokens that end something, such as a comma or a full stop. [Tigges et al.](https://arxiv.org/abs/2310.15154) call this *summarization*. They find that in Pythia and GPT-2 the commas and full stops hold part of a text's sentiment, **and that later tokens do use it**.
+So the same kind of place can be a dead end in one model and a relay in another. Only an intervention tells you which.
+
+[Ravichander et al.](https://arxiv.org/abs/2005.00719) show the other side in language models of their time: probes decode properties of a sentence that the task doesn't need at all.
+[Elazar et al.](https://arxiv.org/abs/2006.00995) remove what a probe can read and check whether the model's behaviour changes, as we did.
 
 ### Further reading
 
-- [Spies et al., *Transformers Use Causal World Models in Maze-Solving Tasks*](https://arxiv.org/pdf/2412.11867#page=8). Figure 9 compares adding and removing connections through sparse autoencoder features.
-  Check which examples enter their denominator, then compare it with our 400 cases.
-- [Li et al., *Emergent World Representations*](https://arxiv.org/abs/2210.13382) study interventions on OthelloGPT.
-  [Nanda's follow-up](https://www.neelnanda.io/mechanistic-interpretability/othello) asks how changing the board labels affects linear decodability.
-  Revisit [1.5.3 OthelloGPT](../../../chapter1_transformer_interp/exercises/part53_othellogpt/1.5.3_OthelloGPT_exercises.ipynb) to try it.
+- [Spies et al., *Transformers Use Causal World Models in Maze-Solving Tasks*](https://arxiv.org/pdf/2412.11867) find causally relevant maze features with sparse autoencoders, in solvers trained on a similar task. Look at where in the sequence their features live and compare with our maps.
+- [Li et al., *Emergent World Representations*](https://arxiv.org/abs/2210.13382) edit the board state of OthelloGPT and change its moves. There, the edited position is also the one that makes the move. [Nanda's follow-up](https://www.neelnanda.io/mechanistic-interpretability/othello) asks how the choice of labels affects linear decodability.
+- [Hewitt and Liang, *Designing and Interpreting Probes with Control Tasks*](https://arxiv.org/abs/1909.03368) is the classic on how to tell what a probe found from what it learned by itself.
 '''

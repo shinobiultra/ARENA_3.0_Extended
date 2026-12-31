@@ -2,12 +2,15 @@
 
 
 import math
+import os
 import random
 import sys
 import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # our sequences grow while we decode; this keeps PyTorch from hoarding memory
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -725,7 +728,7 @@ def twin_batch(twins, seed=5):
 # %%
 
 if MAIN:
-    all_twins = find_twins(generate_puzzles(6000, seed=12, exclude=train_keys))
+    all_twins = find_twins(generate_puzzles(7500, seed=12, exclude=train_keys))
     twins = [w for w in all_twins if w.ahead == 0][:200] + [w for w in all_twins if w.ahead >= 1][:200]
     b = twin_batch(twins)
     print(f"{len(all_twins)} twins found; we keep {sum(w.ahead == 0 for w in twins)} that change right at the fork and {sum(w.ahead >= 1 for w in twins)} that change further on.")
@@ -744,7 +747,8 @@ def twin_accuracy(scores_a: Tensor, scores_b: Tensor, lost: Tensor, gained: Tens
     """Share of twin pairs in which maze A's scores favour A more than maze B's scores do. Ties count one half."""
     evidence = lambda scores: scores.gather(1, lost).sum(1) - scores.gather(1, gained).sum(1)
     difference = evidence(scores_a) - evidence(scores_b)
-    return ((difference > 0).float() + 0.5 * (difference == 0).float()).mean().item()
+    tie = difference.abs() < 1e-4
+    return (((difference > 0) & ~tie).float() + 0.5 * tie.float()).mean().item()
 
 
 if MAIN:
@@ -869,11 +873,13 @@ if MAIN:
         return logits[rows, batch["new"]] - logits[rows, batch["old"]], logits.argmax(-1)
     
     
-    def share_and_interval(hits, n_boot=2000):
-        """A mean over twins and its 95% bootstrap interval (resampling twins)."""
-        hits = hits.float().cpu().numpy()
-        means = np.random.default_rng(0).choice(hits, (n_boot, len(hits))).mean(1)
-        return hits.mean(), *np.quantile(means, [0.025, 0.975])
+    def interval(top, bottom=None, n_boot=2000):
+        """mean(top), or mean(top) / mean(bottom), with a 95% bootstrap interval from resampling the twins."""
+        top = top.cpu().numpy()
+        bottom = np.ones_like(top) if bottom is None else bottom.cpu().numpy()
+        rows = np.random.default_rng(0).integers(0, len(top), (n_boot, len(top)))
+        ratios = top[rows].mean(1) / bottom[rows].mean(1)
+        return top.mean() / bottom.mean(), *np.quantile(ratios, [0.025, 0.975])
     
     
     conditions = compare_edits(model, b, probe_weights)
@@ -885,12 +891,16 @@ if MAIN:
         routes[name] = rollout_model(model, [w.puzzle for w in twins], patch=patch, batch=(prompt, b["prefix"]))
     
     near = b["near"]
-    print(f"{'':28s}  takes the new exit: near           far              | whole route is B's shortest")
+    print(f"{len(twins)} pairs of twins, 95% intervals in brackets")
+    print(f"{'':27s} takes the new exit                       | share of the way from A's margin to B's  | writes B's")
+    print(f"{'':27s} near               far                 | near                far                  | shortest route")
     for name in conditions:
-        took_new = choices[name] == b["new"]
-        cells = ["{:.2f} [{:.2f}, {:.2f}]".format(*share_and_interval(took_new[half])) for half in (near, ~near)]
-        whole = np.mean([tuple(r) == w.new_path for r, w in zip(routes[name], twins)])
-        print(f"{name:28s}  {cells[0]:>25s}  {cells[1]:>17s}  | {whole:.2f}")
+        took_new = (choices[name] == b["new"]).float()
+        exits = ["{:.2f} [{:.2f}, {:.2f}]".format(*interval(took_new[half])) for half in (near, ~near)]
+        moved, whole_way = margins[name] - margins["maze A"], margins["maze B"] - margins["maze A"]
+        shares = ["{:.3f} [{:.3f}, {:.3f}]".format(*interval(moved[half], whole_way[half])) for half in (near, ~near)]
+        route = np.mean([tuple(r) == w.new_path for r, w in zip(routes[name], twins)])
+        print(f"{name:27s} {exits[0]:18s} {exits[1]:19s} | {shares[0]:19s} {shares[1]:20s} | {route:.2f}")
 
 # %%
 
@@ -913,10 +923,12 @@ if MAIN:
             values = margins[name][half].cpu().numpy()
             ax.scatter(k + shift + rng.uniform(-0.11, 0.11, len(values)), values, s=9, alpha=0.45, color=color, lw=0, label=label if k == 0 else None)
             ax.plot([k + shift - 0.14, k + shift + 0.14], [values.mean()] * 2, color="black", lw=2.5)
+            ax.text(k + shift, 19.5, f"{(choices[name] == b['new'])[half].float().mean().item():.0%}", ha="center", color=color, fontsize=12, weight="bold")
+    ax.text(-0.52, 19.5, "takes the\nnew exit:", ha="right", va="center", fontsize=9)
     ax.axhline(0, color="#212529", lw=1)
     ax.set_xticks(range(len(conditions)), [name.replace(": ", ":\n") for name in conditions])
-    ax.set(ylabel="← old exit      margin (logits)      new exit →", title="What moves the solver at the fork? One dot per pair of twins, black bar = mean")
-    ax.legend(loc="upper left", fontsize=9, markerscale=2)
+    ax.set(ylabel="← old exit      margin (logits)      new exit →", ylim=(-19, 22), xlim=(-0.5, 5.5), yticks=range(-15, 16, 5), title="What moves the solver at the fork? One dot per pair of twins, black bar = mean")
+    ax.legend(loc="lower right", fontsize=9, markerscale=2)
     plt.show()
 
 # %%
@@ -948,26 +960,81 @@ if MAIN:
         return list(masks), out
     
     
-    maps = {}
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), sharey=True, constrained_layout=True)
-    for ax, half, title in zip(axes, (near, ~near), ("Near: the change touches the fork", "Far: the change comes at least one step later")):
-        names, maps[title] = patch_map(model, b, half)
-        image = ax.imshow(maps[title], cmap="Reds", vmin=0, vmax=1, aspect="auto")
-        for (i, j), v in np.ndenumerate(maps[title]):
-            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9, color="white" if v > 0.6 else "black")
-        ax.set(title=title, xlabel="B's state swapped in after this many blocks", xticks=range(model.n_layers + 1), yticks=range(len(names)), yticklabels=names)
-        ax.grid(False)
-    fig.colorbar(image, ax=axes, label="share of the change from A to B")
-    plt.show()
+    def draw_maps(model, title=""):
+        """The near and the far map of one solver, side by side."""
+        fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), sharey=True, constrained_layout=True)
+        out = []
+        for ax, half, name in zip(axes, (near, ~near), ("Near: the change touches the fork", "Far: the change comes at least one step later")):
+            places, values = patch_map(model, b, half)
+            out.append(values)
+            image = ax.imshow(values, cmap="Reds", vmin=0, vmax=1, aspect="auto")
+            for (i, j), v in np.ndenumerate(values):
+                ax.text(j, i, f"{abs(v) if abs(v) < 0.005 else v:.2f}", ha="center", va="center", fontsize=9, color="white" if v > 0.6 else "black")
+            ax.set(title=name, xlabel="B's state swapped in after this many blocks", xticks=range(model.n_layers + 1), yticks=range(len(places)), yticklabels=places)
+            ax.grid(False)
+        fig.colorbar(image, ax=axes, label="share of the change from A to B")
+        fig.suptitle(title)
+        plt.show()
+        return out
+    
+    
+    def swap_share(model, place, layers, half):
+        """interval() for one swap of B's state: the share of the way from A's to B's mean margin."""
+        low, high = (at_the_fork(model, b[k], {}, b)[0] for k in "ab")
+        moved = at_the_fork(model, b["a"], swap_patch(model, b["b"], b[place], layers), b)[0] - low
+        return interval(moved[half], (high - low)[half])
+    
+    
+    near_map, far_map = draw_maps(model)
+    for name, values in (("near", near_map), ("far", far_map)):
+        for place, row in (("traded", 0), ("goal", 4), ("fork", 7)):
+            print(f"{name:4s} {place:6s}", *(f"{v:6.2f}" for v in values[row]))
+    print("far twins, the goal's token after two blocks: {:.2f} [{:.2f}, {:.2f}]".format(*swap_share(model, "goal", [2], ~near)))
+
+# %%
+
+if MAIN:
+    second, second_losses = train_maze_transformer(make_batch, seed=1)
+    print(f"second solver: loss {np.mean(second_losses[-200:]):.3f} (first solver {np.mean(train_losses[-200:]):.3f})")
+    second_maps = draw_maps(second, "A second solver, trained from another seed")
+    for half, name in ((near, "near"), (~near, "far")):
+        print(f"{name:4s} twins, ADJ_END swapped after every block: " + "{:.3f} [{:.3f}, {:.3f}]".format(*swap_share(second, "end", range(1, 5), half)))
+
+# %%
+
+if MAIN:
+    def try_swap(index, place="goal", layers=(2,)):
+        """Draw the solver's route in maze A, in A with B's state at `place` after each number of blocks in `layers`, and in maze B."""
+        w, one = twins[index], {name: values[[index]] for name, values in b.items()}
+        donor = one["c"] if place == "elsewhere" else one["b"]
+        runs = {
+            "maze A": (one["a"], {}, w.puzzle.maze),
+            f"swap at {place}, blocks {list(layers)}": (one["a"], swap_patch(model, donor, one[place], layers), w.puzzle.maze),
+            "maze B": (one["b"], {}, w.turned),
+        }
+        fig, axes = plt.subplots(1, 3, figsize=(10, 3.7), constrained_layout=True)
+        for ax, (name, (tokens, patch, maze)) in zip(axes, runs.items()):
+            margin, choice = at_the_fork(model, tokens, patch, one)
+            length = int(one["prefix"])
+            route = rollout_model(model, [w.puzzle], patch=patch, batch=(tokens[:, :length], one["prefix"]))[0]
+            print(f"{name:32s} margin {margin.item():+6.2f}   route {route}")
+            utils.plot_maze(ax, maze, path=route, origin=w.puzzle.origin, target=w.puzzle.target, title=name, fork=w.old_path[w.fork], square=w.lost)
+        plt.show()
+    
+    
+    _, after_goal = at_the_fork(model, b["a"], swap_patch(model, b["b"], b["goal"], [2]), b)
+    turned_by_goal = ((choices["maze A"] == b["old"]) & (after_goal == b["new"]) & (choices["maze B"] == b["new"]) & ~near).nonzero().flatten().tolist()
+    print("far twins turned around by the goal's token alone:", turned_by_goal)
+    try_swap(index=turned_by_goal[0], place="goal", layers=(2,))
 
 # %%
 
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # "0" to "4"
+    "Q2": "",
     "Q3": "",
-    "Q4": "",
-    "Q5": "",  # lowest to highest, using < or =
+    "Q4": "",  # lowest to highest, using < or =
+    "Q5": "",  # "inside", "outside" or "same"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -984,11 +1051,11 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("b", points=3),
-        "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
-        "Q3": Interval("d", points=3),
-        "Q4": Interval("c", points=3),
-        "Q5": Ranking("A < B < C"),
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("a", points=3),
+        "Q3": Interval("b", points=3),
+        "Q4": Ranking("D < B < C = A"),
+        "Q5": Word("inside", points=3, choices=("inside", "outside", "same")),
     }
 )
 if MAIN:
@@ -1001,123 +1068,92 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [-40, -10, 10, 40], "Q3": [0.0, 0.25, 0.55, 0.90], "Q4": [0.20, 0.40, 0.60, 0.80]}
+    def write_backwards(tokens, second_positions):
+        """The same rows with the passages at `second_positions` (positions of their second tokens) written the other way round."""
+        out, rows = tokens.clone(), t.arange(len(tokens), device=tokens.device)[:, None]
+        out[rows, second_positions], out[rows, second_positions - 1] = tokens[rows, second_positions - 1], tokens[rows, second_positions]
+        return out
+    
+    
+    def both_right(model, half):
+        """Share of twins in which the solver takes the old exit in maze A and the new one in maze B."""
+        in_a, in_b = (at_the_fork(model, b[k], {}, b)[1] for k in "ab")
+        return ((in_a == b["old"]) & (in_b == b["new"]))[half].float().mean().item()
+    
+    
+    EDGES = {"Q1": [0.60, 0.70, 0.80, 0.87], "Q2": [0.10, 0.35, 0.65, 0.90], "Q3": [-60, -20, 20, 60]}
     start = time.time()
-    quiz_runs = {}
-    # Q1: the fewest loops
-    q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
-    q1_optimal = score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]
-    q1_count = round(q1_optimal * len(q1_puzzles))
-    base_count = round(normal["optimal"] * len(held_puzzles))
-    quiz_runs["Q1"] = [q1_count - base_count]
-    # Q2: the probe at PATH_START
-    x_q2_probe, pl_q2_probe = batch_tokens(probe_puzzles, seed=5, with_path=False)
-    x_q2_held, pl_q2_held = batch_tokens(held_puzzles, seed=5, with_path=False)
-    def states_at(model, x, positions, batch_size=250):
-        out = [[] for _ in range(model.n_layers + 1)]
-        with t.no_grad():
-            for i in range(0, len(x), batch_size):
-                _, resid, _ = model(x[i : i + batch_size].to(device), cache=True)
-                for layer, r in enumerate(resid):
-                    out[layer].append(r[t.arange(len(r), device=device), positions[i : i + batch_size].to(device)].float())
-        return [t.cat(c) for c in out]
-    q2_acc = [open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held)
-              for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 1), states_at(model, x_q2_held, pl_q2_held - 1))]
-    quiz_runs["Q2"] = q2_acc
-    # Q3: half the training, two seeds
-    q3 = []
-    for seed in (1, 2):
-        half, _ = train_maze_transformer(train_puzzles, steps=6_000, seed=seed)
-        sp, sh = adjacency_end_states(half, probe_puzzles), adjacency_end_states(half, held_puzzles)
-        q3.append(max(open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held) for a, b in zip(sp, sh)))
-        del half
-    full_gain = max(probe_acc) - baseline_acc
-    assert full_gain > 0, "Q3 needs a full-run probe that beats the frequency baseline."
-    quiz_runs["Q3"] = [(peak - baseline_acc) / full_gain for peak in q3]
-    # Q4: two walls at once
-    cases2 = make_cases(edit_puzzles, n_closed=2)
-    ctx_a = build_context([(p, frozenset([sorted(c)[0]]), None, 0) for p, c, _, _ in cases2])
-    ctx_b = build_context([(p, frozenset([sorted(c)[1]]), None, 0) for p, c, _, _ in cases2])
-    def two_wall_paths(layer):
-        deltas = []
-        for c in (ctx_a, ctx_b):
-            deltas.append((c["second_pos"], identity_shift(c, layer, c["second_pos"], c["closed_edge"])))
-        def patch(x):
-            x = x.clone()
-            for positions, delta in deltas:
-                x[ctx_a["rows"], positions] = x[ctx_a["rows"], positions] + delta
-            return x
-        return rollout_model(model, ctx_a["puzzles"], patch=(layer, patch))
-    q4 = [score_reroutes(two_wall_paths(layer), cases2)["correct"] for layer in range(model.n_layers + 1)]
-    quiz_runs["Q4"] = [q4[best_edit_layer]]
-    # Q5: depth
-    q5 = {"A": None, "B": None, "C": score_rollouts(rollout_model(model, held_puzzles), held_puzzles)["optimal"]}
-    for label, layers in (("A", 1), ("B", 2)):
-        deep, _ = train_maze_transformer(train_puzzles, n_layers=layers)
-        q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
-        del deep
-    shared_mazes = {p.maze for p in held_puzzles} & {p.maze for p in q1_puzzles}
-    print(f"Q1 overlap: {len(shared_mazes)} layouts, {len(set(held_puzzles) & set(q1_puzzles))} complete puzzles")
-    print(f"Q4 overlap: {len({c[0] for c in cases} & {c[0] for c in cases2})} puzzles")
-    print(f"Q1: {q1_count}/{len(q1_puzzles)} ({q1_optimal:.3f}), change {quiz_runs['Q1'][0]:+d} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
-    print(f"Q2: probe accuracy at PATH_START by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
-    print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> gain retained {np.mean(quiz_runs['Q3']):.3f} ({letter(np.mean(quiz_runs['Q3']), EDGES['Q3'])})")
-    print(f"Q4: {len(cases2)} cases, correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
-    print(f"Q5: optimal share, {q5}")
+    # Q1: the tally on trees
+    trees, more_trees = generate_puzzles(4000, seed=11, extra_edges=0), generate_puzzles(400, seed=2, extra_edges=0)
+    y_trees, y_more = (t.stack([edge_labels(p.maze) for p in ps]).to(device) for ps in (trees, more_trees))
+    tally_trees, tally_more = (count_cells(batch_tokens(ps, with_path=False)[0]).to(device) for ps in (trees, more_trees))
+    q1 = open_accuracy(ridge_probe_predict(tally_trees, 2 * y_trees - 1, tally_more), y_more)
+    # Q2: trade the first tokens
+    mirrored_a, mirrored_b = (write_backwards(b[k], b["traded"]) for k in "ab")
+    low, high = (at_the_fork(model, x, {}, b)[0][near].mean() for x in (mirrored_a, mirrored_b))
+    q2, q2_second = (
+        ((at_the_fork(model, mirrored_a, swap_patch(model, mirrored_b, where, [1]), b)[0][near].mean() - low) / (high - low)).item()
+        for where in (b["traded"] - 1, b["traded"])
+    )
+    # Q3: the fewest loops
+    q3_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
+    q3_count = round(400 * score_rollouts(rollout_model(model, q3_puzzles), q3_puzzles)["optimal"])
+    q3 = q3_count - round(400 * normal["optimal"])
+    # Q4: two blocks
+    shallow, _ = train_maze_transformer(make_batch, n_layers=2)
+    q4 = {"A": both_right(model, near), "B": both_right(model, ~near), "C": both_right(shallow, near), "D": both_right(shallow, ~near)}
+    # Q5: the goal's own doors
+    goal_in_square = t.tensor([any(w.puzzle.target in e for e in w.lost) for w in twins], device=device)
+    q5 = {"inside": ~near & goal_in_square, "outside": ~near & ~goal_in_square}
+    q5_gap = {k: (margins["maze B"] - margins["maze A"])[group].mean().item() for k, group in q5.items()}
+    q5_n = {k: int(group.sum()) for k, group in q5.items()}
+    q5 = {k: swap_share(model, "goal", [2], group) for k, group in q5.items()}
+    
+    print(f"Q1: the tally gets {q1:.3f} of the walls in trees -> {letter(q1, EDGES['Q1'])}")
+    print(f"Q2: swap at the traded first tokens {abs(q2):.3f} -> {letter(q2, EDGES['Q2'])}; at the second tokens of the same passages {q2_second:.3f}")
+    print(f"Q3: {q3_count}/400, change {q3:+d} -> {letter(q3, EDGES['Q3'])}")
+    print(f"Q4: right in both mazes { {k: round(v, 3) for k, v in q4.items()} } -> {Ranking.from_values(q4, eps=0.10).key_text}")
+    print("Q5: " + "; ".join(f"goal {k} the square: {q5[k][0]:.2f} [{q5[k][1]:.2f}, {q5[k][2]:.2f}] of {q5_gap[k]:.1f} logits, {q5_n[k]} twins" for k in q5))
     print(f"(the key runs took {time.time() - start:.0f}s)")
     if t.cuda.is_available():
         print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
-    assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
-    assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
-    assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in [*quiz_runs["Q3"], np.mean(quiz_runs["Q3"])]), "Q3"
-    assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
-    assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+    assert letter(q1, EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
+    assert letter(q2, EDGES["Q2"]) == quiz.questions["Q2"].key, "Q2"
+    assert letter(q3, EDGES["Q3"]) == quiz.questions["Q3"].key, "Q3"
+    assert Ranking.from_values(q4, eps=0.10).key_text == quiz.questions["Q4"].key_text, "Q4"
+    assert q5["inside"][0] - q5["outside"][0] > 0.10 and quiz.questions["Q5"].key == "inside", "Q5"
     print("The written key matches these runs.")
-    # Interval questions and their comparison runs
-    fig = plt.figure(figsize=(11, 7.5), constrained_layout=True)
+    
+    fig = plt.figure(figsize=(11.5, 6), constrained_layout=True)
     grid = fig.add_gridspec(6, 2, width_ratios=(1.2, 1))
     red, grey = "#c1121f", "#495057"
-    for i, (name, limits, xlabel) in enumerate([
-        ("Q1", (-65, 65), "change in solves out of 400"),
-        ("Q3", (-0.20, 1.15), "fraction of full probe gain retained"),
-        ("Q4", (0, 1), "optimal share in the edited maze"),
+    for i, (name, value, unchanged, limits, xlabel) in enumerate([
+        ("Q1", q1, tally_acc, (0.5, 1), "share of walls right"),
+        ("Q2", q2, near_map[0, 1], (-0.05, 1.1), "share of the way to maze B"),
+        ("Q3", q3, 0, (-100, 100), "change in solves out of 400"),
     ]):
         ax = fig.add_subplot(grid[2 * i : 2 * i + 2, 0])
-        values = quiz_runs[name]
-        edges = EDGES[name]
-        value = np.mean(values)
         ax.grid(False)
-        for edge in edges:
+        for edge in EDGES[name]:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
-        for label, lo, hi in zip("abcde", [limits[0], *edges], [*edges, limits[1]]):
-            ax.text((lo + hi) / 2, 0.91, label, ha="center", color=grey, transform=ax.get_xaxis_transform())
-        if name == "Q4":
-            ax.plot([r["correct"] for r in edit_results["tokens"]], range(5), "D", color=grey, ms=5, label="one wall")
-            ax.plot(q4, range(5), "o", color=red, label="two walls")
-            ax.plot(value, best_edit_layer, "o", mfc="none", mec=red, ms=13)
-            ax.set(yticks=range(5), ylabel="edit layer", ylim=(-0.6, 5.4))
-            ax.legend(loc="center right", fontsize=8)
-        else:
-            reference = 0 if name == "Q1" else 1
-            ax.plot(reference, 0, "D", color=grey)
-            ax.plot(value, 1, "o", color=red, ms=10)
-            ax.set(ylim=(-0.5, 2.5), yticks=[0, 1], yticklabels=["full run", "mean"] if name == "Q3" else ["mixture", "3 extra"])
-            if name == "Q3":
-                ax.scatter(values, [1.65] * len(values), color=red, s=22)
-                ax.set_yticks([0, 1, 1.65], ["full run", "mean", "seeds"])
-        result = f"{value:+.0f}" if name == "Q1" else f"{value:.3f}"
-        ax.set(title=f"{name}   {result} ({letter(value, edges)})", xlabel=xlabel, xlim=limits)
-    # Probe position and depth
+        for label, lo, hi in zip("abcde", [limits[0], *EDGES[name]], [*EDGES[name], limits[1]]):
+            ax.text((lo + hi) / 2, 0.8, label, ha="center", color=grey, transform=ax.get_xaxis_transform())
+        ax.plot(unchanged, 0, "D", color=grey, label="if nothing changed")
+        ax.plot(value, 0, "o", color=red, ms=10, label="result")
+        ax.set(title=f"{name}   {value:+d}" if name == "Q3" else f"{name}   {abs(value):.3f}", xlabel=xlabel, xlim=limits, ylim=(-1, 1), yticks=[])
+        if i == 0:
+            ax.legend(fontsize=8, loc="lower left", ncol=2)
     ax = fig.add_subplot(grid[:3, 1])
-    ax.plot(range(5), probe_acc, "s--", color=grey, label="ADJ_END")
-    ax.plot(range(5), q2_acc, "o-", color=red, label="PATH_START")
-    ax.axhline(baseline_acc, color=grey, ls=":", label="frequency baseline")
-    ax.set(title="Q2   Connectivity at two positions", xlabel="blocks", ylabel="accuracy", xticks=range(5), ylim=(0.62, 0.84))
-    ax.legend(fontsize=8, loc="lower right")
+    bars = ax.bar(["A\n4 blocks, near", "B\n4 blocks, far", "C\n2 blocks, near", "D\n2 blocks, far"], list(q4.values()), color=["#1c7ed6", "#f08c00"] * 2)
+    ax.bar_label(bars, fmt="%.2f")
+    ax.axhline(0.25, color="black", ls=":", label="coin flips")
+    ax.set(title="Q4   Right exit in both mazes", ylabel="share of twins", ylim=(0, 1))
+    ax.legend(fontsize=8)
     ax = fig.add_subplot(grid[3:, 1])
-    bars = ax.bar(["A (1 layer)", "B (2 layers)", "C (4 layers)"], list(q5.values()), color=[grey, grey, red])
-    ax.bar_label(bars, fmt="%.3f")
-    ax.set(title="Q5   Depth at fixed update count", ylabel="optimal share", xlabel="solver", ylim=(0, 1))
+    for k, (share, lo, hi) in enumerate(q5.values()):
+        ax.errorbar(k, share, yerr=[[share - lo], [hi - share]], fmt="o", color=red, capsize=5, ms=9)
+    ax.axhline(0, color="black", lw=0.8)
+    ax.set(title="Q5   Far twins, swap at the goal's token", ylabel="share of the way to B", xticks=[0, 1], xticklabels=["goal in the square", "goal outside"], xlim=(-0.6, 1.6))
     plt.show()
 
 # %%

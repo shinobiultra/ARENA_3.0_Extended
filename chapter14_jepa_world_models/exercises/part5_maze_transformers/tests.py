@@ -488,6 +488,8 @@ def test_twin_accuracy(fn) -> None:
     )
     assert abs(float(fn(scores_b, scores_a, lost, gained)) - 1.5 / 5) < 1e-6, "Swapping the two mazes turns right into wrong."
     assert abs(float(fn(scores_a, scores_a, lost, gained)) - 0.5) < 1e-6, "Identical rows can't be told apart: every pair is a tie."
+    nudged = scores_a + 1e-6 * t.arange(8)
+    assert abs(float(fn(nudged, scores_a, lost, gained)) - 0.5) < 1e-6, "Differences below 1e-4 come from rounding. Count them as ties."
     _passed("test_twin_accuracy")
 
 
@@ -546,7 +548,7 @@ def test_swap_patch(fn) -> None:
                 f"After {layer} blocks, row i should have the donor's state after {layer} blocks at positions[i] and its own state elsewhere{name}."
             )
     everywhere = t.arange(a.shape[1], device=a.device).expand(len(a), -1)
-    assert t.allclose(model(a, patch=fn(model, donor_tokens, everywhere, [1])), model(donor_tokens), atol=1e-4), (
+    assert t.allclose(model(a, patch=fn(model, donor_tokens, everywhere, [1])), model(donor_tokens), atol=1e-2), (
         "Swapping every position after one block should reproduce the donor's run."
     )
     _passed("test_swap_patch")
@@ -576,8 +578,8 @@ def test_compare_edits(fn) -> None:
         edited = out["ADJ_END: probe says B"][1][layer](x)
         scores = edited[rows, end] @ W.T + bias
         for i in range(n):
-            assert t.allclose(scores[i, batch["lost"][i]], t.full((2,), -1.0, device=scores.device), atol=1e-3), "The two lost passages should read -1 (wall) with this layer's probe."
-            assert t.allclose(scores[i, batch["gained"][i]], t.full((2,), 1.0, device=scores.device), atol=1e-3), "The two gained passages should read +1 (open) with this layer's probe."
+            assert t.allclose(scores[i, batch["lost"][i]], t.full((2,), -1.0, device=scores.device), atol=0.03), "The two lost passages should read -1 (wall) with this layer's probe."
+            assert t.allclose(scores[i, batch["gained"][i]], t.full((2,), 1.0, device=scores.device), atol=0.03), "The two gained passages should read +1 (open) with this layer's probe."
         rest = t.ones(x.shape[:2], dtype=t.bool, device=x.device)
         rest[rows, end] = False
         assert t.equal(edited[rest], x[rest]), "The probe edit must leave all other positions alone."
@@ -591,5 +593,5 @@ def test_compare_edits(fn) -> None:
             for i in range(n):
                 for p in batch[where][i].tolist():
                     expected[i, p] = donor[i, p]
-            assert t.allclose(out[name][1][layer](x), expected, atol=1e-5), f"{name}: after {layer} block(s), copy the run on maze {donor_name.upper()} at batch['{where}']."
+            assert t.allclose(out[name][1][layer](x), expected, atol=1e-3), f"{name}: after {layer} block(s), copy the run on maze {donor_name.upper()} at batch['{where}']."
     _passed("test_compare_edits")

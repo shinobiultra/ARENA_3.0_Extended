@@ -252,6 +252,12 @@ def _twins_only_lost(scores_a, scores_b, lost, gained):
     return ((d > 0).float() + 0.5 * (d == 0).float()).mean().item()
 
 
+def _twins_exact_ties_only(scores_a, scores_b, lost, gained):
+    """Wrong: rounding noise decides pairs that should be ties."""
+    d = (scores_a - scores_b).gather(1, lost).sum(1) - (scores_a - scores_b).gather(1, gained).sum(1)
+    return ((d > 0).float() + 0.5 * (d == 0).float()).mean().item()
+
+
 def _probe_edit_one_after_another(x, W, b, target):
     """Wrong: sets the scores one by one, and each step spoils the last."""
     x = x.clone()
@@ -383,6 +389,7 @@ def _edits_probe_from_clean_run(model, batch, weights):
         ("test_twin_accuracy", _twins_against_zero),
         ("test_twin_accuracy", _twins_ties_win),
         ("test_twin_accuracy", _twins_only_lost),
+        ("test_twin_accuracy", _twins_exact_ties_only),
         ("test_probe_edit", _probe_edit_one_after_another),
         ("test_probe_edit", _probe_edit_ignores_bias),
         ("test_probe_edit", _probe_edit_in_place),
@@ -415,7 +422,7 @@ def _twins_with_a_loop(scores_a, scores_b, lost, gained):
     right = 0.0
     for a, b, l, g in zip(scores_a, scores_b, lost, gained):
         d = float(a[l].sum() - a[g].sum() - b[l].sum() + b[g].sum())
-        right += 1.0 if d > 0 else 0.5 if d == 0 else 0.0
+        right += 0.5 if abs(d) < 1e-4 else float(d > 0)
     return right / len(lost)
 
 
