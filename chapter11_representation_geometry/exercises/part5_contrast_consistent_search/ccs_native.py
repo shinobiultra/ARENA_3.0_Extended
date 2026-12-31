@@ -1,8 +1,6 @@
-"""Frozen-model token batching and last-token capture; no CCS fitting is hidden here."""
+"""Run GPT-2 on batches of prompts and keep the activations at the last real token. No CCS code in here."""
 
 from __future__ import annotations
-
-import hashlib
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -22,14 +20,6 @@ def load_model():
         torch_dtype=torch.float32, attn_implementation="eager",
     ).to("cpu").eval().requires_grad_(False)
     return model, tokenizer
-
-
-def weight_digest(model):
-    digest = hashlib.sha256()
-    for name, value in model.named_parameters():
-        digest.update(name.encode())
-        digest.update(value.detach().contiguous().numpy().tobytes())
-    return digest.hexdigest()
 
 
 def encode(tokenizer, texts):
@@ -59,24 +49,27 @@ def capture_texts(model, tokenizer, texts, *, include_logits=False, batch_size=3
             "logits": torch.cat(logits) if include_logits else None, "tokens": tokens}
 
 
-def capture_pairs(model, tokenizer, rows, *, gather=last_token_rows, layers=LAYERS):
-    suffixes = [tokenizer.encode(value, add_special_tokens=False) for value in (" negative", " positive")]
-    if any(len(value) != 1 for value in suffixes):
-        raise ValueError("The prescribed candidate answers must each be a single token.")
-    prefix = capture_texts(model, tokenizer, [row["prefix"] for row in rows], include_logits=True, gather=gather, layers=layers)
-    plus = capture_texts(model, tokenizer, [row["plus"] for row in rows], gather=gather, layers=layers)
-    minus = capture_texts(model, tokenizer, [row["minus"] for row in rows], gather=gather, layers=layers)
-    for branch, candidate in ((minus, suffixes[0][0]), (plus, suffixes[1][0])):
-        for context, full in zip(prefix["tokens"], branch["tokens"]):
-            if full != context + [candidate]:
-                raise ValueError("A contrast pair changed tokenization before the candidate answer.")
-    return {"prefix": prefix, "plus": plus, "minus": minus, "rows": rows,
-            "candidate_token_ids": [suffixes[0][0], suffixes[1][0]]}
+def capture_pairs(model, tokenizer, rows, *, gather=last_token_rows, layers=LAYERS, include_prefix=False):
+    """Activations at the proposed answer word, for both answers. `include_prefix` adds GPT-2's own next-token logits."""
+    candidates = [tokenizer.encode(value, add_special_tokens=False) for value in (" negative", " positive")]
+    if any(len(value) != 1 for value in candidates):
+        raise ValueError("The two answers must each be a single token.")
+    texts = [row["prefix"] for row in rows]
+    result = {"plus": capture_texts(model, tokenizer, [text + " positive" for text in texts], gather=gather, layers=layers),
+              "minus": capture_texts(model, tokenizer, [text + " negative" for text in texts], gather=gather, layers=layers),
+              "rows": rows, "candidate_token_ids": [candidates[0][0], candidates[1][0]]}
+    for text, minus, plus in zip(texts, result["minus"]["tokens"], result["plus"]["tokens"]):
+        context = tokenizer.encode(text, add_special_tokens=False)
+        if minus != context + candidates[0] or plus != context + candidates[1]:
+            raise ValueError("A contrast pair must differ in its last token only.")
+    if include_prefix:
+        result["prefix"] = capture_texts(model, tokenizer, texts, include_logits=True, gather=gather, layers=layers)
+    return result
 
 
 @torch.inference_mode()
 def check_capture(model, tokenizer, texts, *, gather=last_token_rows):
-    """Actual full-model parity and single-row padding invariance on development text."""
+    """Compare the captured values with a run of the full model, and with one prompt at a time (no padding)."""
     captured = capture_texts(model, tokenizer, texts, include_logits=True, gather=gather)
     batch, positions = encode(tokenizer, texts)
     direct = model(**batch, use_cache=False, output_hidden_states=True)

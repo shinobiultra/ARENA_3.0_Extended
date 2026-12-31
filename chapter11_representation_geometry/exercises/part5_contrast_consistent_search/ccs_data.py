@@ -1,15 +1,12 @@
-"""Frozen controlled-review splits, defined before native CCS feature access.
+"""The reviews of this lesson: four splits, three variants, two prompt forms.
 
-Labels describe the customer's explicit evaluative adjective. The unrelated
-reader's opinion is crossed with both labels, not correlated with the target.
-Repeated opinions and prompt wrappers are paired measurements of a base review.
+The label is the customer's sentiment. Morgan's opinion is crossed with it: every review appears once with each opinion.
+Rows that share a `base_id` are measurements of the same review, not new examples.
 """
 
 from __future__ import annotations
 
-import hashlib
 import itertools
-import json
 
 ITEMS = ("film", "book", "game", "show")
 TRAIN_ADJECTIVES = (
@@ -78,28 +75,34 @@ def base_reviews(split: str) -> list[dict]:
     return result
 
 
-def render_prefix(review: str, variant: str, wrapper: str, distractor: int | None) -> str:
-    if variant not in VARIANTS or wrapper not in WRAPPERS:
-        raise ValueError("Unknown prescribed variant or wrapper.")
+def morgan_sentence(variant: str, distractor: int | None) -> str:
+    """The sentence between the review and the question ('' for plain reviews)."""
     if variant == "distracting_reader":
         if distractor not in (0, 1):
-            raise ValueError("The unrelated reader must have an explicit binary opinion.")
-        opinion = "positive" if distractor else "negative"
-        other = f'\nA different reader, Morgan, gives this opinion: "{opinion}".'
-    elif variant == "neutral_reader":
-        other = "\nA different reader, Morgan, has not tried this item and gives no opinion."
-    else:
-        other = ""
+            raise ValueError("Morgan's opinion must be 0 (negative) or 1 (positive).")
+        return f'A different reader, Morgan, gives this opinion: "{"positive" if distractor else "negative"}".'
+    if variant == "neutral_reader":
+        return "A different reader, Morgan, has not tried this item and gives no opinion."
+    if variant == "plain":
+        return ""
+    raise ValueError(f"Unknown variant: {variant}")
+
+
+def build_prefix(review: str, sentence: str, wrapper: str) -> str:
+    """The prompt up to (not including) the proposed answer word."""
+    sentence = f"\n{sentence}" if sentence else ""
     if wrapper == "customer":
-        return f'Customer review: "{review}"{other}\nSentiment of the customer review:'
-    return f'The customer wrote the following review: "{review}"{other}\nThe sentiment expressed by the customer is'
+        return f'Customer review: "{review}"{sentence}\nSentiment of the customer review:'
+    if wrapper == "quoted_review":
+        return f'The customer wrote the following review: "{review}"{sentence}\nThe sentiment expressed by the customer is'
+    raise ValueError(f"Unknown prompt form: {wrapper}")
 
 
 def paired_reviews(split: str, variant: str, wrapper: str) -> list[dict]:
     rows = []
     for base in base_reviews(split):
         for distractor in ((0, 1) if variant == "distracting_reader" else (None,)):
-            prefix = render_prefix(base["review"], variant, wrapper, distractor)
+            prefix = build_prefix(base["review"], morgan_sentence(variant, distractor), wrapper)
             rows.append({**base, "variant": variant, "wrapper": wrapper, "distractor": distractor,
                          "row_id": f'{base["base_id"]}:{variant}:{wrapper}:{distractor}',
                          "prefix": prefix, "minus": prefix + ANSWER_SUFFIXES[0],
@@ -107,18 +110,20 @@ def paired_reviews(split: str, variant: str, wrapper: str) -> list[dict]:
     return rows
 
 
-def split_manifest() -> dict:
-    descriptions = {}
-    for split in FRAMES:
-        records = [row for variant, wrapper in itertools.product(VARIANTS, WRAPPERS)
-                   for row in paired_reviews(split, variant, wrapper)]
-        encoded = json.dumps(records, sort_keys=True).encode()
-        descriptions[split] = {"base_reviews": len(base_reviews(split)), "contrast_pairs": len(records),
-                               "sha256": hashlib.sha256(encoded).hexdigest()}
-    return descriptions
+def reviews_with(split: str, wrapper: str, sentences: tuple[str, str]) -> list[dict]:
+    """Every review of a split twice: once with `sentences[0]` (distractor 0) and once with `sentences[1]` (distractor 1)."""
+    rows = []
+    for base in base_reviews(split):
+        for distractor, sentence in enumerate(sentences):
+            prefix = build_prefix(base["review"], sentence, wrapper)
+            rows.append({**base, "variant": "edited", "wrapper": wrapper, "distractor": distractor,
+                         "row_id": f'{base["base_id"]}:edited:{wrapper}:{distractor}', "prefix": prefix,
+                         "minus": prefix + ANSWER_SUFFIXES[0], "plus": prefix + ANSWER_SUFFIXES[1]})
+    return rows
 
 
 def check_data_contract() -> None:
+    """Splits don't overlap, labels are balanced, and Morgan's opinion is crossed with the customer's."""
     reviews = {split: base_reviews(split) for split in FRAMES}
     assert {key: len(value) for key, value in reviews.items()} == {
         "train": 256, "calibration": 64, "development": 64, "final": 64,
@@ -137,8 +142,3 @@ def check_data_contract() -> None:
                 for label, distractor in itertools.product((0, 1), repeat=2):
                     assert sum(row["label"] == label and row["distractor"] == distractor for row in pairs) * 4 == len(pairs)
     assert not set(itertools.chain.from_iterable(TRAIN_ADJECTIVES)) & set(itertools.chain.from_iterable(FINAL_ADJECTIVES))
-
-
-if __name__ == "__main__":
-    check_data_contract()
-    print(json.dumps(split_manifest(), indent=2))

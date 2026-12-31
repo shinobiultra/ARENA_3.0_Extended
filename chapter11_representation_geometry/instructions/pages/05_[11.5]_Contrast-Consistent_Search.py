@@ -15,8 +15,8 @@ metadata = [
     {'title': 'Contrast geometry', 'icon': '1-circle-fill', 'subtitle': '15%'},
     {'title': 'Consistency objective', 'icon': '2-circle-fill', 'subtitle': '15%'},
     {'title': 'Every restart', 'icon': '3-circle-fill', 'subtitle': '20%'},
-    {'title': 'Frozen transformer', 'icon': '4-circle-fill', 'subtitle': '20%'},
-    {'title': 'What did CCS find?', 'icon': '5-circle-fill', 'subtitle': '30%'},
+    {'title': 'Frozen transformer', 'icon': '4-circle-fill', 'subtitle': '15%'},
+    {'title': 'What did CCS find?', 'icon': '5-circle-fill', 'subtitle': '35%'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
