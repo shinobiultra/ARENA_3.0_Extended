@@ -580,6 +580,10 @@ def test_compare_edits(fn) -> None:
         for i in range(n):
             assert t.allclose(scores[i, batch["lost"][i]], t.full((2,), -1.0, device=scores.device), atol=0.03), "The two lost passages should read -1 (wall) with this layer's probe."
             assert t.allclose(scores[i, batch["gained"][i]], t.full((2,), 1.0, device=scores.device), atol=0.03), "The two gained passages should read +1 (open) with this layer's probe."
+        walls = t.cat([batch["lost"], batch["gained"]], dim=1)
+        target = t.tensor([-1.0, -1.0, 1.0, 1.0], device=x.device).expand(n, 4)
+        smallest = S.probe_edit(x[rows, end], W[walls], bias[walls], target)
+        assert t.allclose(edited[rows, end], smallest, atol=0.03), "Apply probe_edit to the state that arrives (x), not to a state from an earlier run."
         rest = t.ones(x.shape[:2], dtype=t.bool, device=x.device)
         rest[rows, end] = False
         assert t.equal(edited[rest], x[rest]), "The probe edit must leave all other positions alone."

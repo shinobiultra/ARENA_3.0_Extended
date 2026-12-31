@@ -595,7 +595,7 @@ r'''
 
 The model is a standard pre-layer-norm decoder: token plus position embeddings, four blocks (attention, then an MLP, each added back into the residual stream), a final layer norm and an unembedding.
 We give you the blocks, the model and the training loop.
-You write the attention, because Part 3 reads its patterns.
+You write the attention, because the rest of the lesson hangs on which token can see which.
 
 `CausalSelfAttention(d_model, n_heads)` takes `x` of shape `[batch, seq, d_model]` and returns the same shape. One linear layer makes queries, keys and values (`self.qkv`). Another mixes the heads' outputs (`self.out`).
 Position `i` may attend only to positions `j <= i`. With `return_pattern=True`, return `(output, pattern)`, where `pattern` has shape `[batch, heads, seq, seq]` and contains the attention weights after softmax.
@@ -1815,6 +1815,8 @@ Which of the two contests would you use to answer "does it know the walls?", and
 The left panel asks how many walls you'd get right on average. Counting wins it: 0.887 against 0.816. The right panel asks about the one thing a tally can't have, namely *which* cells were paired.
 There the tally is stuck at 0.5 by construction (its two rows are identical, so every pair is a tie), the untrained transformer stays between 0.48 and 0.52, and the trained solver reaches 99.8%.
 
+Look at *when* it happens. After one block the solver's probe is still at chance, after two it's nearly perfect. What might the first block have to do before the second can bring walls to `ADJ_END`? Keep that question in mind.
+
 So the solver does store walls at `ADJ_END`. Training put something there that isn't in the counts. The average score alone would have led us astray twice: first it looked like a map because we compared it with a weak baseline, then it
 looked like a tally because we compared it with a strong one.
 
@@ -1941,7 +1943,7 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-If a probe edit does nothing, a critic will say: "you pushed the wrong direction". So let's also have an edit without any direction to get wrong. Run the donor maze, and copy its **whole residual state** at some positions into the run on maze A.
+Whatever a probe edit does, a critic can say: "you pushed in the wrong direction". So let's also have an edit without any direction to get wrong. Run the donor maze, and copy its **whole residual state** at some positions into the run on maze A.
 This is activation patching, as in [1.4.1](../../../chapter1_transformer_interp/exercises/part41_indirect_object_identification/1.4.1_Indirect_Object_Identification_exercises.ipynb).
 
 `swap_patch(model, donor_tokens, positions, layers)` returns a dictionary for our model's `patch` argument, with one function per entry in `layers`. The function for `layer` takes the residual stream `x [n, seq, d_model]` after that many blocks
@@ -2205,14 +2207,14 @@ At `ADJ_END`, the probe told 99.8% of the twins apart. What happened when we put
 and the intervals leave no room for more than about 2%. The probe edit does no better. And this can't be a matter of the wrong direction or the wrong layer, because we replaced *everything* that position holds at every depth.
 
 **The traded tokens change its mind.** Swap the state there and the solver behaves as if it were in maze B: 87% and 55%. Look at the third maze on top. The solver still reads maze A, and walks straight through a wall of it.
-We should be honest about this one: it's our positive control more than a discovery. After one block, the two traded tokens are the only places that can know much about the turn, so the news has to start there.
+We should be honest about this one: it's our positive control more than a discovery. Before the first block, the two rows differ only in these two tokens, so the news has to start there. How long it stays there is another matter, and we'll measure it below.
 
-**The control doesn't move towards B.** Turning another square in the same way gives 1% and 31%. For far twins the margin even goes a little the *other* way (−0.098). That makes sense: in some mazes the other square lies on the way behind the new exit, and turning it makes that way longer.
+**The control doesn't move towards B.** Turning another square in the same way gives 1% and 31%. For far twins the margin even goes a little the *other* way (−0.098). One possible reason: in some mazes the other square lies on the way behind the new exit, and turning it can make that way longer. We haven't tested whether that's what moves the solver.
 
 So the solver isn't blind to walls (the first story), and it doesn't consult the map at the end of the list (the second). It stores the walls at `ADJ_END`, a probe can read them there, and at this fork hardly anybody looks. Decodable isn't the same as used.
-This leaves the third story, looking things up. But does the fork cell really fetch everything from the list itself?
+That speaks for the third story, looking things up, although a map could still sit somewhere else. So does the fork cell really fetch everything from the list itself?
 
-Two more things to notice. The solver is far from perfect on far twins: even in maze B itself, it takes the right exit in only 54% of them. And "hardly anybody looks" is a claim about these twins at this fork. We'll come back to its limits below.
+Two more things to notice. The solver is far from perfect on far twins: even in maze B itself, it takes the right exit in only 54% of them, which is hard to tell from a coin flip between the two exits. So far twins show us what *moves* the solver, not how a good planner works. And "hardly anybody looks" is a claim about these twins at this fork. We'll come back to its limits below.
 
 </details>
 '''
@@ -2224,7 +2226,7 @@ Two more things to notice. The solver is far from perfect on far twins: even in 
 r'''
 ## Follow the wall through the network
 
-The traded tokens change the solver's mind. But the fork cell is many positions later, and each block's attention can carry information only once. How does the news travel from the list to the fork?
+The traded tokens change the solver's mind. But the fork cell is many positions later, and within one block, attention makes only one hop from token to token. How does the news travel from the list to the fork?
 
 We can watch it by swapping one place and **one** depth at a time. If we swap in B's state at some position after two blocks and the margin moves, then after two blocks that position holds news about the turned square that later blocks go on to use.
 We'll express the effect as a share of the way from A's mean margin to B's: 0 means nothing happened, 1 means it's as good as running maze B.
@@ -2482,7 +2484,7 @@ Each claim of this lesson, with the experiment behind it:
 |---|---|---|
 | The routes follow the list that is shown. | The same routes judged on the wrong and on the shown maze (Part 2) | Equal scores on both |
 | `ADJ_END` stores walls, not just a tally. | Twins with the same tally, with an untrained transformer next to it | The trained solver at 0.5 as well |
-| At this fork, the solver makes next to no use of that copy. | B's whole state at `ADJ_END`, after every block, in two solvers | A margin that moves towards B |
+| At this fork, the solver makes next to no use of that copy. | B's whole state at `ADJ_END`, after every block, in two solvers | A margin that moves towards B by more than a few percent |
 | The news starts at the passages' own tokens. For a change right at the fork, the fork cell looks it up there. | One place and one depth at a time, near twins | A fork cell that stays blank until the last block |
 | For changes further on, part of the news stops at the goal's token. | The same map for far twins, with an interval, in two solvers | A blank row at the goal |
 
@@ -2699,7 +2701,7 @@ If you chose e, you moved the result from the lesson over without asking which o
 **Answer.** b. The solver finds a shortest path on 261 of 400 puzzles, a change of **−37** from 298.
 
 **Mental model.** The strongest clue in Part 2 is where the question lands in the sequence. With three extra passages the list has a familiar length, so there's no collapse as with 0 or 1 extra.
-But there are fewer routes to choose from, a wrong turn costs more, and shortest routes get longer.
+But with fewer loops there are fewer routes to choose from, so a wrong turn may cost more. That's our best guess for the drop, and we haven't tested it.
 
 If you chose a, remember that the sparsest training mazes also have 3 extra passages. If you chose c, you predicted no change.
 Changing the extra passages also changes which origins and goals pass the minimum distance, so the difference doesn't isolate the effect of loops.
@@ -2745,6 +2747,7 @@ print(moved[near].mean())
 ## The key runs
 
 The next cell trains the solver with two blocks, runs all five questions and checks the written key.
+The checks compare the key with *your* solvers. If one of yours lands on the other side of an edge, the cell prints all the numbers and then stops with the question's name, before it draws the figure. That's a difference between training runs, not a mistake of yours. Comment out that `assert` to see the figure.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
@@ -2903,7 +2906,7 @@ Language models also gather information at tokens that end something, such as a 
 So the same kind of place can be a dead end in one model and a relay in another. Only an intervention tells you which.
 
 [Ravichander et al.](https://arxiv.org/abs/2005.00719) show the other side in language models of their time: probes decode properties of a sentence that the task doesn't need at all.
-[Elazar et al.](https://arxiv.org/abs/2006.00995) remove what a probe can read and check whether the model's behaviour changes, as we did.
+[Elazar et al.](https://arxiv.org/abs/2006.00995) remove what a probe can read and check whether the model's behaviour changes. We rewrote it instead of removing it.
 
 ### Further reading
 

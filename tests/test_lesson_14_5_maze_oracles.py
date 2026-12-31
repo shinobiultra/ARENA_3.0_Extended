@@ -355,7 +355,7 @@ def _edits_probe_from_clean_run(model, batch, weights):
         fixed = good[layer](clean[layer])[rows, end]
         def fn(x):
             x = x.clone()
-            x[rows, end] = fixed + 0.1
+            x[rows, end] = fixed
             return x
         return fn
     out["ADJ_END: probe says B"] = (batch["a"], {layer: make(layer) for layer in good})
