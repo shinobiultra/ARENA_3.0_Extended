@@ -44,28 +44,35 @@ r'''
 # ! TAGS: []
 
 r'''
-Take a photo of a dog, and run it through DINOv2, a vision transformer trained with no labels at all. Out comes a grid of
-256 patch vectors, one for every 14 × 14 pixel square. Project them onto their three biggest directions of variation, and
-draw those as red, green and blue. In the picture you get, the dog's head is one colour, its body another, and the grass a
-third; and in a *different* photo of a different dog, the head is the same colour again. Nobody told the model what a head was.
+Here is a photo of an aeroplane, and next to it two small squares cut out of its sky, side by side and enlarged.
 
-Then look at the same grid in a slightly bigger DINOv2 model and the picture holds a surprise: about 0.26% of the
-patch vectors have norms several times their neighbours', and they cluster in the background, away from the objects. Those
-**artifact tokens** turn up in 62% of the photos, and a linear probe says an artifact token knows which of 80 classes
-the photo's main object belongs to 0.77 of the time, against 0.43 for an ordinary token next to it. They are scratch space the model
-made for itself. A model trained with a few extra "register" tokens doesn't make them: its outlier share is 0%.
+<img src="media/two_squares.png" width="800">
 
-You'll build all of this on COCO photos with your own code: the PCA part maps, a correspondence test that needs no human labels
-because you apply the warps yourself (DINOv2 finds a patch's partner after a horizontal flip 79% of the time, an untrained ViT with the
-same architecture 41%, raw pixels 36%), the artifact detector and its probes, and a look inside SAM, the segmentation model, to see where its mask decoder
-reads the object.
+*Photos: COCO 13348 (credits at the end of the lesson)*
+
+A vision transformer called DINOv2 cuts the photo into 256 such squares, called **patches**, and turns each patch into one vector
+of 768 numbers, a **token**. Nobody told it what an aeroplane is: it learned from photos without any labels.
+
+Now suppose we give you one token and nothing else. Can you tell what the photo shows? Here are three answers, and each has a good reason behind it:
+
+- **Neither square can tell.** A patch token describes its patch, and these two patches are empty sky.
+- **Both can tell.** The model has 12 layers of attention, so every patch has had 12 chances to look at the aeroplane.
+- **Only one of them can**, although you can hardly tell the two squares apart.
+
+Which one do you believe? Write it down. By the end of Part 3 you'll have measured it on every photo where the question can be asked, and
+you'll have tried to talk yourself out of the answer.
+
+On the way you'll build the tools people use to look inside models like this one. We study DINOv2 (small and base) on 1,000 COCO photos, and
+then SAM, a model that draws the outline of whatever you click on. Both keep a **grid** of features instead of one summary per
+photo, and a great deal of current work, from robotics to medical imaging, builds on such grids. It pays to know what a cell of the grid really holds.
 
 **In this section you will:**
 
-- turn DINOv2's patch features into part maps with PCA, and match parts across images;
-- measure correspondence exactly, under warps you apply yourself, against an untrained ViT and raw pixels;
-- find the high-norm artifact tokens, see what they carry, and watch registers remove them;
-- prompt SAM with a point and test what its mask decoder reads, by replacing image features inside and outside the object.
+- turn DINOv2's patch tokens into a colour map with PCA, and check with a mask from the wrong photo whether the colours mean anything;
+- match patches between a photo and a warped copy, where you know the right answer because you made the warp yourself;
+- find patch tokens that are far longer than the others, pair each one with its closest-looking neighbour, and measure what each of the two knows;
+- attack your own result with the simplest explanations you can think of;
+- click on an object in SAM, swap parts of the photo's features for another photo's, and see which parts the mask depends on.
 '''
 
 # ! CELL TYPE: markdown
@@ -117,32 +124,33 @@ exactly.
 
 ### 3️⃣ Find the Norm Artifact
 
-A few patch features are far bigger than the rest. You'll find them, test what they carry with a linear probe (about the
-patch they sit on, or about the whole photo?), and see them disappear in a model trained with extra "register" tokens.
-Then you'll draw the lesson's signature figure.
+A few patch tokens are far longer than the rest, and they sit on patches where there is nothing to see. You'll find them, and pair each one
+with the ordinary patch beside it that looks most like it. Then you'll ask both tokens the question from the introduction, and try to
+explain your own answer away.
 
 > ##### Learning Objectives
 >
-> - Implement an outlier detector for token norms and measure how common outliers are in two models
-> - Implement a ridge probe and use it to compare what outlier, normal and register tokens know
-> - Understand what the registers change, and what the signature figure shows
+> - Implement an outlier detector for token norms, and measure how common outliers are in two models
+> - Implement a matched pair: same photo, same place, same look, and only the norm differs
+> - Implement a paired comparison of two linear probes, with an interval for the difference
+> - Test rival explanations: token length, amount of training data, and the photo itself
 
 ### 4️⃣ Ask a Mask Decoder What It Reads
 
 SAM turns a photo into an embedding once, and then a small decoder turns a point into a mask. You'll prompt it with one
 point per COCO photo, score the masks against COCO's, and then replace the embedding inside the object with another
-photo's to ask: is what the decoder reads in the object, or somewhere else?
+photo's to ask: is what the decoder reads in the object, or somewhere else? And then the other way round: keep the object, and replace all the rest.
 
 > ##### Learning Objectives
 >
 > - Implement a prompt point, a mask IoU and an embedding replacement
-> - Measure how much a mask depends on the embedding inside the object, against a same-shape region of background
-> - Understand what the decoder does and doesn't read
+> - Measure how much a mask depends on the embedding inside the object, against a background region of the same shape and against everything else
+> - Understand what these replacements can and can't tell you about what the decoder reads
 
 ### 🎯 Held-out Quiz
 
-Five questions about runs you haven't seen: a smaller DINOv2, a bigger rotation, three kinds of token compared, a blurred
-SAM embedding, and a PCA borrowed from other photos.
+Six questions about runs you haven't seen: a stricter threshold, a bigger rotation, 1,000 mirrored photos, a background averaged into one
+token, a blurred SAM embedding, and a PCA borrowed from other photos.
 
 ### ☆ Bonus
 
@@ -284,6 +292,39 @@ r'''
 # ! TAGS: []
 
 r'''
+And here are the two squares from the introduction. Look at them closely: is there anything in either one that says "aeroplane"?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+hero = coco.image_ids.index(13348)
+squares = {"square A": (1, 6), "square B": (1, 7)}  # (row, column) on the 16 x 16 grid
+utils.show_two_squares(coco.images[hero], squares)
+print(photo_credits.pointer([coco.image_ids[hero]]))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/two_squares.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 13348 (credits at the end of the lesson)*
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## DINOv2's patch features
 
 **DINOv2** ([Oquab et al., 2023](https://arxiv.org/abs/2304.07193)) is a vision transformer trained with no labels at
@@ -387,6 +428,60 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'DINOv2': (1000, 16, 16, 384), 'untrained ViT': (1000, 16, 16, 384), 'pixels': (1000, 16, 16, 588)}</pre>
 
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Something odd
+
+Before we go on, point your new function at the aeroplane. We use the next bigger model, `dinov2-base`, and draw one number for each patch: the **length** (norm) of its token, just before
+the model's final layer norm.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+base = utils.load_dino(utils.DINO_BASE, device)
+hero_tokens = all_features(base, pixels[[hero]], pre_norm=True)[0]  # (16, 16, 768)
+hero_norms = hero_tokens.norm(dim=-1)
+utils.show_norm_map(coco.images[hero], hero_norms, squares)
+print(f"Token lengths: square A {hero_norms[squares['square A']]:.0f}, square B {hero_norms[squares['square B']]:.0f}, median of the photo {hero_norms.median():.0f}")
+print(photo_credits.pointer([coco.image_ids[hero]]))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/odd_token.png" width="700">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 13348 (credits at the end of the lesson)*
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ODD</pre>
+
+</details>
+
+One token sticks out, and it isn't on the aeroplane. It sits in the sky, on square A, where there is nothing to see. Square B, right next to it, is perfectly ordinary. Write down a guess: what could the model be doing there?
+We need a few tools before we can find out. We'll come back to this token in Part 3.
 '''
 
 # ! CELL TYPE: markdown
@@ -561,8 +656,12 @@ of the background patches, calls every patch whichever centroid is closer, and r
 mean of the share of object patches called object and the share of background patches called background. (Balanced,
 because an object that covers a fifth of the photo would otherwise let "always background" score 80%.)
 
-Chance is 0.5. We'll compute it with `utils.mask_to_grid`, which marks the 14 × 14-pixel patches that the object covers
-by at least half.
+`utils.mask_to_grid` gives us the mask on the patch grid: it marks the patches that the object covers by at least half.
+
+A coin scores 0.5, but a coin is the wrong thing to compare with. The two centroids are computed from the same patches that
+they are then scored on, so they can always find *some* difference. The fair control is a mask that has nothing to do with the photo.
+We'll use two: the **mask of another photo** (an object-shaped blob in the wrong place), and the photo's own mask with its patches
+**shuffled**. Each gets its own centroids, exactly like the real mask.
 '''
 
 # ! CELL TYPE: code
@@ -599,10 +698,12 @@ def mean_figure_ground(projection: Tensor, masks: Tensor) -> float:
     return t.stack(scores).mean().item()
 
 
-fg = {name: mean_figure_ground(proj[name], test_masks) for name in feats}
-print("Figure-ground balanced accuracy of the first three PCA components (chance 0.5):")
-for name, value in fg.items():
-    print(f"  {name:>14}: {value:.3f}")
+shuffle = t.randperm(256, generator=t.Generator().manual_seed(0))
+fg_masks = {"own mask": test_masks, "another photo's mask": test_masks.roll(1, 0), "shuffled mask": test_masks[:, shuffle]}
+fg_table = pd.DataFrame({kind: {name: mean_figure_ground(proj[name], m) for name in feats} for kind, m in fg_masks.items()})
+fg = fg_table["own mask"].to_dict()
+print("Figure-ground balanced accuracy of the first three PCA components:")
+print(fg_table.round(3).to_string())
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -660,11 +761,12 @@ only as good as our knowledge of where each patch went, so we only use warps we 
 Locations are `(x, y)` pairs in $[0, 1]^2$, with `(0, 0)` the top-left corner, and the cell in row `r`, column `c` of an
 `n × n` grid has its centre at $((c + \tfrac12)/n,\ (r + \tfrac12)/n)$.
 
-With $q = (x, y) - (\tfrac12, \tfrac12)$ the output cell's centre relative to the middle of the photo, the source is
+It is easiest to turn and mirror around the middle of the photo. So take the output cell's centre and subtract the middle:
+$q = (q_x, q_y) = (x - \tfrac12,\ y - \tfrac12)$. Then the source is
 
 $$
-\text{source} = \tfrac12 + \text{crop} \cdot R(\text{angle}) \cdot F(q), \qquad
-F(q) = (-x, y)\ \text{if flipped, else } (x, y), \qquad
+\text{source} = (\tfrac12, \tfrac12) + \text{crop} \cdot R(\text{angle}) \cdot F(q), \qquad
+F(q) = (-q_x, q_y)\ \text{if flipped, else } (q_x, q_y), \qquad
 R(\theta) = \begin{pmatrix}\cos\theta & -\sin\theta \\ \sin\theta & \cos\theta\end{pmatrix}.
 $$
 
@@ -1033,7 +1135,7 @@ Its patches are matched by what they show, and what they show moves with the obj
 # ! TAGS: []
 
 r'''
-## Mutual matches, and two different dogs
+## Mutual matches
 
 The table keeps every valid patch, including patches of sky or wall that have no distinctive partner, and a wrong guess there
 costs as much as a wrong guess on an eye. Keeping only **mutual** matches (a patch and its match pick each other) trades coverage
@@ -1106,19 +1208,19 @@ def object_matches(f_a: Tensor, f_b: Tensor, mask_a: Tensor, mask_b: Tensor, mut
 
 label = max(set(coco.labels), key=lambda c: len(coco.by_label(c)))
 a_id, b_id = [coco.image_ids.index(i) for i in (2006, 84170)]  # two of the test photos' buses
+buses = coco.by_label(label)[:20]
 pair_scores = {}
 for mname, f in feats.items():
     vals = []
-    ids = coco.by_label(label)
-    for i in ids[:20]:
-        for j in ids[:20]:
+    for i in buses:
+        for j in buses:
             if i != j:
                 vals.append(object_matches(f[i], f[j], grid_masks[i].view(-1), grid_masks[j].view(-1))[2])
     pair_scores[mname] = np.nanmean(vals)
-print(f"Share of mutual matches from a {label}'s patches that land on another {label} (object covers about "
-      f"{grid_masks.view(len(coco.images), -1).float().mean():.2f} of a photo):")
+print(f"Share of mutual matches from a {label}'s patches that land on another {label}, over all pairs of {len(buses)} test photos:")
 for mname, v in pair_scores.items():
     print(f"  {mname:>14}: {v:.3f}")
+print(f"  {'random patch':>14}: {grid_masks[buses].float().mean():.3f}   (the share of these photos that their {label} covers)")
 src, dst, _ = object_matches(feats["DINOv2"][a_id], feats["DINOv2"][b_id], grid_masks[a_id].view(-1), grid_masks[b_id].view(-1))
 utils.show_matches(coco.images[a_id], coco.images[b_id], src, dst, title=f"DINOv2: mutual matches between two {label} photos")
 print(photo_credits.pointer([coco.image_ids[a_id], coco.image_ids[b_id]]))
@@ -1226,17 +1328,15 @@ r'''
 # ! TAGS: []
 
 r'''
-Plot the norm of every patch token, and you'd expect a smooth spread. In some ViTs you don't get one. A small number
-of tokens (a fraction of a percent) have norms several times the median, and they sit in the same few kinds of place in
-every photo: [Darcet et al. (2023)](https://arxiv.org/abs/2309.16588) call them **artifacts** and explain them as follows. The
-model needs somewhere to park global information while it computes, and it picks patches that carry little of their own
-(a stretch of sky, say), and turns them into scratch space. The authors' fix is to give the model that scratch space on
-purpose: a few extra **register** tokens that are fed in with the patches and thrown away at the end.
+In Part 1 one patch of empty sky had a token about four times as long as the tokens around it. Is that a fluke of one photo? And if the
+model does it on purpose, what is such a token for?
 
-Two things to check, in the models we have: how common the artifacts are (they need a big enough model, so we use
-`dinov2-base` and `dinov2-with-registers-base`, 86M parameters each, from here on), and where. One detail first: look at the
-tokens *before the model's final layer norm* (`pre_norm=True`). The norm divides each token by its own size, so afterwards every
-token has about the same length and there is nothing left to find.
+From here on we use `dinov2-base` (86M parameters). A smaller model has hardly any of these tokens. We also load a second model of the same size,
+`dinov2-with-registers-base`. It was trained with four extra tokens that belong to no patch, called **registers**. We'll see at the end of this part why somebody
+thought that was a good idea.
+
+One detail matters: look at the tokens *before* the model's final layer norm (`pre_norm=True`). That norm rescales every token to about the same length,
+so after it there is nothing left to find.
 '''
 
 # ! CELL TYPE: markdown
@@ -1283,7 +1383,6 @@ if MAIN:
 # ! FILTERS: []
 # ! TAGS: [main]
 
-base = utils.load_dino(utils.DINO_BASE, device)
 base_reg = utils.load_dino(utils.DINO_BASE_REG, device)
 raw = {"dinov2-base": all_features(base, pixels, pre_norm=True), "dinov2-base + registers": all_features(base_reg, pixels, pre_norm=True)}
 with t.no_grad():
@@ -1291,42 +1390,10 @@ with t.no_grad():
 print({k: tuple(v.shape) for k, v in raw.items()}, "registers:", tuple(registers.shape))
 
 outliers = {name: norm_outliers(tok) for name, tok in raw.items()}
-for name, tok in raw.items():
-    norms = tok.norm(dim=-1)
-    ratio = norms / norms.flatten(1).median(1).values.view(-1, 1, 1)
-    out = outliers[name]
-    inside = grid_masks[out].float().mean().item() if out.any() else float("nan")
-    top = (out[:, :3].sum() / out.sum()).item() if out.any() else float("nan")
-    print(f"{name:>24}: median norm {norms.median():6.1f}, largest {norms.max():6.1f}, outlier share {out.float().mean():.4f} "
-          f"({out.flatten(1).any(1).float().mean():.2f} of photos have one), {inside:.2f} of outliers inside the object "
-          f"(objects cover {grid_masks.float().mean():.2f}), {top:.2f} in the top 3 rows of 16")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'dinov2-base': (1000, 16, 16, 768), 'dinov2-base + registers': (1000, 16, 16, 768)} registers: (1000, 4, 768)
-             dinov2-base: median norm   54.6, largest  257.2, outlier share 0.0026 (0.62 of photos have one), 0.10 of outliers inside the object (objects cover 0.29), 0.49 in the top 3 rows of 16
- dinov2-base + registers: median norm  138.8, largest  217.6, outlier share 0.0000 (0.00 of photos have one), nan of outliers inside the object (objects cover 0.29), nan in the top 3 rows of 16</pre>
-
-</details>
-
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-In `dinov2-base`, 0.26% of tokens exceed 2.5 times their photo's median norm, and 62% of photos have at least one.
-Only 10% of them sit on the dominant object, which covers 29% of the patches, and 49% sit in the top three rows of the 16 (three rows would hold 19% of them if they were scattered at random). They are mostly in
-the background, near the top. The registers model has none: its largest token is 1.6 times its photo's median norm.
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
+ratios = {name: utils.norm_ratio(tok) for name, tok in raw.items()}  # each token's norm / its photo's median norm
+for name, out in outliers.items():
+    print(f"{name:>24}: the largest token is {ratios[name].max():.1f} x its photo's median; {out.float().mean():.2%} of the tokens are outliers, "
+          f"in {out.flatten(1).any(1).float().mean():.0%} of the photos")
 
 norm_ids = utils.show_norms(coco.images, raw, outliers, grid_masks, n_photos=4)
 print(photo_credits.pointer(coco.image_ids[i] for i in norm_ids))
@@ -1353,11 +1420,17 @@ r'''
 
 r'''
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Expected output</summary>
 
-Each column is a photo with outliers in `dinov2-base`, and the red circles are the tokens the detector flags: in all four they are at the top of the grid. In the
-registers model the same photos have a smooth norm map and no circles. The histogram shows two bumps for `dinov2-base`: the bulk of ordinary tokens (about 1 on this scale) and a second group at about 3.5 to 4.5.
-The registers model has only the bulk.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CENSUS</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each column is a photo, and the red circles are the tokens your detector flags. The colours show each token's norm, divided by the photo's median norm. The histogram counts
+all 256,000 patch tokens, on a log scale. `dinov2-base` has two bumps: ordinary tokens around 1, and a second group around 4. The registers model has only the first bump.
 </details>
 '''
 
@@ -1366,18 +1439,31 @@ The registers model has only the bulk.
 # ! TAGS: []
 
 r'''
-## What do the outlier tokens know?
+From here on we call these outliers **giants**. That is our own word. The papers say outlier tokens, high-norm tokens or artifacts.
 
-If the outlier tokens are scratch space, they should know something about the whole photo and little about the patch
-they sit on. We test that with a **linear probe**: fit a ridge regression from a group of tokens to a target, and score it on
-tokens from photos it never saw (Go deeper: [0.7] Part 3 has the probe recipe and its controls). Two targets:
+**Make a prediction first:** we now count, for each of the 256 cells of the grid, how many of the 1,000 photos have a giant in exactly that cell. What will the map look like?
+Spread evenly? Dense at the top, where photos have their sky? Or something else?
+'''
 
-- **global**: which of the 80 COCO classes the photo's dominant object belongs to (one target per photo, the same for all its tokens);
-- **local**: the mean colour of the 14 × 14 pixel patch the token sits on.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-For a fair comparison, each group gets the same number of training tokens and the same number of test tokens. We compare
-three groups: the outlier tokens of `dinov2-base`; normal tokens of the same model; and, in the registers model, the register
-tokens themselves.
+giants = outliers["dinov2-base"]
+places = giants.sum(0)  # (16, 16): in how many photos is this cell a giant?
+popular = places.flatten().sort(descending=True).values
+print(f"{int(giants.sum())} giants in 1,000 photos. The 20 most popular of the 256 cells hold {popular[:20].sum() / popular.sum():.0%} of them.")
+print(f"On the dominant object: {grid_masks[giants].float().mean():.0%} of the giants, but {grid_masks.float().mean():.0%} of all patches.")
+texture = feats["pixels"].view(1000, 16, 16, 3, -1).std(-1).mean(-1)  # how much the pixels inside a patch vary
+print(f"Contrast inside the patch (standard deviation of its pixels), median: {texture[giants].median():.2f} for giants, {texture.median():.2f} for all patches.")
+utils.show_places(places)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/giant_places.png" width="480">
 '''
 
 # ! CELL TYPE: markdown
@@ -1385,72 +1471,101 @@ tokens themselves.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `ridge_probe` and `group_probe`
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLACES</pre>
+
+</details>
+
+<details>
+<summary>Answer - what does the map say?</summary>
+
+It isn't even, and it isn't simply "the sky" either. A handful of cells are used again and again, in photos that have nothing to do with each other. One cell
+in the top row is a giant in ANSWER_TOPCELL of the 1,000 photos, and the cells beside it almost never are. The model seems to have favourite places, and it prefers them when the patch there is plain:
+giants sit on patches with little contrast, and rarely on the object.
+
+This matters for everything that follows. If you compare giants with patches from just anywhere, you also compare different places, different photos and different contents. A fair
+comparison has to hold all of that fixed.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A matched pair
+
+What does a giant know? To find out, we need something to compare it with, and the comparison is where this experiment is won or lost. Our partner for each giant is
+its **twin**, the ordinary patch next to it that looks most like it. Same photo, same corner of the photo, nearly the same pixels. Only the norm is different.
+
+We also want both patches to be **clean**: not a single pixel of the object may lie in them. `coco.clean` marks the patches that contain no pixel of *any* object of the
+photo's class. (If the photo shows two aeroplanes, both count.) So whatever a clean token knows about the aeroplane, it must have got through attention.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `find_pair`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-`ridge_probe(x_train, y_train, x_test, lam)` fits a **ridge regression** from tokens to targets and predicts the test
-tokens: with the training mean of `x` subtracted, $W = (X^\top X + \lambda I)^{-1} X^\top (Y - \bar Y)$, and the
-prediction is $(x - \bar x) W + \bar Y$. Subtracting the means is how the intercept stays out of the penalty. (Do the
-algebra in float64.) For a classification probe, pass one-hot targets and take the argmax.
+`find_pair` works on one photo. It gets
 
-`group_probe(x, y, image_of, train_images, n, kind, lam, seed)` is the experiment around it. `x` holds one group's tokens
-`(m, d)`, `y` their targets `(m, k)`, `image_of` the photo each token came from, and `train_images` is a boolean over
-photos. Draw `n` tokens from the training photos and `n` from the other photos at random (with
-`t.Generator().manual_seed(seed)`), fit on the first and score on the second. With `kind="class"` return the accuracy
-(`y` is one-hot); with `kind="colour"` return $R^2 = 1 - \text{SSE}/\text{SST}$, where SST is the squared distance of the test
-targets from their own mean. **Test tokens are always from photos the probe never saw**, so it can't just memorise photos.
+- `ratio`, shape `(grid, grid)`: each token's norm divided by the photo's median norm;
+- `patches`, shape `(grid, grid, p)`: the pixels of each patch;
+- `clean`, shape `(grid, grid)`: true where the patch has no pixel of the object.
+
+It returns two cells, `(row, column)` of the giant and `(row, column)` of its twin:
+
+- the **giant** is the clean cell with the largest ratio, and the ratio must be above `factor`;
+- the **twin** is one of the giant's neighbours (up to eight, diagonal ones included). It must be clean, its ratio must be below `ordinary`, and among those it is
+  the one whose pixels are closest to the giant's (smallest sum of squared differences).
+
+If the photo has no such pair, return `None`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def ridge_probe(x_train: Tensor, y_train: Tensor, x_test: Tensor, lam: float = 10.0) -> Tensor:
-    """Ridge regression with an unpenalised intercept: fit on (x_train, y_train), predict x_test."""
+def find_pair(
+    ratio: Float[Tensor, "grid grid"],
+    patches: Float[Tensor, "grid grid p"],
+    clean: Bool[Tensor, "grid grid"],
+    factor: float = 2.5,
+    ordinary: float = 1.5,
+) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """The photo's largest clean giant and the clean, ordinary neighbour that looks most like it, as (row, col) cells."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    x, y, xt = x_train.double(), y_train.double(), x_test.double()
-    mx, my = x.mean(0), y.mean(0)
-    xc = x - mx
-    w = t.linalg.solve(xc.T @ xc + lam * t.eye(x.shape[1], dtype=t.float64), xc.T @ (y - my))
-    return ((xt - mx) @ w + my).to(x_train.dtype)
-    # END SOLUTION
-
-
-def group_probe(
-    x: Tensor, y: Tensor, image_of: Tensor, train_images: Tensor, n: int, kind: str = "class", lam: float = 10.0, seed: int = 0
-) -> Tensor:
-    """Accuracy ("class") or R^2 ("colour") of a ridge probe from one group of tokens to its targets, on unseen photos."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    g = t.Generator().manual_seed(seed)
-    is_train = train_images[image_of]
-    tr, te = t.where(is_train)[0], t.where(~is_train)[0]
-    tr = tr[t.randperm(len(tr), generator=g)[:n]]
-    te = te[t.randperm(len(te), generator=g)[:n]]
-    pred = ridge_probe(x[tr], y[tr], x[te], lam)
-    if kind == "class":
-        return (pred.argmax(1) == y[te].argmax(1)).float().mean()
-    sse = ((pred - y[te]) ** 2).sum()
-    sst = ((y[te] - y[te].mean(0)) ** 2).sum()
-    return 1 - sse / sst
+    side = len(ratio)
+    giants = t.where(clean & (ratio > factor), ratio, 0.0)
+    if giants.max() == 0:
+        return None
+    row, col = divmod(int(giants.argmax()), side)
+    near = [(r, c) for r in range(max(row - 1, 0), min(row + 2, side)) for c in range(max(col - 1, 0), min(col + 2, side))]
+    near = [(r, c) for r, c in near if clean[r, c] and ratio[r, c] < ordinary]  # this drops the giant itself too
+    if not near:
+        return None
+    twin = min(near, key=lambda cell: (patches[cell] - patches[row, col]).square().sum().item())
+    return (row, col), twin
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_ridge_probe(ridge_probe)
-    tests.test_group_probe(group_probe)
+    tests.test_find_pair(find_pair)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1461,54 +1576,33 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`t.linalg.solve(A, B)` solves `A W = B`. `t.randperm(len(tr), generator=g)[:n]` picks `n` random positions without
-replacement. If a group has fewer than `n` tokens in a split, you get all of them.
+`divmod(k, side)` turns the position in a flattened grid into a row and a column. What happens to the neighbours of a cell in the first row, or in the last column?
 </details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** a token that sits on one patch and has become a giant: does it know more about its own patch
-(its mean colour), or about the whole photo (which of the 80 COCO classes the dominant object is)? Compare it with
-a normal token of the same model, and with a register token.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-class_onehot = F.one_hot(t.from_numpy(coco.class_ids), len(coco.class_names)).float()
-patch_colour = utils.pixel_patches(pixels).view(len(pixels), 16, 16, 3, -1).mean(-1)  # each patch's mean colour (b, 16, 16, 3)
-train_images = t.zeros(len(pixels), dtype=t.bool)
-train_images[fit] = True
-photo_of = t.arange(len(pixels)).view(-1, 1, 1).expand(-1, 16, 16)
+is_clean = t.from_numpy(coco.clean)
+found = {i: find_pair(ratios["dinov2-base"][i], feats["pixels"][i], is_clean[i]) for i in range(len(pixels))}
+found = {i: pair for i, pair in found.items() if pair is not None}
+photos = t.tensor(list(found))  # the photos that have a pair
+giant_at = t.tensor([pair[0] for pair in found.values()])  # (row, column) of each giant
+twin_at = t.tensor([pair[1] for pair in found.values()])
 
 tok = raw["dinov2-base"]
-out_mask = outliers["dinov2-base"]
-n_probe = min(int(out_mask[train_images].sum()), int(out_mask[~train_images].sum()), 1000)
-groups = {
-    "outlier tokens": (tok[out_mask], photo_of[out_mask], patch_colour[out_mask]),
-    "normal tokens": (tok[~out_mask], photo_of[~out_mask], patch_colour[~out_mask]),
-    "register tokens": (registers.reshape(-1, registers.shape[-1]), t.arange(len(pixels)).repeat_interleave(registers.shape[1]), None),
-}
-results = {}
-for gname, (x_g, img_g, col_g) in groups.items():
-    glob = [group_probe(x_g, class_onehot[img_g], img_g, train_images, n_probe, "class", seed=s).item() for s in range(3)]
-    loc = [group_probe(x_g, col_g, img_g, train_images, n_probe, "colour", lam=1000.0, seed=s).item() for s in range(3)] if col_g is not None else None
-    results[gname] = (glob, loc)
-x_o, img_o, _ = groups["outlier tokens"]
-shuffled = class_onehot[t.randperm(len(pixels), generator=t.Generator().manual_seed(0))]  # photo classes dealt to the wrong photos
-control = [group_probe(x_o, shuffled[img_o], img_o, train_images, n_probe, "class", seed=s).item() for s in range(3)]
-print(f"Probes on {n_probe} training and {n_probe} test tokens per group; mean and range over 3 draws")
-print(f"{'':>26}{'photo class (accuracy)':>26}{'own patch colour (R^2)':>26}")
-for gname, (glob, loc) in results.items():
-    loc_s = f"{np.mean(loc):.3f} ({min(loc):.3f}-{max(loc):.3f})" if loc else "n/a (no patch)"
-    print(f"{gname:>26}{np.mean(glob):>12.3f} ({min(glob):.3f}-{max(glob):.3f}){loc_s:>26}")
-print(f"{'outliers, shuffled labels':>26}{np.mean(control):>12.3f} ({min(control):.3f}-{max(control):.3f})")
-print(f"(chance for the photo class: {1 / len(coco.class_names):.3f}; the most common class is {np.bincount(coco.class_ids).max() / len(coco.class_ids):.3f})")
+x_giant, x_twin = tok[photos, giant_at[:, 0], giant_at[:, 1]], tok[photos, twin_at[:, 0], twin_at[:, 1]]
+train_images = t.zeros(len(pixels), dtype=t.bool)
+train_images[fit] = True
+is_fit = train_images[photos]
+print(f"{len(photos)} photos have a pair: {int(is_fit.sum())} fit photos and {int((~is_fit).sum())} test photos")
+
+look = feats["pixels"]
+apart = lambda a, b: (a - b).square().mean(-1).sqrt().median().item()  # noqa: E731  (typical pixel difference between two patches)
+g_px, t_px = look[photos, giant_at[:, 0], giant_at[:, 1]], look[photos, twin_at[:, 0], twin_at[:, 1]]
+print(f"Typical pixel difference: {apart(g_px, t_px):.2f} between a giant and its twin, {apart(g_px, look[photos, 8, 8]):.2f} between a giant and the middle of its photo")
+print(f"Typical norm: {x_giant.norm(dim=-1).median():.0f} for giants, {x_twin.norm(dim=-1).median():.0f} for twins")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1518,23 +1612,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Probes on 264 training and 264 test tokens per group; mean and range over 3 draws
-                              photo class (accuracy)    own patch colour (R^2)
-            outlier tokens       0.768 (0.754-0.777)       0.179 (0.168-0.195)
-             normal tokens       0.432 (0.409-0.447)       0.084 (0.065-0.118)
-           register tokens       0.760 (0.742-0.792)            n/a (no patch)
- outliers, shuffled labels       0.034 (0.027-0.045)
-(chance for the photo class: 0.013; the most common class is 0.040)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRS</pre>
 
-</details>
-
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-An outlier token alone names its photo's class 0.77 of the time, against 0.43 for an ordinary token and
-0.76 for a register token (a probe on outlier tokens with shuffled labels gets 0.03, so the control behaves).
-For the patch's own colour, the picture is less clear-cut: outlier tokens get R² 0.18 against 0.08 for ordinary tokens, with a strong ridge penalty because 264 tokens are few for 768 dimensions. So outlier tokens carry about as much
-global information as the register tokens that replace them, and what they say about their own patch isn't what makes them special.
 </details>
 '''
 
@@ -1543,26 +1622,173 @@ global information as the register tokens that replace them, and what they say a
 # ! TAGS: []
 
 r'''
-## The signature figure: parts, partners and outliers
+## Ask both tokens the same question
 
-Everything is in place for the lesson's one figure. Its top half shows what DINOv2's patch features look like next to an
-untrained ViT's. Its bottom half has three panels: how often a warped patch still finds its partner, for the three kinds of
-feature; the norm map of a photo with outliers in `dinov2-base`, and the same photo in the registers model; and
-the outlier share of each model.
+To ask a token "what does this photo show?", we use a **linear probe**: a ridge regression from tokens to the photo's class. (You built one in Part 3 of
+[0.7], so it's given here.) It is fitted on tokens from the *fit* photos and asked about tokens from the *test* photos, which it has never seen. The question has 80 possible answers, one for each COCO class.
+'''
 
-**Make a prediction first:** after a flip, DINOv2's patches find their partners 79% of the time. Will the untrained ViT's bars be closer to DINOv2's, or to the "same cell" bar that uses no features at all, and will they be above it?
-And in the norm maps, will the registers model's photo look like `dinov2-base`'s with the outliers smoothed out, or different all over?
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def ridge_probe(x_train: Tensor, y_train: Tensor, x_test: Tensor, lam: float = 10.0) -> Tensor:
+    """Ridge regression with an unpenalised intercept: fit on (x_train, y_train), predict x_test."""
+    x, y, xt = x_train.double(), y_train.double(), x_test.double()
+    mx, my = x.mean(0), y.mean(0)
+    xc = x - mx
+    w = t.linalg.solve(xc.T @ xc + lam * t.eye(x.shape[1], dtype=t.float64, device=x.device), xc.T @ (y - my))
+    return ((xt - mx) @ w + my).to(x_train.dtype)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `paired_probe` and `paired_gap`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+`paired_probe(x_a, x_b, y, is_fit, lam)` is the experiment. Row `i` of `x_a` and row `i` of `x_b` are the two tokens of photo `i`, `y` holds the photos' classes (one-hot), and `is_fit` says which photos are fit photos.
+Each kind of token gets **its own probe**, fitted on the fit photos. Return two tensors: the class number that the first probe names for each test photo, and the class number that the second probe names.
+
+`paired_gap(a, b, n_draws, seed)` compares two scores. `a` and `b` hold one score per test photo. Here that is True or False (was the probe right?), which counts as 1 or 0; in Part 4 we'll reuse the function
+for scores between 0 and 1. Return
+
+- the gap: the mean of `a` minus the mean of `b`;
+- a 95% interval for it, from a bootstrap. Draw as many photos as there are, with replacement, and compute the gap again. Do this `n_draws` times, and take the 2.5% and 97.5% quantiles.
+
+What exactly do you draw? The two tokens of a photo belong together, because some photos are simply easier than others.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def paired_probe(
+    x_a: Float[Tensor, "photos d"], x_b: Float[Tensor, "photos d"], y: Float[Tensor, "photos classes"], is_fit: Bool[Tensor, "photos"], lam: float = 10.0
+) -> tuple[Int[Tensor, "test"], Int[Tensor, "test"]]:
+    """The class that each kind of token's own probe names, for every test photo."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    guess_a, guess_b = [ridge_probe(x[is_fit], y[is_fit], x[~is_fit], lam).argmax(1) for x in (x_a, x_b)]
+    return guess_a, guess_b
+    # END SOLUTION
+
+
+def paired_gap(a: Tensor, b: Tensor, n_draws: int = 4000, seed: int = 0) -> tuple[float, float, float]:
+    """(gap, low, high): the difference in the mean score, and a 95% bootstrap interval over photos."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    difference = a.float() - b.float()  # one number per photo; for True/False it is +1, 0 or -1
+    draws = t.randint(len(difference), (n_draws, len(difference)), generator=t.Generator().manual_seed(seed))
+    low, high = difference[draws].mean(1).quantile(t.tensor([0.025, 0.975])).tolist()
+    return difference.mean().item(), low, high
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_paired_probe(paired_probe)
+    tests.test_paired_gap(paired_gap)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For `paired_gap`: what can a single photo contribute to the gap? Once you have that one number per photo, there is nothing left to pair.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** go back to the three answers in the introduction. A probe that always names the most common class is right on about 8% of these photos. How often will the probe on
+giants be right? And the probe on their twins?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-sig_ids = utils.pick_signature_photos(outliers["dinov2-base"], test, grid_masks, k=2)
-utils.plot_signature(
-    coco.images, sig_ids, proj, table, raw, outliers, WARPS, test,
-)
-print(photo_credits.pointer(coco.image_ids[i] for i in sig_ids))
+class_onehot = F.one_hot(t.from_numpy(coco.class_ids), len(coco.class_names)).float()
+class_ids = t.from_numpy(coco.class_ids)
+y = class_onehot[photos]
+truth = class_ids[photos][~is_fit]
+
+guess_giant, guess_twin = paired_probe(x_giant, x_twin, y, is_fit)
+hit_giant, hit_twin = guess_giant == truth, guess_twin == truth
+wrong_photo = t.randperm(len(y), generator=t.Generator().manual_seed(0))  # control: every photo gets another photo's class
+hit_shuffled = paired_probe(x_giant, x_twin, y[wrong_photo], is_fit)[0] == y[wrong_photo][~is_fit].argmax(1)
+print(f"Which class does the photo show? {len(truth)} test photos, one giant and one twin in each")
+for name, hit in [("giant", hit_giant), ("its twin", hit_twin), ("giant, shuffled classes", hit_shuffled)]:
+    print(f"{name:>26}: right on {hit.float().mean():.3f}")
+print(f"{'most common class':>26}: right on {truth.bincount().max() / len(truth):.3f}")
+print("Gap between giant and twin: {:.3f} (95% interval {:.3f} to {:.3f})".format(*paired_gap(hit_giant, hit_twin)))
+both, only_giant = int((hit_giant & hit_twin).sum()), int((hit_giant & ~hit_twin).sum())
+only_twin, neither = int((~hit_giant & hit_twin).sum()), int((~hit_giant & ~hit_twin).sum())
+print(f"Photo by photo: both right {both}, only the giant {only_giant}, only the twin {only_twin}, neither {neither}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRED</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now look at it. The next cell takes the first test photos of each kind that we may show you: photos where only the giant is right, where both are, where neither is.
+(Whether we may show a photo depends on its licence, not on the result.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def bar(hit: Tensor) -> tuple[float, float, float]:
+    """An accuracy with its 95% bootstrap interval."""
+    return paired_gap(hit, t.zeros_like(hit))
+
+
+test_rows = t.where(~is_fit)[0]
+kinds = [("only the giant is right", hit_giant & ~hit_twin, 3), ("both are right", hit_giant & hit_twin, 1), ("neither is right", ~hit_giant & ~hit_twin, 1)]
+columns = []
+for kind, rows_of_kind, how_many in kinds:
+    order = [int(j) for j in t.where(rows_of_kind)[0] if photo_credits.may_show(coco.image_ids[int(photos[test_rows[j]])])][:how_many]
+    for j in order:
+        row, i = test_rows[j], int(photos[test_rows[j]])
+        columns.append(dict(image=coco.images[i], title=f"{kind}\n({int(rows_of_kind.sum())} photos): {coco.labels[i]}", truth=coco.labels[i], id=coco.image_ids[i],
+                            giant=tuple(giant_at[row].tolist()), twin=tuple(twin_at[row].tolist()),
+                            giant_says=coco.class_names[guess_giant[j]], twin_says=coco.class_names[guess_twin[j]]))
+bars = {"giant": bar(hit_giant), "twin": bar(hit_twin), "giant,\nshuffled classes": bar(hit_shuffled)}
+utils.plot_signature(columns, bars, len(truth))
+print(photo_credits.pointer(c["id"] for c in columns))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1577,7 +1803,7 @@ r'''
 # ! TAGS: []
 
 r'''
-*Photos: COCO 5477, 26926 (credits at the end of the lesson)*
+*Photos: COCO SIG_IDS (credits at the end of the lesson)*
 '''
 
 # ! CELL TYPE: markdown
@@ -1586,12 +1812,434 @@ r'''
 
 r'''
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer - so which of the three answers was right?</summary>
 
-Top: DINOv2's three PCA colours pick the plane and the hydrant out from their surroundings; the untrained ViT's follow
-local colour and texture. Bottom left: after a flip, a crop or a 15° rotation, DINOv2's patches find their partners about twice as often as the untrained ViT's (after the flip), and the "same cell" control (no features) is the bar to beat: the untrained ViT and raw pixels fall below it for the crop and the rotation.
-Bottom right: `dinov2-base` has a few giant tokens in the background (red circles, here at the top of the grid), and the registers model has none: 0.26% of its tokens are outliers without registers against 0% with.
+So far, the third one. SIG_TEXT Two squares of the same sky, one cell apart, and only one of them tells you what the photo shows: the giant's probe is right on ANS_G of the photos, the twin's on ANS_T.
+There are ANS_OG photos where only the giant is right, and ANS_OT where only the twin is. With shuffled classes the probe falls to ANS_SH, so it isn't exploiting something about the procedure.
+
+"So far", because a surprising result deserves an attack.
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Attack it
+
+A gap this large is easy to fall in love with. Before you do, look for a boring reason.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - what else could explain the gap?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise. No code.
+> ```
+
+Write down at least two explanations for the gap in which the giant does **not** know more about the photo than its twin. For each one, name an experiment, and say what it would show if the explanation were right.
+Think about what a ridge probe does with long vectors, and about what it needs to find a weak signal.
+
+<details>
+<summary>Answer</summary>
+
+Here are the two we find most dangerous.
+
+1. **Loud, not wise.** Ridge regression punishes large weights. A long token needs only small weights, so the penalty hurts it less. *Test:* give all tokens the same length, and fit again. If this
+   is the explanation, the gap closes.
+2. **Hard to read, not ignorant.** The twin may hold the class too, but buried under everything else it says about its patch. A few hundred examples may be too few to dig it out. *Test:* train the
+   ordinary token's probe on far more tokens. We only have a few hundred giants, but we have more than a hundred thousand ordinary ones. If this is the explanation, the twin catches up.
+
+A third one, "the photos with giants are easier photos" or "that corner of the photo is special", is already dealt with: the twin comes from the same photo and the same corner. That is what the pairing was for.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Attack 1 takes two lines. We rescale every token to length 50, which is about the length of an ordinary token, so the same penalty still makes sense.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+same_length = lambda x: 50 * F.normalize(x, dim=-1)  # noqa: E731
+hits_1 = [guess == truth for guess in paired_probe(same_length(x_giant), same_length(x_twin), y, is_fit)]
+print(f"All tokens the same length: giant {hits_1[0].float().mean():.3f}, twin {hits_1[1].float().mean():.3f}, "
+      "gap {:.3f} (95% interval {:.3f} to {:.3f})".format(*paired_gap(*hits_1)))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LENGTH</pre>
+
+</details>
+
+The gap survives. The giant's length is how we found it, but it isn't why its probe does well: what counts is the direction it points in.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `many_token_guesses`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Attack 2 gives the ordinary tokens a much bigger training set. `many_token_guesses(tokens, usable, y, x_test, k, lam, seed)`:
+
+- `tokens`, shape `(photos, cells, d)`: all the patch tokens of the fit photos, and `usable`, shape `(photos, cells)`: which of them are ordinary and clean;
+- draw up to `k` usable tokens from every photo, at random (a photo with fewer gives all it has);
+- fit **one** `ridge_probe` on all the drawn tokens together. Each token's target is the class of its own photo, a row of `y`;
+- return the class number that this probe names for each row of `x_test`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def many_token_guesses(
+    tokens: Float[Tensor, "photos cells d"],
+    usable: Bool[Tensor, "photos cells"],
+    y: Float[Tensor, "photos classes"],
+    x_test: Float[Tensor, "test d"],
+    k: int,
+    lam: float = 10.0,
+    seed: int = 0,
+) -> Int[Tensor, "test"]:
+    """Fit one probe on up to k random usable tokens per photo, and name a class for each row of x_test."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    order = t.rand(usable.shape, generator=t.Generator().manual_seed(seed)).masked_fill(~usable.cpu(), -1.0)  # unusable cells come last
+    top = order.argsort(dim=1, descending=True)[:, :k].to(usable.device)
+    drawn = t.zeros_like(usable).scatter(1, top, True) & usable
+    photo = t.where(drawn)[0]
+    return ridge_probe(tokens[drawn], y[photo], x_test, lam).argmax(1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_many_token_guesses(many_token_guesses)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Give every cell a random number, and push the unusable cells to the end. Which cells are then the first `k` of each row? Watch out for photos with fewer than `k` usable cells.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the giant's probe has seen a few hundred giants. We now let the ordinary probe train on up to 256 tokens from *every* fit photo. And we do it a favour that nobody
+should get in a fair contest: of four penalties we keep the one that does best **on the test photos**. Does the twin catch up with the giant? Sketch the curve from `k = 1` to `k = 256` before you run the cell.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ordinary = (ratios["dinov2-base"] < 1.5) & is_clean
+fit_photos = t.from_numpy(fit)
+fit_tokens, fit_usable = tok[fit_photos].flatten(1, 2).to(device), ordinary[fit_photos].flatten(1).to(device)
+fit_y, twin_test = class_onehot[fit_photos].to(device), x_twin[~is_fit].to(device)
+
+budget_hits = {}
+for k in [1, 3, 10, 30, 100, 256]:
+    tries = [many_token_guesses(fit_tokens, fit_usable, fit_y, twin_test, k, lam).cpu() == truth for lam in (10.0, 100.0, 1000.0, 10000.0)]
+    budget_hits[k] = max(tries, key=lambda hit: hit.float().mean().item())  # the favour: the best penalty on the test photos
+    n_tokens = int(fit_usable.sum(1).clamp(max=k).sum())
+    print(f"{k:>4} per photo, {n_tokens:>6,} ordinary tokens: twin right on {budget_hits[k].float().mean():.3f}; "
+          "the giant is still ahead by {:.3f} ({:.3f} to {:.3f})".format(*paired_gap(hit_giant, budget_hits[k])))
+utils.plot_budget({int(fit_usable.sum(1).clamp(max=k).sum()): bar(hit) for k, hit in budget_hits.items()}, bar(hit_giant), int(is_fit.sum()), bar(hit_twin))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/budget.png" width="640">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BUDGET</pre>
+
+</details>
+
+<details>
+<summary>Answer - did the attack succeed?</summary>
+
+Mostly. The twin isn't ignorant at all: with enough training tokens its class can be read off BUDGET_TOP of the time, against ANS_T before. So a patch of empty sky *does* carry the aeroplane. It is hard to hear,
+because most of what the token says is about the sky.
+
+It isn't the whole story, though. Even with BUDGET_N training tokens and a penalty picked on the test photos, the twin stays BUDGET_GAP behind a giant whose probe has seen only N_FIT examples, and the interval doesn't
+reach zero. The curve has flattened out, so more tokens of these photos wouldn't close the gap.
+
+So the honest answer to the question in the introduction is between the second and the third. Both squares know something about the aeroplane. One of them says it out loud.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What did the giant give up?
+
+A token has 768 numbers. If a giant fills them with news about the whole photo, does it still know its own patch? We ask both tokens for the mean colour of the patch they sit on. The two patches look almost the same, so the
+two questions are equally hard. The score is $R^2$: 1 is perfect, and 0 is no better than always answering the average colour. Again, each side gets the best of three penalties.
+
+**Make a prediction first:** which of the two knows its own colour better?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+patch_colour = feats["pixels"].view(len(pixels), 16, 16, 3, -1).mean(-1)  # each patch's mean colour (photos, 16, 16, 3)
+
+
+def colour_r2(x: Tensor, at: Tensor) -> float:
+    """R^2 of a probe for the mean colour of the token's own patch, on the test photos; the best of three penalties."""
+    colour = patch_colour[photos, at[:, 0], at[:, 1]]
+    target = colour[~is_fit]
+    spread = (target - target.mean(0)).square().sum()
+    return max(1 - ((ridge_probe(x[is_fit], colour[is_fit], x[~is_fit], lam) - target).square().sum() / spread).item() for lam in (100.0, 1000.0, 10000.0))
+
+
+print(f"Own patch's colour, R^2 on test photos: giant {colour_r2(x_giant, giant_at):.2f}, twin {colour_r2(x_twin, twin_at):.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLOUR</pre>
+
+</details>
+
+The order is reversed. The giant knows more about the photo and less about its own square. The twin knows its square, and mumbles about the photo.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Swap the object, leave the sky alone
+
+One doubt is left. Perhaps the giant never "saw" the aeroplane. Aeroplanes are photographed on airfields, so an airfield is enough to guess one. So we change the object and nothing else: cut the box around the object out of
+*another* photo, and paste it over the box around this photo's object. The two squares keep every pixel they had. (We leave out photos where the box touches one of them.) Then we run the model
+again and read the same two cells, with the same two probes as before.
+
+**Make a prediction first:** how often will the giant's cell now name the *pasted* object? And the twin's cell?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def object_box(i: int) -> tuple[int, int, int, int]:
+    """(top, bottom, left, right) of the dominant object, in the pixels of the 224 x 224 photo."""
+    rows, cols = np.nonzero(coco.masks[i])
+    return rows.min() // 2, rows.max() // 2 + 1, cols.min() // 2, cols.max() // 2 + 1
+
+
+def paste_object(host: int, guest: int) -> Tensor:
+    """The host photo, with the box around its object replaced by the box around the guest photo's object."""
+    top, bottom, left, right = object_box(host)
+    g_top, g_bottom, g_left, g_right = object_box(guest)
+    piece = F.interpolate(pixels[None, guest, :, g_top:g_bottom, g_left:g_right], size=(bottom - top, right - left), mode="bilinear", antialias=True)
+    out = pixels[host].clone()
+    out[:, top:bottom, left:right] = piece[0]
+    return out
+
+
+def touches(i: int, cell: Tensor) -> bool:
+    """Does the object's box overlap this 14 x 14 pixel patch?"""
+    top, bottom, left, right = object_box(i)
+    y0, x0 = (cell * 14).tolist()
+    return top < y0 + 14 and bottom > y0 and left < x0 + 14 and right > x0
+
+
+hosts = [int(r) for r in test_rows if not touches(int(photos[r]), giant_at[r]) and not touches(int(photos[r]), twin_at[r])]  # rows of `photos`
+guests = []
+for n in range(len(hosts)):  # the guest is the next host whose object is of another class
+    m = next(m % len(hosts) for m in range(n + 1, n + len(hosts)) if class_ids[photos[hosts[m % len(hosts)]]] != class_ids[photos[hosts[n]]])
+    guests.append(int(photos[hosts[m]]))
+host_ids = photos[hosts]
+swapped = t.stack([paste_object(int(i), g) for i, g in zip(host_ids, guests)])
+tok_swapped = all_features(base, swapped, pre_norm=True)
+
+
+def reads(x: Tensor, at: Tensor, tokens: Tensor, rows: Tensor) -> Tensor:
+    """The class that the probe fitted on x's fit photos names, for the hosts' cells `at` in `tokens`."""
+    return ridge_probe(x[is_fit], y[is_fit], tokens[rows, at[hosts, 0], at[hosts, 1]]).argmax(1)
+
+
+old, new, n_hosts = class_ids[host_ids], class_ids[guests], t.arange(len(hosts))
+swap_reads = {}
+print(f"{len(hosts)} test photos.   {'original photo':>34}{'object swapped':>32}")
+for name, x, at in [("giant's cell", x_giant, giant_at), ("twin's cell", x_twin, twin_at)]:
+    before, after = reads(x, at, tok, host_ids), reads(x, at, tok_swapped, n_hosts)
+    swap_reads[name] = (before, after)
+    print(f"{name:>16}: names the old object {(before == old).float().mean():.3f}, the new {(before == new).float().mean():.3f}   |   "
+          f"old {(after == old).float().mean():.3f}, new {(after == new).float().mean():.3f}")
+gap_new = paired_gap(swap_reads["giant's cell"][1] == new, swap_reads["twin's cell"][1] == new)
+print("The giant's cell names the new object more often than the twin's, by {:.3f} (95% interval {:.3f} to {:.3f})".format(*gap_new))
+still = utils.norm_ratio(tok_swapped)[n_hosts, giant_at[hosts, 0], giant_at[hosts, 1]] > 2.5
+print(f"The giant is still a giant after the swap in {int(still.sum())} of the {len(hosts)} photos")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWAP</pre>
+
+</details>
+
+<details>
+<summary>Answer - what does the swap add?</summary>
+
+SWAP_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Paste any object into any photo, and read the two cells before and after. The list below names the photos you can use, by their COCO number. We start you off with a pair that we picked because it works.
+
+- Find a pair where the giant's cell ignores the new object. What does it say instead, and why that?
+- Which photos keep naming their old object after it's gone? What gives it away?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+showable = {coco.image_ids[i]: n for n, i in enumerate(host_ids.tolist()) if photo_credits.may_show(coco.image_ids[i])}
+print("Photos you can use:", ", ".join(f"{c} ({coco.labels[host_ids[n]]})" for c, n in showable.items()))
+my_host, my_guest = 13348, 201676  # COCO numbers from this list: the photo, and the photo whose object goes into it
+
+h, i_host, i_guest = showable[my_host], coco.image_ids.index(my_host), coco.image_ids.index(my_guest)
+edited = paste_object(i_host, i_guest)
+tok_edited = all_features(base, edited[None], pre_norm=True)
+says = {}
+for name, x, at in [("giant", x_giant, giant_at), ("twin", x_twin, twin_at)]:
+    r, c = at[hosts[h]].tolist()
+    after = ridge_probe(x[is_fit], y[is_fit], tok_edited[:, r, c]).argmax(1)
+    says[name] = ((r, c), coco.class_names[swap_reads[f"{name}'s cell"][0][h]], coco.class_names[after[0]])
+    print(f"The {name}'s cell said {says[name][1]!r}, and now says {says[name][2]!r}")
+utils.show_swap(coco.images[i_host], utils.to_picture(edited), says)
+print(photo_credits.pointer([my_host, my_guest]))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/swap.png" width="760">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+*Photos: COCO 13348, 201676 (credits at the end of the lesson)*
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What are the giants for?
+
+[Darcet et al. (2023)](https://arxiv.org/abs/2309.16588) found these tokens first, in several large vision transformers, and proposed an explanation. While it computes, the model needs a place to keep information about the
+whole photo. It has no spare token for that, so it takes over patches that carry little of their own, and uses them as **scratch space**. Your results fit this story: giants sit on plain patches, know a lot about the photo
+and have partly forgotten their own square.
+
+The story makes a prediction. Give the model some scratch space on purpose, and it should leave the patches alone. That is what registers are: extra tokens, belonging to no patch, that are thrown away at the end. You have already seen the
+first half of the answer, since the registers model has no giants. Here is the second half. What do the registers know? And what does the patch know that *would* have been a giant?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+at_giant = raw["dinov2-base + registers"][photos, giant_at[:, 0], giant_at[:, 1]]  # the same cell of the same photo, in the registers model
+hits_reg = {}
+for name, x in [("register token", registers[photos, 0]), ("the giant's cell, registers model", at_giant)]:
+    hits_reg[name] = paired_probe(x, x_twin, y, is_fit)[0] == truth
+for name, hit in [("giant", hit_giant), ("its twin", hit_twin), *hits_reg.items()]:
+    print(f"{name:>36}: names the class on {hit.float().mean():.3f} of the {len(truth)} test photos")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REGISTERS</pre>
+
+</details>
+
+REG_TEXT
 '''
 
 # ! CELL TYPE: markdown
@@ -1601,9 +2249,7 @@ Bottom right: `dinov2-base` has a few giant tokens in the background (red circle
 r'''
 ## Summary of 3️⃣
 
-- `dinov2-base` has outlier tokens (about 0.26% of all tokens, in 62% of photos), mostly in the background and near the top of the grid; the registers model has none.
-- An outlier token names its photo's class with accuracy 0.77, against 0.43 for an ordinary token and 0.76 for a register token: scratch space for global information.
-- One figure summarises the lesson so far: part maps, correspondence under warps with a no-feature control, and the artifact with and without registers.
+SUMMARY3
 '''
 
 # ! CELL TYPE: markdown
@@ -1777,15 +2423,17 @@ A single click is ambiguous: a click on a dog's body could mean the body, the do
 three masks and its own estimate of each one's quality. We use the one it scores highest. COCO's mask is the whole object, so the IoU measures
 how often SAM and COCO agree on what "the object" means as well as how good SAM's boundary is.
 
-Now the experiment. Take each photo's embedding and replace some of its cells with the embedding of a *different* photo of
-a different kind of object, then decode the same click. We try two replacements of the same size and shape:
+Now the experiment. Take each photo's embedding and overwrite some of its cells with the embedding of a *different* photo, which shows
+a different kind of object. Then decode the same click. We overwrite three different sets of cells:
 
-- the **object's cells**: the embedding cells (of the 64 × 64 grid) that COCO's mask covers;
-- a **background region of exactly that shape**, moved to somewhere that touches no object cell (the control). We can only
-  place it for photos where the shape fits somewhere else, so we score those photos.
+- the **object's cells**: the cells of the 64 × 64 grid that COCO's mask covers;
+- a **background region of exactly that shape**, moved to a place where it touches none of the object's cells. This is the control for "any
+  overwriting of that size would do damage". A big object leaves no room for such a place, so only some photos have this control, and
+  **we compare all the conditions on those photos only**;
+- **everything except the object's cells**. If the decoder needs only what is under the object, this shouldn't matter either.
 
-**Make a prediction first:** if the decoder reads the object from the embedding under the object, what happens to the mask
-when we replace those cells with another photo's? And what happens when we replace the same number of background cells?
+**Make a prediction first:** rank the three by how much they change the mask. The third one overwrites far more cells than the first.
+Is it worse, or is it harmless?
 '''
 
 # ! CELL TYPE: code
@@ -1804,39 +2452,52 @@ donor = emb[donor_of]
 region_obj = t.from_numpy(np.stack([utils.mask_to_grid(m, 64) for m in gt]))  # (200, 64, 64): the object's cells
 
 
-def shifted_background(region: np.ndarray, tries: int = 400) -> np.ndarray | None:
-    """The same shape as `region`, moved somewhere it touches no object cell (None if it fits nowhere)."""
-    for _ in range(tries):
-        dy, dx = rng.integers(-63, 64, 2)
-        moved = np.zeros_like(region)
-        ys, xs = np.nonzero(region)
-        ys, xs = ys + dy, xs + dx
-        ok = (ys >= 0) & (ys < 64) & (xs >= 0) & (xs < 64)
-        if ok.all() and not region[ys, xs].any():
-            moved[ys, xs] = True
-            return moved
-    return None
+def same_shape_background(region: np.ndarray) -> np.ndarray | None:
+    """The shape of `region`, moved to a random place where it touches no cell of `region` (None if there is no such place)."""
+    ys, xs = np.nonzero(region)
+    places = [
+        (dy, dx)
+        for dy in range(-ys.min(), 64 - ys.max())
+        for dx in range(-xs.min(), 64 - xs.max())
+        if not region[ys + dy, xs + dx].any()
+    ]
+    if not places:
+        return None
+    dy, dx = places[rng.integers(len(places))]
+    moved = np.zeros_like(region)
+    moved[ys + dy, xs + dx] = True
+    return moved
 
 
-moved = [shifted_background(r.numpy()) for r in region_obj]
+moved = [same_shape_background(r.numpy()) for r in region_obj]
 has_ctrl = np.array([m is not None for m in moved])
 region_bg = t.from_numpy(np.stack([m if m is not None else np.zeros((64, 64), dtype=bool) for m in moved]))
-print(f"{has_ctrl.sum()} of {len(moved)} photos have a background region of the object's exact shape; scoring those.")
+print(f"{has_ctrl.sum()} of {len(moved)} photos have room for a background region of the object's exact shape.")
 
-conds = {
-    "unedited": emb,
-    "object cells <- another photo": replace_region(emb, donor, region_obj),
-    "same-shape background <- another photo": replace_region(emb, donor, region_bg),
-}
-masks_out = {name: decode_masks(e) for name, e in conds.items()}
-sam_table = pd.DataFrame(
-    {
-        "IoU with COCO mask": {n: mask_iou(m, gt)[has_ctrl].mean() for n, m in masks_out.items()},
-        "IoU with unedited mask": {n: mask_iou(m, clean)[has_ctrl].mean() for n, m in masks_out.items()},
-        "mask area / object area": {n: m[has_ctrl].sum((1, 2)).mean() / gt[has_ctrl].sum((1, 2)).mean() for n, m in masks_out.items()},
-    }
-)
-print(sam_table.round(3).to_string())
+regions = {"object cells": region_obj, "same-shape background": region_bg, "everything but the object": ~region_obj}
+masks_out = {"unedited": clean} | {f"{name} <- another photo": decode_masks(replace_region(emb, donor, r)) for name, r in regions.items()}
+
+
+def sam_scores(rows: np.ndarray) -> pd.DataFrame:
+    """Every condition, scored on the same photos."""
+    return pd.DataFrame(
+        {
+            "IoU with COCO mask": {n: mask_iou(m, gt)[rows].mean() for n, m in masks_out.items()},
+            "IoU with unedited mask": {n: mask_iou(m, clean)[rows].mean() for n, m in masks_out.items()},
+            "mask area / object area": {n: m[rows].sum((1, 2)).mean() / gt[rows].sum((1, 2)).mean() for n, m in masks_out.items()},
+        }
+    )
+
+
+sam_table = sam_scores(has_ctrl)
+sam_all = sam_scores(np.ones(len(gt), dtype=bool)).drop("same-shape background <- another photo")
+print(f"\nThe {has_ctrl.sum()} photos with all the conditions:\n{sam_table.round(3).to_string()}")
+print(f"\nAll {len(gt)} photos (no same-shape control):\n{sam_all.round(3).to_string()}")
+print(f"\nHow much IoU with COCO's mask each edit costs on the {has_ctrl.sum()} photos (95% interval over photos):")
+score = lambda masks: t.from_numpy(mask_iou(masks, gt)[has_ctrl])  # noqa: E731
+for name, r in regions.items():
+    cost = paired_gap(score(clean), score(masks_out[f"{name} <- another photo"]))
+    print(f"  {name:>26} ({r[has_ctrl].float().mean():.0%} of the cells): " + "{:.3f} ({:.3f} to {:.3f})".format(*cost))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1920,7 +2581,7 @@ r'''
 
 r'''
 You've turned DINOv2's patches into colours, matched them under warps, found the artifact tokens and asked what they know,
-and replaced SAM's embedding to see where its decoder looks. We ran five more experiments, each changing one thing, and
+and replaced SAM's embedding to see where its decoder looks. We ran six more experiments, each changing one thing, and
 we haven't shown you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
@@ -1942,8 +2603,7 @@ off.
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking
-gives one point per pair of runs you put in the right order, where `=` means "within the stated ε". The score is for
+**Scoring.** The right interval or the right word gives full points, and anything else gives nothing. The score is for
 you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
@@ -1987,40 +2647,57 @@ The correspondence accuracy for DINOv2-small is:
 |---|---|---|---|---|
 | below 0.6 | 0.6 to 0.75 | 0.75 to 0.8 | 0.8 to 0.9 | 0.9 or more |
 
-## Q3. Do registers make ordinary tokens global too? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. A thousand mirrored photos &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
-**From the lesson.** A linear probe on an outlier token of `dinov2-base` named its photo's class with accuracy 0.77,
-against 0.43 for a normal token of the same model.
+**From the lesson.** Your map of `dinov2-base` showed that giants prefer a few cells. The most popular one was in the top row (row 0), column 9.
+Its mirror image, row 0, column 6, was almost never used.
 
-**This question changes.** A third group: the ordinary patch tokens of the registers model (the same probe, the same number of tokens).
+**This question changes.** Every photo is mirrored left to right before it goes into the model. Then we make the same map again.
 
 ```diff
-- groups = {"outlier tokens": ..., "normal tokens": ..., "register tokens": ...}
-+ groups = {"outlier tokens": ..., "normal tokens": ..., "normal tokens, registers model": (raw["dinov2-base + registers"], ...)}  # photo-class probe
+- giants = norm_outliers(all_features(base, pixels, pre_norm=True))
++ giants = norm_outliers(all_features(base, pixels.flip(-1), pre_norm=True))
 ```
 
-Rank the three groups' accuracy (smallest first): **A** (outlier tokens, `dinov2-base`), **B**
-(normal tokens, `dinov2-base`), **C** (normal tokens, registers model). Two values within 0.1 of each other count as tied, e.g. `"A < B = C"`.
+Where is the popular cell of the top row now? Answer with one word: **stays** (column 9 is still far ahead of column 6), **moves** (column 6 is far ahead of column 9),
+or **both** (the two are within a factor of two).
 
-## Q4. A blurred embedding &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q4. The whole background in one token &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** SAM's best mask for one click had an IoU of 0.49 with COCO's mask. Replacing the embedding under the object with another photo's
-brought it to 0.22.
+**From the lesson.** On the test photos with a pair, the giant's probe named the class NUM_G of the time, the twin's NUM_T. Both probes were trained on a few hundred tokens, one per photo.
+
+**This question changes.** The twin is replaced by the **average of all the clean, ordinary tokens** of its photo, often more than a hundred of them. There is still one token per photo, and the same photos, probe and penalty.
+
+```diff
+- guess = paired_probe(x_giant, x_twin, y, is_fit)[1]
++ guess = paired_probe(x_giant, x_background_mean, y, is_fit)[1]
+```
+
+The averaged background names the class of this share of the test photos:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.5 | 0.5 to 0.72 | 0.72 to 0.85 | 0.85 or more |
+
+## Q5. A blurred embedding &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** On all 200 photos, SAM's best mask for one click had a mean IoU of NUM_CLEAN with COCO's mask. Replacing the embedding under the object with another photo's
+brought it to NUM_OBJ.
 
 **This question changes.** The replacement is the photo's *own* embedding, blurred: each cell under the object is replaced by the mean of the 5 × 5 cells around it.
 
 ```diff
-- conds["object cells <- another photo"] = replace_region(emb, donor, region_obj)
-+ blurred = replace_region(emb, F.avg_pool2d(emb, 5, 1, 2), region_obj)
+- decode_masks(replace_region(emb, donor, region_obj))
++ decode_masks(replace_region(emb, F.avg_pool2d(emb, 5, 1, 2), region_obj))
 ```
 
-The mean IoU with COCO's mask is:
+The mean IoU with COCO's mask, on the same 200 photos, is:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.75 | 0.75 or more |
 
-## Q5. A borrowed PCA &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q6. A borrowed PCA &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
 **From the lesson.** With the PCA fitted on all 600 fit photos, the first three components separated object from background with a
 balanced accuracy of 0.88 for DINOv2.
@@ -2053,9 +2730,10 @@ the cell after it gives the key and your score.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "A < B = C"
+    "Q3": "",  # "stays", "moves" or "both"
     "Q4": "",
     "Q5": "",
+    "Q6": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -2063,6 +2741,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q3": "",
     "Q4": "",
     "Q5": "",
+    "Q6": "",
 }
 
 # ! CELL TYPE: markdown
@@ -2078,15 +2757,16 @@ r'''
 # ! TAGS: []
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz, Word
 
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
         "Q2": Interval("b", points=3),
-        "Q3": Ranking("B = C < A"),
-        "Q4": Interval("d", points=4),
-        "Q5": Interval("e", points=4),
+        "Q3": Word("stays", points=2, choices=("stays", "moves", "both")),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("d", points=4),
+        "Q6": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -2164,8 +2844,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.6, 0.75, 0.8, 0.9], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.7, 0.8, 0.85]}
-EPS_Q3 = 0.1
+EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.6, 0.75, 0.8, 0.9], "Q4": [0.3, 0.5, 0.72, 0.85], "Q5": [0.2, 0.4, 0.6, 0.75], "Q6": [0.6, 0.7, 0.8, 0.85]}
 q = {}
 
 # Q1: a stricter outlier threshold on dinov2-base
@@ -2174,43 +2853,47 @@ q["Q1"] = norm_outliers(raw["dinov2-base"], factor=4).float().mean().item()
 # Q2: DINOv2-small under a 30 degree rotation
 q["Q2"] = warp_scores(dino, pix_eval, dict(angle=30.0))[0]
 
-# Q3: the photo-class probe, on three groups of tokens (the same number of tokens as in Part 3)
-reg_tokens = raw["dinov2-base + registers"]
-q3_runs = {
-    "A": results["outlier tokens"][0],
-    "B": results["normal tokens"][0],
-    "C": [group_probe(reg_tokens.reshape(-1, reg_tokens.shape[-1]), class_onehot[photo_of.reshape(-1)], photo_of.reshape(-1), train_images, n_probe, "class", seed=s_).item() for s_ in range(3)],
-}
-q3 = {k: float(np.mean(v)) for k, v in q3_runs.items()}
+# Q3: where the giants sit when every photo is mirrored
+places_mirrored = norm_outliers(all_features(base, pixels.flip(-1), pre_norm=True)).sum(0)
+column_9, column_6 = int(places_mirrored[0, 9]), int(places_mirrored[0, 6])
+q3_word = "stays" if column_9 > 2 * column_6 else "moves" if column_6 > 2 * column_9 else "both"
 
-# Q4: SAM with the object's embedding replaced by a blurred copy of itself
+# Q4: one probe on the average of each photo's clean, ordinary tokens
+weights = ordinary[photos].float()[..., None]
+x_background_mean = (tok[photos] * weights).sum((1, 2)) / weights.sum((1, 2))
+hit_mean = paired_probe(x_giant, x_background_mean, y, is_fit)[1] == truth
+q["Q4"] = hit_mean.float().mean().item()
+
+# Q5: SAM with the object's embedding replaced by a blurred copy of itself
 blurred = decode_masks(replace_region(emb, F.avg_pool2d(emb, 5, 1, 2), region_obj))
-q["Q4"] = mask_iou(blurred, gt).mean()
+q["Q5"] = mask_iou(blurred, gt).mean()
 
-# Q5: PCA fitted on dog photos, applied to cat photos
+# Q6: PCA fitted on dog photos, applied to cat photos
 dog_photos = [i for i in fit if coco.labels[i] == "dog"]
 cat_photos = coco.by_label("cat", "test")
 dog_pca = fit_pca(feats["DINOv2"][dog_photos].reshape(-1, feats["DINOv2"].shape[-1]), 3)
-q["Q5"] = np.mean([figure_ground_accuracy(project_pca(feats["DINOv2"][i].reshape(-1, feats["DINOv2"].shape[-1]), *dog_pca), grid_masks[i].view(-1)).item() for i in cat_photos])
+q["Q6"] = np.mean([figure_ground_accuracy(project_pca(feats["DINOv2"][i].reshape(-1, feats["DINOv2"].shape[-1]), *dog_pca), grid_masks[i].view(-1)).item() for i in cat_photos])
 
 for name, value in q.items():
     print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-print("Q3 accuracy over 3 draws: " + ", ".join(f"{k}: {v:.3f} ({min(q3_runs[k]):.3f}-{max(q3_runs[k]):.3f})" for k, v in q3.items()))
-assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
-print(f"Q1 counts {int(norm_outliers(raw['dinov2-base'], factor=4).sum())} of {raw['dinov2-base'].shape[:3].numel()} tokens; Q4's masks cover "
-      f"{blurred.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f} of the object's area (unedited: {clean.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f}).")
-print(f"Q5 uses {len(dog_photos)} dog photos to fit and {len(cat_photos)} cat photos to score.")
+print(f"Q3: in the mirrored photos, row 0 has {column_9} giants in column 9 and {column_6} in column 6 (originals: {int(places[0, 9])} and {int(places[0, 6])}) -> {q3_word}")
+assert q3_word == quiz.questions["Q3"].key, "Q3"
+print(f"Q1 counts {int(norm_outliers(raw['dinov2-base'], factor=4).sum())} of {raw['dinov2-base'].shape[:3].numel()} tokens; {int(norm_outliers(raw['dinov2-base'], factor=5).sum())} at a factor of 5.")
+print("Q4: the giant is ahead of the averaged background by {:.3f} (95% interval {:.3f} to {:.3f}).".format(*paired_gap(hit_giant, hit_mean)))
+print(f"Q5's masks cover {blurred.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f} of the object's area (unedited: {clean.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f}).")
+print(f"Q6 uses {len(dog_photos)} dog photos to fit and {len(cat_photos)} cat photos to score.")
 print("The written key matches these runs.")
 if t.cuda.is_available():
     print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
 REFERENCE = {
     "Q1": [("factor 2.5", outliers["dinov2-base"].float().mean().item())],
     "Q2": [("Part 2 warps" if w == "rotate 15°" else "", acc["DINOv2", w][0]) for w in WARPS],
-    "Q4": [("unedited", iou_clean.mean()), ("other photo", sam_table.iloc[1, 0])],
-    "Q5": [("all photos", fg["DINOv2"])],
+    "Q4": [("twin", hit_twin.float().mean().item()), ("giant", hit_giant.float().mean().item())],
+    "Q5": [("unedited", iou_clean.mean()), ("other photo", sam_all.loc["object cells <- another photo", "IoU with COCO mask"])],
+    "Q6": [("all photos", fg["DINOv2"])],
 }
-utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking=q3)
+utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking={"column 9": column_9, "column 6": column_6}, ranking_title="Q3: giants in row 0, mirrored photos")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
