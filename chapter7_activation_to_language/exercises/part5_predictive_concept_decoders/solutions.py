@@ -955,16 +955,16 @@ if MAIN:
     concepts = [choose_concept(gpt2_pcd, group) for group in GROUPS]
     
     
-    def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """
         Log-prob changes for the answers that untouched GPT-2 gives more than 2%: the PCD's predictions, GPT-2's changes, and
-        the PCD's predictions with each one replaced by its average over all stories (same question, same answer).
+        for both of them the average over all stories (same question, same answer).
         """
         likely = concept["clean"][..., :-1].exp() > 0.02  # the last slot is the "other" bucket
         predicted = (concept["pcd_after"] - concept["pcd_before"])[..., :-1]
         actual = (edited - concept["clean"])[..., :-1]
-        average = (predicted * likely).sum(0) / likely.sum(0).clamp(min=1)
-        return predicted[likely], actual[likely], average.expand_as(predicted)[likely]
+        average = lambda x: ((x * likely).sum(0) / likely.sum(0).clamp(min=1)).expand_as(x)
+        return predicted[likely], actual[likely], average(predicted)[likely], average(actual)[likely]
     
     
     pooled = []
@@ -975,11 +975,12 @@ if MAIN:
         print(f"remove {c['name']:<10} everywhere, {len(c['prompts'])} stories | log-odds of its pronoun: PCD predicts {pcd_change:.2f}, GPT-2 {gpt2_change:.2f}"
               f" | KL: PCD predicts {mean_kl(c['pcd_before'], c['pcd_after']):.3f}, GPT-2 {mean_kl(c['clean'], edited):.3f}")
         pooled.append(likely_changes(c, edited))
-    predicted, actual, average = (t.cat(x) for x in zip(*pooled))
+    predicted, actual, average_predicted, average_actual = (t.cat(x) for x in zip(*pooled))
     slope = (predicted * actual).sum() / predicted.pow(2).sum()
     correlation = lambda x, y: t.corrcoef(t.stack([x, y]))[0, 1].item()
     print(f"\nAll likely answers: slope {slope:.2f}, correlation {correlation(predicted, actual):.2f}")
-    print(f"The same, if the PCD says its average over the stories every time: correlation {correlation(average, actual):.2f}")
+    print(f"  if the PCD says its average over the stories every time: correlation {correlation(average_predicted, actual):.2f}")
+    print(f"  only what differs from story to story (averages subtracted from both): correlation {correlation(predicted - average_predicted, actual - average_actual):.2f}")
 
 # %%
 
@@ -1197,7 +1198,7 @@ if MAIN:
                 swapped = she_or_he(swap_activations(gpt2, own_tokens, source, mask, layer))
                 result[p, layer] = (towards_other * (swapped - own)).mean() / full_switch
     utils.plot_read_and_used(read.numpy(), used.numpy(), MAP_PLACES, READ_LAYER, "Is the subject she or he? What you can read, and what GPT-2 uses")
-    print(f"Control: swapping in another subject of the SAME gender moves GPT-2 by at most {used_same.abs().max():.2f} of the full switch, at any place and layer.")
+    print(f"Control: swapping in another subject of the SAME gender moves GPT-2 by at most {used_same.abs().max():.2f} of the full switch on average, at any place and layer.")
 
 # %%
 

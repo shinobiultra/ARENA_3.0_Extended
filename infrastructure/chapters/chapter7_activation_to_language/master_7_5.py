@@ -90,7 +90,7 @@ r'''
 [1.3.1] Linear Probes helps with the probing controls in section 2️⃣. [7.3] Mini Activation Oracles is related: it also
 trains a decoder to answer questions about activations, but without a bottleneck you can inspect.
 
-**Setup:** the whole notebook runs in about 6 minutes on a laptop GPU, and needs about 3 GB of its memory. Downloads GPT-2 Small (about 0.5 GB).
+**Setup:** the whole notebook runs in 5 to 8 minutes on a laptop GPU, and needs about 3 GB of its memory. Downloads GPT-2 Small (about 0.5 GB).
 '''
 
 # ! CELL TYPE: markdown
@@ -2926,7 +2926,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EVERYWHERE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">remove #3 (she)   everywhere, 150 stories | log-odds of its pronoun: PCD predicts -3.55, GPT-2 -4.56 | KL: PCD predicts 0.308, GPT-2 0.323
+remove #2 (he)    everywhere, 150 stories | log-odds of its pronoun: PCD predicts -1.79, GPT-2 -2.77 | KL: PCD predicts 0.193, GPT-2 0.156
+remove #8 (they)  everywhere, 150 stories | log-odds of its pronoun: PCD predicts -4.20, GPT-2 -5.35 | KL: PCD predicts 0.370, GPT-2 0.424
+
+All likely answers: slope 0.92, correlation 0.81
+  if the PCD says its average over the stories every time: correlation 0.87
+  only what differs from story to story (averages subtracted from both): correlation 0.22</pre>
 
 </details>
 
@@ -2937,7 +2943,7 @@ Would you now write "our PCD is causally faithful to GPT-2" in a paper?
 
 It's tempting. The PCD never saw an edited activation, and it gets the direction and the rough size of the change right for three different concepts. The slope is near 1. For the concept's own pronoun, GPT-2 moves *further* than predicted, by 27% to 55%.
 
-The last two lines are a first warning. We replaced each prediction by the PCD's average over all stories, and the correlation didn't drop. It went up. And once we subtract the averages, little is left: WITHIN_R. So the PCD knows how much each *answer*
+The last two lines are a first warning. We replaced each prediction by the PCD's average over all stories, and the correlation didn't drop. It went up. And once we subtract the averages, little is left: a correlation of 0.22. So the PCD knows how much each *answer*
 changes on average. Which *story* changes more than another, it hardly knows.
 
 And look at *what* we tested. The PCD reads one token. We edited all of them, around sixteen per text. Whatever happened at the others, the PCD had no way to know. So before we celebrate, we should find out which
@@ -3525,7 +3531,7 @@ r'''
 <details>
 <summary>Expected output (text)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Control: swapping in another subject of the SAME gender moves GPT-2 by at most 0.01 of the full switch on average, at any place and layer.</pre>
 
 </details>
 
