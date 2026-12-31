@@ -220,6 +220,14 @@ def _gap_standard_deviation(a, b, n_draws=4000, seed=0):
     return d.mean().item(), (d.mean() - 1.96 * d.std()).item(), (d.mean() + 1.96 * d.std()).item()
 
 
+def _gap_ninety_percent(a, b, n_draws=4000, seed=0):
+    """Wrong: a 90% interval."""
+    d = a.float() - b.float()
+    draws = d[t.randint(len(d), (n_draws, len(d)), generator=t.Generator().manual_seed(seed))].mean(1)
+    low, high = draws.quantile(t.tensor([0.05, 0.95])).tolist()
+    return d.mean().item(), low, high
+
+
 def _gap_numpy(a, b, n_draws=4000, seed=0):
     """Right, in numpy, with another random generator."""
     d = a.numpy().astype(float) - b.numpy().astype(float)
@@ -326,6 +334,7 @@ WRONG = [
     (tests.test_paired_gap, _gap_reversed),
     (tests.test_paired_gap, _gap_without_replacement),
     (tests.test_paired_gap, _gap_standard_deviation),
+    (tests.test_paired_gap, _gap_ninety_percent),
     (tests.test_many_token_guesses, _many_ignores_usable),
     (tests.test_many_token_guesses, _many_takes_the_first),
     (tests.test_many_token_guesses, _many_averages),
@@ -365,3 +374,9 @@ def test_wrong_pca_order_fails():
 )
 def test_other_right_solutions_pass(test_fn, right):
     test_fn(right)
+
+
+def test_the_interval_test_does_not_depend_on_the_random_draws():
+    """A learner may draw differently, so a right solution has to pass with any seed."""
+    for seed in range(15):
+        tests.test_paired_gap(lambda a, b, seed=seed: _gap_numpy(a, b, seed=seed))
