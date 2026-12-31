@@ -10,7 +10,7 @@ see next to controls that should fail. Optional companions to Stanford's
 
 ## Start here
 
-- **New to ARENA?** Start at the beginning of the original course, chapter 0.
+- **New to ARENA?** [Open the first chapter 0 notebook](docs/local_gpu_setup.md#run-an-original-arena-notebook).
 - **Done ARENA chapters 0–1?** Start at
   [0.6 How to Know When an Interpretability Result Is Fake](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md).
 - The [study guide](mastery_hub/STUDY-GUIDE.md) shows the order of the extension lessons and how to
