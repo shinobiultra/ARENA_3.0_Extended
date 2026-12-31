@@ -146,7 +146,7 @@ Other recipes, missing ingredients, and what to read next.
 r'''
 ## Setup code
 
-Everything runs on a CPU and nothing is downloaded. All cells together take about FILLTIME on a laptop, and the core of the lesson should take you about three hours. The numbers you get can differ a little from ours, because training is sensitive to tiny rounding differences between machines.
+Everything runs on a CPU and nothing is downloaded. All cells together take about two minutes on a laptop, and the core of the lesson should take you about three hours. The numbers you get can differ a little from ours, because training is sensitive to tiny rounding differences between machines.
 '''
 
 
@@ -551,7 +551,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">relative error of each network (mean of the two outputs), seeds 0-5
+ordinary  [0.0005, 0.0005, 0.0003, 0.0007, 0.0005, 0.0005]
+sparse    [0.001, 0.0011, 0.0015, 0.0018, 0.0006, 0.0009]
+BIMT      [0.0005, 0.0009, 0.0016, 0.0015, 0.0002, 0.0015]</pre>
 
 </details>
 
@@ -667,14 +670,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HALVES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ordinary, seed 0
+    cut the left half:   output 1 error 0.87   output 2 error 1.15
+    cut the right half:  output 1 error 1.29   output 2 error 0.95
+sparse, seed 0
+    cut the left half:   output 1 error 0.95   output 2 error 1.40
+    cut the right half:  output 1 error 1.34   output 2 error 1.11
+BIMT, seed 0
+    cut the left half:   output 1 error 1.00   output 2 error 0.01
+    cut the right half:  output 1 error 0.00   output 2 error 1.00
+
+spill when cutting along the dashed line, seeds 0-5
+ordinary  [1.22, 0.98, 1.01, 0.71, 0.84, 0.84]
+sparse    [1.37, 0.8, 1.19, 0.87, 0.97, 0.97]
+BIMT      [0.0, 0.26, 0.25, 0.03, 0.0, 0.58]</pre>
 
 </details>
 
 <details>
 <summary>Answer: what does the table say?</summary>
 
-TODO_HALVES
+In the BIMT network with seed 0, each cut ruins one output and leaves the other alone. Here the island in the picture is a part of the computation. In the ordinary and in the sparse network, every cut ruins both outputs.
+
+But look at the BIMT row of the second table. For three of the six seeds the spill is about 0.25 or more. The pictures of these networks look tidy too. So "it looks like two islands" was not a safe guess.
 </details>
 '''
 
@@ -881,6 +899,9 @@ splits = {name: [compare_splits(net, two_products, x_find, x_test) for net in ne
 print("median spill over 6 seeds")
 for name, rows in splits.items():
     print(f"{name:9s}", {split: round(float(np.median([row[split] for row in rows])), 2) for split in rows[0]})
+print("BIMT, seed by seed")
+for split in ("picture", "found"):
+    print(f"    {split:8s}", [round(row[split], 2) for row in splits["BIMT"]])
 plot_splits(splits, "What does a cut do to the output that should survive? (6 seeds, bar = median)")
 
 
@@ -901,7 +922,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPLITS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">median spill over 6 seeds
+ordinary  {'picture': 0.91, 'tidied picture': 0.52, 'found': 0.29, 'random': 0.92}
+sparse    {'picture': 0.97, 'tidied picture': 0.04, 'found': 0.04, 'random': 0.97}
+BIMT      {'picture': 0.14, 'tidied picture': 0.09, 'found': 0.01, 'random': 0.88}
+BIMT, seed by seed
+    picture  [0.0, 0.26, 0.25, 0.03, 0.0, 0.58]
+    found    [0.0, 0.0, 0.29, 0.02, 0.0, 0.09]</pre>
 
 </details>
 
@@ -910,7 +937,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-TODO_SPLITS
+**The price on weights made the modules.** In the sparse network distance played no role and no neuron was ever moved. Still, the groups we found have a median spill of 0.04, against 0.97 for random groups of the same sizes. The modules were there all the time. We couldn't see them, because the neurons stood in a random order. Tidying made them visible, without changing a single prediction.
+
+**A better drawing can't create modules.** The ordinary network still spills 0.52 after tidying, and 0.29 when we ask every neuron. It has neurons that both jobs use.
+
+**The price on distance and the swaps mostly bought a good picture:** the spill along the dashed line is 0.14 for BIMT and 0.97 for the sparse network, as they came out of training. Did they also make the modules cleaner (0.01 against 0.04)? With six seeds and dots that overlap this much, we can't tell. In one BIMT network (seed 2) even the found groups spill 0.29.
 </details>
 '''
 
@@ -972,19 +1003,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MIXED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">BIMT, inputs drawn as a, c, b, d
+    spill, picture  [0.65, 0.06, 0.04, 0.46, 0.29, 0.49]
+    spill, found    [0.0, 0.03, 0.0, 0.02, 0.04, 0.05]
+    spill, random   [0.87, 0.94, 0.92, 1.02, 0.89, 0.97]</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-TODO_MIXED
+Often it isn't. In four of the six networks, cutting along the dashed line does real damage to the other output (0.29 to 0.65). You can see why: teal and gold neurons stand on both sides of the line. Yet all six networks have clean modules. The groups we found by cutting single neurons have a spill of 0.05 or less.
+
+The wiring cost only knows about lengths. If the inputs of one job sit far apart, the shortest layout is no longer "one job left, one job right". The drawing answers the question "how do I keep the wires short?", and we were asking another question. (A few neurons have no visible wires. They do nothing, so their colour means nothing.)
 </details>
 
 ## Summary of 1️⃣
 
-TODO_SUM1
+- A price on weights can split a network into parts that you can cut separately. The error alone doesn't show you whether this happened.
+- The order of neurons in a layer belongs to the drawing. Rearranging them changes no prediction. It can show modules that are there, but it can't make any.
+- A tidy picture is a guess about the computation. You test it by cutting, on new points, next to random groups of the same size.
 '''
 
 
@@ -1251,7 +1289,7 @@ def train_curves(
     steps: int = 1500,
     points: Float[Tensor, "n n_in"] | None = None,
 ) -> list[nn.Module]:
-    """Train one model per seed. Each seed has its own start and its own 200 random points (unless you pass `points`)."""
+    """Train one model per seed. Each seed has its own start and its own 400 random points (unless you pass `points`)."""
     models = []
     for seed in seeds:
         t.manual_seed(seed)
@@ -1260,7 +1298,7 @@ def train_curves(
     skeleton = copy.deepcopy(models[0]).to("meta")
     run = vmap(lambda p, b, x: functional_call(skeleton, (p, b), (x,)))
     if points is None:
-        x = t.stack([sample(200, 2, seed=1000 + seed) for seed in seeds])
+        x = t.stack([sample(400, 2, seed=1000 + seed) for seed in seeds])
     else:
         x = points.expand(len(models), *points.shape)
     y = target(x)
@@ -1322,7 +1360,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_LAYER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one layer on x*y, relative error on new points: [1.0, 1.0, 0.999, 1.0]</pre>
 
 </details>
 '''
@@ -1405,7 +1443,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TWO_LAYERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: relative error on new points 0.0007
+0.6 * -0.5 = -0.3, and the network says -0.303</pre>
 
 </details>
 
@@ -1418,13 +1457,17 @@ It learned to multiply. Before you read on, take five minutes with the figure an
 <details>
 <summary>Hint</summary>
 
-TODO_HINT
+A straight line multiplies its input by a fixed number. The two lines into node 1 have opposite slopes of about the same size. So what does node 1 receive? And what does a parabola do to that?
 </details>
 
 <details>
 <summary>Answer</summary>
 
-TODO_READ
+- The curves into **node 1** are close to straight lines with opposite slopes, so it receives a multiple of $x - y$. Its last curve is a parabola that opens downwards. Node 1 sends about $-\frac12 (x - y)^2$.
+- The curves into **node 2** are both parabolas, so it receives a multiple of $x^2 + y^2$. Its last curve is close to a straight line. Node 2 sends about $+\frac12 (x^2 + y^2)$.
+- Now add: $-\frac12 (x^2 - 2xy + y^2) + \frac12 (x^2 + y^2) = xy$.
+
+The squares cancel, and the product is what's left. Nothing in this network ever multiplies `x` by `y`. It squares a *difference*, and squaring is something a curve can do.
 </details>
 '''
 
@@ -1550,14 +1593,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FORMULA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0
+    node 1: x line, y line, to output parabola
+            sends on -0.49*x**2 +0.99*x*y -0.07*x -0.50*y**2 +0.07*y +0.93
+    node 2: x parabola, y parabola, to output line
+            sends on +0.49*x**2 +0.05*x +0.50*y**2 -0.06*y -0.93
+    sum:    +0.99*x*y -0.02*x +0.01*y</pre>
 
 </details>
 
 <details>
 <summary>Question: what did the network discover?</summary>
 
-TODO_FORMULA
+Node 1 sends $-0.49x^2 + 0.99xy - 0.50y^2$ and node 2 sends $+0.49x^2 + 0.50y^2$, plus small leftovers. In the sum the squares cancel and `0.99*x*y` remains.
+
+You knew this identity from school. The network was never told about it. It only saw 400 examples of `x`, `y` and their product, and it could only bend and add. Training found a way to multiply under these rules, and because of how the network is built, you could read it.
 </details>
 '''
 
@@ -1616,19 +1666,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LANDSCAPE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">target      seed   error of the network   formula explains network   curves without a name
+x*y           0             0.001                     1.00                     0 of 6
+x*y           1             0.001                     1.00                     0 of 6
+landscape     0             0.020                     0.10                     3 of 6
+landscape     1             0.030                    -0.07                     4 of 6
+landscape     2             0.019                     0.20                     4 of 6
+landscape     3             0.126                     0.43                     5 of 6</pre>
 
 </details>
 
 <details>
 <summary>Question: the network fits the landscape. Why does the formula fail?</summary>
 
-TODO_LANDSCAPE
+On three of the four seeds the network fits the landscape with an error of 0.02 to 0.03. But three to five of its six curves are neither a line nor a parabola. The formula explains at most 43% of what the network does, and once it is worse than a constant (a negative value).
+
+The curves are still there, and they are still exactly what the network computes. What's missing is a *name* for them. So "a KAN is readable" is not true in general. It depends on whether the job has a short formula, and on whether the pieces of this formula are in your list of names. Luckily you can check it: before you report a formula, measure how well it predicts the network.
 </details>
 
 ## Summary of 2️⃣
 
-TODO_SUM2
+- A sum of one-variable curves can't carry any part of a product, because $\Delta f = 0$ for every such sum. A second layer gets around this: it bends a *sum*.
+- Our KAN learned to multiply by adding squares. You read this from six curves and checked it by multiplying out.
+- Curves always give you a picture, but not always a formula. The formula needs its own test against the network.
 '''
 
 
@@ -1669,11 +1729,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ERRORS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">relative error, seeds 0-15: [0.0007, 0.0007, 0.2119, 0.0003, 0.0001, 0.0044, 0.1989, 0.0006, 0.0001, 0.0155, 0.0014, 0.0004, 0.162, 0.0058, 0.0013, 0.0007]
+error below 0.02: [0, 1, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15]
+the others:       [2, 6, 12]</pre>
 
 </details>
 
-TODO_STUCK
+Thirteen of the sixteen networks learned the job. Seeds 2, 6 and 12 got stuck with an error between 0.16 and 0.21. We'll compare the thirteen good ones from here on. Keep in mind that with this recipe about one start in five fails.
 
 Did they all learn to multiply in the same way? We could draw six curves for every network, but there is a sharper question. The output is the sum of two parts, one from each node. Somewhere between the inputs and the output, a product appears. **Which node makes it?**
 
@@ -1804,7 +1866,28 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHARES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed   error    node 1   node 2
+  0   0.0007    0.99     0.00
+  1   0.0007   -0.00     1.00
+  3   0.0003    1.00     0.00
+  4   0.0001    0.50     0.50
+  5   0.0044    0.99     0.00
+  7   0.0006    1.00     0.00
+  8   0.0001    0.50     0.50
+  9   0.0155    0.73     0.22
+ 10   0.0014    0.51     0.48
+ 11   0.0004    1.00     0.00
+ 13   0.0058    0.45     0.53
+ 14   0.0013    0.99    -0.00
+ 15   0.0007    1.00    -0.00
+ordinary net 0: error 0.0016, shares [ 0.19  0.15  0.14  0.13  0.11  0.11  0.07  0.05  0.02  0.02  0.    0.
+  0.    0.    0.   -0.  ]
+ordinary net 1: error 0.0027, shares [ 0.24  0.18  0.16  0.11  0.1   0.07  0.07  0.06  0.01  0.    0.    0.
+  0.    0.   -0.   -0.  ]
+ordinary net 2: error 0.0011, shares [ 0.17  0.16  0.12  0.12  0.1   0.08  0.07  0.05  0.04  0.04  0.04  0.02
+  0.   -0.   -0.   -0.  ]
+ordinary net 3: error 0.0033, shares [ 0.23  0.17  0.17  0.16  0.13  0.07  0.05  0.02  0.01  0.01  0.    0.
+  0.    0.   -0.   -0.02]</pre>
 
 </details>
 
@@ -1816,41 +1899,39 @@ Now look at what the nodes send to the output. Each square below shows a functio
 # ! FILTERS: []
 # ! TAGS: [main]
 
-PICKS = {"seed 0": 0, "seed 4": 4}
-
-
 @t.no_grad()
-def plot_who_multiplies(picks: dict[str, int]) -> None:
-    """Left: whole output and the two parts for some networks. Right: the shares of all good networks."""
+def plot_who_multiplies(rows: dict[str, nn.Module]) -> None:
+    """Left: the output and the two busiest parts of some networks. Right: the shares of all good networks."""
     grid = utils.square_grid()
-    fig = plt.figure(figsize=(13, 2.75 * len(picks)), layout="constrained")
-    left, right = fig.subfigures(1, 2, width_ratios=(2.1, 1))
-    axes = left.subplots(len(picks), 3)
-    for row, (label, seed) in zip(axes, picks.items()):
-        out, connections = kans[seed](grid)
-        sent = connections[-1][:, 0]
+    fig = plt.figure(figsize=(13, 2.9 * len(rows)), layout="constrained")
+    left, right = fig.subfigures(1, 2, width_ratios=(1.9, 1))
+    axes = left.subplots(len(rows), 3)
+    for row, (label, net) in zip(axes, rows.items()):
+        out, connections = net(grid)
+        sent, share = connections[-1][:, 0], shares_of(net)
+        kind, chosen = ("node", [0, 1]) if len(share) == 2 else ("neuron", share.argsort(descending=True)[:2].tolist())
         utils.heatmap(row[0], out, "whole network")
-        utils.heatmap(row[1], sent[:, 0], f"node 1 sends (share {shares[seed, 0]:.2f})")
-        image = utils.heatmap(row[2], sent[:, 1], f"node 2 sends (share {shares[seed, 1]:.2f})")
+        for ax, k in zip(row[1:], chosen):
+            image = utils.heatmap(ax, sent[:, k], f"{kind} {k + 1} sends\n(share {abs(share[k]):.2f})")
         row[0].set_ylabel(f"{label}\n\ny")
-    left.colorbar(image, ax=axes, shrink=0.6)
+    left.colorbar(image, ax=axes, shrink=0.5, label="value (mean removed)")
+
     ax = right.subplots()
-    busier = shares[good].max(-1).values
-    order = busier.argsort(descending=True)
-    for place, k in enumerate(order.tolist()):
-        big, small = busier[k].item(), shares[good][k].min().item()
-        ax.barh(place, big, color=utils.TEAL)
-        ax.barh(place, small, left=big, color=utils.GOLD)
-    ordinary_shares = shares_of(ordinary[0]).sort(descending=True).values
-    ax.barh(len(good) + 0.5, ordinary_shares.clamp(min=0), left=ordinary_shares.clamp(min=0).cumsum(0) - ordinary_shares.clamp(min=0),
-            color=utils.GREY, edgecolor="white")
-    ax.set_yticks([*range(len(good)), len(good) + 0.5], [f"KAN {good[k]}" for k in order.tolist()] + ["ordinary net"])
+    order = sorted(good, key=lambda seed: -shares[seed].max().item())
+    bars = {f"KAN {seed}": (shares[seed], (utils.TEAL, utils.GOLD)) for seed in order}
+    bars["ordinary net"] = (shares_of(ordinary[0]), (utils.GREY,))
+    for place, (share, colours) in enumerate(bars.values()):
+        start = 0.0
+        for k, block in enumerate(share.clamp(min=0).sort(descending=True).values.tolist()):
+            ax.barh(place, block, left=start, color=colours[k % len(colours)], edgecolor="white")
+            start += block
+    ax.set_yticks(range(len(bars)), list(bars))
     ax.invert_yaxis()
     ax.set(xlabel="share of the product", title="Who does the multiplying?\n(one block per node)")
     plt.show()
 
 
-plot_who_multiplies(PICKS)
+plot_who_multiplies({"KAN, seed 0": kans[0], "KAN, seed 4": kans[4], "ordinary net, seed 0": ordinary[0]})
 
 
 # ! CELL TYPE: markdown
@@ -1870,7 +1951,7 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-On the left, each row is one network. The first square is the whole output: high where `x` and `y` have the same sign, low where they differ. The next two squares are what each node sends, and they add up to the first (each square is shown with its mean removed). On the right, each bar is one network, and each block in a bar is one node. The bar at the bottom is an ordinary network with 16 neurons.
+On the left, each row is one network. The first square is the whole output: high where `x` and `y` have the same sign, low where they differ. The next two squares are what two of its nodes send. For the KANs these are all the nodes, so the two squares add up to the first. For the ordinary network they are the two busiest of 16 neurons. On the right, each bar is one network, and each block in a bar is one node. The bar at the bottom is the ordinary network.
 </details>
 
 **Question:** the networks agree on every product. On what do they disagree? Write down the two formulas you see.
@@ -1878,7 +1959,72 @@ On the left, each row is one network. The first square is the whole output: high
 <details>
 <summary>Answer</summary>
 
-TODO_SIGNATURE
+They disagree on the way to multiply.
+
+- **Seed 0:** node 1 makes the whole product. Its part is the diagonal ridge $-\frac12(x-y)^2$. Node 2 sends the round bowl $\frac12(x^2+y^2)$, which contains no product at all.
+- **Seed 4:** both nodes make half of it. One sends a valley along one diagonal, the other a ridge along the other diagonal: $xy = \frac14(x+y)^2 - \frac14(x-y)^2$.
+
+Eight of the thirteen networks use the first recipe, four use the second, and one (seed 9) lies in between with 0.73 and 0.22. Both recipes are right, and the error on new points can't tell them apart. People have used the second one too: before electronic calculators there were printed tables of "quarter squares", and you multiplied two numbers by looking up two squares and subtracting.
+
+In the ordinary network about ten neurons share the product, and the busiest one has 19% of it. Every neuron does a bit, and none of them has a job you could name.
+
+We repeated this with 32 more random starts. 25 of them learned the job: in 18 one node had at least 93% of the product, in 6 both had about half, and one lay in between. How often each recipe turns up depends on details. When we trained on 200 points instead of 400, only one of twelve good networks split the product in half.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### A node that does nothing?
+
+Node 2 of the seed 0 network has a share of 0. It takes no part in the multiplying.
+
+**Make a prediction first:** can you cut it without harm?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+@t.no_grad()
+def error_without(net: nn.Module, node: int, x: Float[Tensor, "n 2"]) -> float:
+    """Relative error on x*y when what one node sends is frozen at its mean."""
+    out, connections = net(x)
+    sent = connections[-1][:, 0, node]
+    y = times(x)
+    return (((out - sent + sent.mean() - y) ** 2).mean() / y.var()).item()
+
+
+print("seed   uncut   without node 1   without node 2")
+for seed in (0, 4):
+    without = [error_without(kans[seed], node, new_points) for node in range(2)]
+    print(f"{seed:3d}   {kan_errors[seed]:.4f} {without[0]:12.2f} {without[1]:16.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed   uncut   without node 1   without node 2
+  0   0.0007         1.44             0.42
+  4   0.0001         0.35             0.37</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+You can't. Without node 2, the error of the seed 0 network rises from almost 0 to 0.42. Node 1 makes the whole product, but it makes the squares $-\frac12(x^2+y^2)$ along with it, and node 2 is the one that cleans them up. In the seed 4 network, both cuts do about the same damage.
+
+A share of 0% means "computes no part of the product". It doesn't mean "not needed". When you measure what a part contributes to one thing, you haven't yet measured whether the network can do without it.
 </details>
 '''
 
@@ -1897,7 +2043,20 @@ r'''
 > You should spend up to 15 minutes on this exercise. It needs no code.
 > ```
 
-TODO_DERIVE
+Almost all shares are close to 1 and 0, or to ½ and ½. Find out why, using $\Delta$ and some school algebra.
+
+1. Suppose the last curve of node 2 is a straight line. What is the share of node 2? And of node 1, if the network is right?
+2. Suppose all four curves into the nodes are straight lines and both last curves are parabolas. Then node 1 sends $p(\alpha x + \beta y)^2$ and node 2 sends $-q(\gamma x + \delta y)^2$ (we leave out straight-line terms and constants). The sum must be $xy$, without any squares. Show that both shares have to be ½.
+3. So what must be special about a network with shares like 0.73 and 0.22?
+
+<details>
+<summary>Answer</summary>
+
+1. A straight line passes the sum on as it is, so node 2 sends $\phi_1(x) + \phi_2(y)$ and $\Delta = 0$. Its share is 0, and node 1 has to do everything.
+2. The squares must cancel: $p\alpha^2 = q\gamma^2$ and $p\beta^2 = q\delta^2$. Multiply the two equations: $(p\alpha\beta)^2 = (q\gamma\delta)^2$. The two shares are $2p\alpha\beta$ and $-2q\gamma\delta$, so they have the same size. They must add up to 1, so both are ½.
+3. It needs a node that bends *twice*: both the curves into it and the curve behind it. Such networks are possible, and there is a whole range of them. But we rarely found one. Why?
+
+</details>
 '''
 
 
@@ -1956,14 +2115,22 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PRICE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">price 0.01: 13 of 16 have an error below 0.02, median error of all 16: 0.0010
+    share of the busier node: [0.5  0.5  0.51 0.53 0.73 0.99 0.99 0.99 1.   1.   1.   1.   1.  ]
+price 0.001: 16 of 16 have an error below 0.02, median error of all 16: 0.0005
+    share of the busier node: [0.5  0.5  0.5  0.56 0.61 0.67 0.72 0.83 0.88 0.91 0.95 1.   1.   1.
+ 1.   1.  ]</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-TODO_PRICE
+No. With the lower price the shares spread out: three networks at one half, five at 1.00, and eight anywhere in between. These networks aren't worse. All 16 learned the job (13 of 16 before), and the median error is half as large.
+
+So the two clean recipes are not simply "how one multiplies with two nodes". They are what's left when curves cost something: the price makes the solutions in between rare. We paid for it, too, because three networks got stuck.
+
+This is the same story as in Part 1. A price during training makes the network easier to read, and part of what you then read was put there by the price.
 </details>
 '''
 
@@ -1975,11 +2142,15 @@ TODO_PRICE
 r'''
 ## So what is the formula about?
 
-TODO_ABOUT
+A formula that you read from a KAN is a fact about **this network**. It tells you what the network computes, and also what happens when you cut a node. That is a lot. For most networks we'd be glad to have it.
+
+It is not a fact about multiplication, or about networks that multiply. Another start gave another formula that is just as right. And the *kind* of formula depended on a price that we chose.
+
+The same thing happens in networks that nobody designed to be readable. Zhong et al. trained small networks, among them transformers, to add numbers modulo a prime, and looked at how they do it. Depending on details of the architecture and the starting weights, the networks used one of two different algorithms, or several at once ([The Clock and the Pizza](https://arxiv.org/abs/2306.17844)). So before you write "the network discovered that ...", train it again.
 
 ## Try it yourself
 
-TODO_TRY
+Here is one of the networks in between: seed 9 with the low price. Look at its curves and its formula. Then change something. Which price gives you the cleanest formulas? What happens to seed 2, which got stuck, when you lower the price? What does the network find for another target, such as `lambda x: times(x) + x[..., 0]`?
 '''
 
 
@@ -1992,6 +2163,7 @@ my_price = 1e-3
 
 my_net = train_curves(lambda: KAN(2, 2, 1), times, [my_seed], price=my_price)[0]
 print("error", round(model_error(my_net, times, new_points), 4), "  shares", shares_of(my_net).numpy().round(2))
+print("the formula explains", round(formula_fit(my_net, new_points)[0], 3), "of the variance of the network")
 report_formula(my_net, f"seed {my_seed}, price {my_price}")
 fig = utils.draw_curves(my_net, new_points, f"seed {my_seed}, price {my_price}")
 plt.show()
@@ -2011,9 +2183,18 @@ r'''
 # ! TAGS: []
 
 r'''
+<details>
+<summary>What we see for seed 9 with a price of 0.001</summary>
+
+This network multiplies as well as the others: its error is 0.002. Its nodes share the product 27 to 72. Node 1 bends its inputs and then bends the sum again, as you derived above. Multiplied out, the formula has 13 terms, and it explains only 88% of what the network does. It is a KAN and you can plot every curve, but you wouldn't want to explain this formula to anyone.
+</details>
+
 ## Summary of 3️⃣
 
-TODO_SUM3
+- Apply $\Delta$ to one node's part, and you get its share of the product.
+- With the same error, some of our networks let one node do all the multiplying, and others split it in half. An ordinary network spreads it over many neurons.
+- With a lower price on the curves, the two clean recipes melted into a continuum. What you read depends on the start and on the price, not only on the job.
+- A share of 0 doesn't mean that a node is not needed.
 '''
 
 
@@ -2222,7 +2403,7 @@ def curve_and_line(x):
 
 rows, new_rows = sample(200, 3, seed=10), sample(4000, 3, seed=11)
 rows_np, new_np = rows.numpy(), new_rows.numpy()
-small_tree = fit_tree(rows_np, curve_and_line(rows_np), price=0.02)
+small_tree = fit_tree(rows_np, curve_and_line(rows_np), price=0.01)
 print(f"A tree with {count_leaves(small_tree)} leaves, fitted on 200 rows:")
 print_tree(small_tree)
 
@@ -2235,7 +2416,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TREE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">A tree with 6 leaves, fitted on 200 rows:
+    if y &lt;= -0.03:
+        if x &lt;= -0.69:
+            answer 0.51
+        else:
+            if x &lt;= 0.52:
+                answer -0.14
+            else:
+                answer 0.37
+    else:
+        if x &lt;= -0.70:
+            answer 0.97
+        else:
+            if x &lt;= 0.50:
+                answer 0.37
+            else:
+                answer 0.81</pre>
 
 </details>
 
@@ -2256,7 +2453,7 @@ def tree_error(tree: dict, x: np.ndarray) -> float:
 
 rule_kan = train_curves(lambda: KAN(3, 1), curve_and_line, [0], price=1e-3, points=rows)[0]
 kan_fitted, kan_new = (model_error(rule_kan, curve_and_line, x) for x in (rows, new_rows))
-prices = (0.05, 0.02, 0.01, 0.003, 0.001, 0.0003, 0.0001, 0.0)
+prices = (0.02, 0.01, 0.003, 0.001, 0.0003, 0.0001, 0.0)
 trees = [fit_tree(rows_np, curve_and_line(rows_np), price) for price in prices]
 print("price    leaves   error on the 200 rows   error on new rows")
 for price, tree in zip(prices, trees):
@@ -2268,7 +2465,10 @@ leaves = [count_leaves(tree) for tree in trees]
 axes[0].plot(leaves, [tree_error(tree, rows_np) for tree in trees], "o--", color=utils.GREY, label="tree, fitted rows")
 axes[0].plot(leaves, [tree_error(tree, new_np) for tree in trees], "o-", color=utils.RED, label="tree, new rows")
 axes[0].axhline(kan_new, color=utils.TEAL, label="KAN with 3 curves, new rows")
-axes[0].set(xscale="log", xlabel="leaves (how much there is to read)", ylabel="relative error", title="Tree against KAN")
+axes[0].set_xscale("log")
+axes[0].set_xticks(leaves, [str(n) for n in leaves])
+axes[0].minorticks_off()
+axes[0].set(xlabel="leaves (how much there is to read)", ylabel="relative error", title="Tree against KAN")
 axes[0].legend(fontsize=8)
 with t.no_grad():
     sent = rule_kan(new_rows)[1][0][:, 0]
@@ -2296,14 +2496,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TREES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">price    leaves   error on the 200 rows   error on new rows
+0.02        2             0.6023                0.6243
+0.01        6             0.1922                0.2513
+0.003       9             0.1139                0.1825
+0.001      14             0.0659                0.1500
+0.0003     24             0.0311                0.1108
+0.0001     46             0.0099                0.0829
+0         200             0.0000                0.0673
+KAN, 3 curves             0.0009                0.0013</pre>
 
 </details>
 
 <details>
 <summary>Question: which of the two models is easier to read?</summary>
 
-TODO_TREE
+With a price of 0 the tree has 200 leaves, one for every row. It has learned the table by heart. On new rows its error is 0.067, while the KAN's is 0.0013, about fifty times smaller. And the KAN needs only three curves: a parabola for `x`, a line for `y`, and a flat line for the useless `z`.
+
+So here the KAN is easier to read *and* more accurate. But we chose the rule, and it happens to be a sum of curves, which is exactly what one KAN layer can write down. The tree with 6 leaves has its own strength: you can follow it with a finger and no mathematics at all, even if a quarter of the variance is wrong. For a rule with real steps ("if the age is below 18 ...") the tree would need two leaves, and a smooth curve would struggle.
+
+"Interpretable by design" always has a second half: *if the job has the shape that the design expects.*
 </details>
 '''
 
@@ -2333,12 +2545,18 @@ Here are five sentences you could write in a report. For each one, name the expe
 <details>
 <summary>Answer</summary>
 
-TODO_CLAIMS
+1. **Only with a cut.** The left half was a module in some networks and not in others, and with the inputs in the order `a, c, b, d` it mostly wasn't. The cut test, with random groups next to it, decides.
+2. **Not supported.** The sparse network had no price on distance, and its modules were about as clean. The distance made them visible.
+3. **Supported, for the network you looked at.** The formula explains its output ($R^2$ of 1.00), and the parts of the two nodes are the squares you read. For another network you have to look again.
+4. **Not supported.** Several recipes gave the same answers, and which ones we found depended on the price.
+5. **Not supported.** We compared them on one rule that suits a KAN. On the landscape most of the KAN's curves had no name.
 </details>
 
 ## Summary of 4️⃣
 
-TODO_SUM4
+- A tree is readable as long as it is small. For a smooth rule, a small tree is quite wrong, and an exact one is a list of the training rows.
+- Compare models on new rows. On the fitted rows, the tree with 200 leaves looked perfect.
+- Every design is readable for some jobs only. Ask which shape it expects.
 '''
 
 
@@ -2392,7 +2610,7 @@ What is the relative error on new points (median of 4 seeds)? You may use that f
 r'''
 ## Q2. One node, positive inputs · Hard · 3 points
 
-**From the lesson.** Some of the 16 KANs got stuck with only one working node. Their relative error on `x · y` was TODO_STUCKRANGE.
+**From the lesson.** Some of the 16 KANs got stuck with only one working node. Their relative error on `x · y` was between 0.16 and 0.21.
 
 **This question changes** the range of the inputs. Both factors now lie between 0.2 and 1, and the network has only *one* node in the middle.
 
@@ -2539,19 +2757,33 @@ r'''
 <details>
 <summary>Reveal - Q1. The square of a sum</summary>
 
-TODO_R1
+**Answer d.** All four seeds end at about **0.74**.
+
+**The mental model.** Multiply out: $(x + y)^2 = x^2 + y^2 + 2xy$. One layer can learn $x^2 + y^2$ perfectly and nothing of $2xy$. The missing part has the variance $4 \cdot \frac19 = 0.44$, and the whole target has $2 \cdot \frac{4}{45} + 0.44 = 0.62$. The ratio is 0.71. (On our 4,000 random test points it comes out as 0.74.)
+
+If you chose e, you used "one layer can't multiply" as if it meant "one layer learns nothing". It learns everything that is additive.
 </details>
 
 <details>
 <summary>Reveal - Q2. One node, positive inputs</summary>
 
-TODO_R2
+**Answer a.** The median is about **0.001**, and all six seeds are below 0.01.
+
+**The mental model.** For positive numbers $x \cdot y = \exp(\log x + \log y)$: bend, add, bend. One node is enough. On inputs around zero this way is closed, because there is no logarithm of a negative number, and one node gets stuck at an error of about 0.2. The curve from `x` that seed 0 learned agrees with $\log$ up to a factor and a shift ($R^2$ above 0.99).
+
+If you chose d, you took the error of the stuck networks as the limit of one node. It is the limit of one node *on those inputs*.
 </details>
 
 <details>
 <summary>Reveal - Q3. A shared step</summary>
 
-TODO_R3
+**Answer c.** The median is **0.52**.
+
+**The mental model.** `ab` makes up half of the variance of output 2, so an output that loses `ab` has an error of about 0.5. This means that both outputs read the *same* neurons. If the network had built a second copy of `ab` for output 2, the error would be near 0. A second copy costs weights, and weights have a price.
+
+So the group is real, but "the module of output 1" is the wrong name for it. It is the module of `ab`.
+
+If you chose a, you expected a module to belong to an output. If you chose e, you forgot that `cd` still arrives.
 </details>
 
 <details>
@@ -2634,6 +2866,9 @@ q1_nets = train_curves(lambda: KAN(2, 1), square_of_sum, range(4), price=0.0, po
 q1 = [model_error(net, square_of_sum, new_points) for net in q1_nets]
 q2_nets = train_curves(lambda: KAN(2, 1, 1), positive_times, range(6), price=1e-3)
 q2 = [model_error(net, positive_times, new_points) for net in q2_nets]
+with t.no_grad():
+    learned = q2_nets[0](new_points)[1][0][:, 0, 0].numpy()
+q2_log = np.corrcoef(learned, np.log(0.6 + 0.4 * new_points[:, 0].numpy()))[0, 1] ** 2
 q3 = []
 for net in train_networks(shared_step, {"sparse": RECIPES["sparse"]}, range(6))["sparse"]:
     found = find_group(net, x_find, shared_step(x_find))
@@ -2652,6 +2887,7 @@ q5 = corner_error["HIGH"] - corner_error["LOW"]
 
 print("Q1 relative error, 4 seeds:            ", [round(v, 3) for v in q1])
 print("Q2 relative error, 6 seeds:            ", [round(v, 4) for v in q2])
+print(f"    seed 0, curve from x against log x: R^2 = {q2_log:.3f}")
 print("Q3 error of output 2 after the cut:    ", [round(v, 2) for v in q3])
 print("Q4 leaves:                             ", q4)
 print(f"Q5 difference:                          {q5:.4f}")
@@ -2721,5 +2957,26 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO_BONUS
+## Things to try
+
+- **Outside the training range.** We trained on inputs between −1 and 1. Ask the network of seed 0 and its formula for 1.5 · 1.5. Which one is closer to 2.25? Which one tells you what the network does? What does this say about the sentence "the formula *is* the network"?
+- **More room.** Train `KAN(2, 3, 1)` on the product and measure the three shares. Does the third node stay idle, or do you find new recipes?
+- **Predict a cut.** Read the formulas of two networks with different recipes. Use the formula of the first one to predict what the second one does after you cut its node 1. How far off are you, although both formulas are equal to `x · y`?
+- **A better home for the inputs.** The original BIMT can also swap input neurons for some tasks. Let `tidy` move the inputs of the mixed-order network. Does the dashed line become a real border?
+- **A smarter tree.** Change `best_split` so that it looks two questions ahead. On which targets does this pay?
+
+## What this lesson doesn't show
+
+Our models are tiny, and each one was trained on a job that we chose because we know the answer. A network with 12 neurons per layer splits into modules easily. We don't know from these runs how the same prices behave in a network with millions of weights. Our KAN has two nodes, so it had to find a recipe with two parts, and our list of names has only two entries. We also left out steps of the original methods. BIMT raises its price in stages and checks only the most important neurons for swaps. The KAN paper refines the knots during training, removes unneeded nodes, and compares curves with a longer list of functions.
+
+A fair comparison with ordinary networks on real tasks is a different question. When Yu et al. gave both kinds of networks the same number of parameters, ordinary networks did better on most tasks, and KANs did better on fitting formulas.
+
+## Further reading
+
+- [Liu, Gan and Tegmark, Seeing is Believing: Brain-Inspired Modular Training for Mechanistic Interpretability](https://arxiv.org/abs/2305.08746)
+- [Liu et al., KAN: Kolmogorov-Arnold Networks](https://arxiv.org/abs/2404.19756), and the authors' library [pykan](https://github.com/KindXiaoming/pykan)
+- [Yu, Yu and Wang, KAN or MLP: A Fairer Comparison](https://arxiv.org/abs/2407.16674)
+- [Zhong et al., The Clock and the Pizza: Two Stories in Mechanistic Explanation of Neural Networks](https://arxiv.org/abs/2306.17844)
+- [Gao et al., Weight-sparse transformers have interpretable circuits](https://arxiv.org/abs/2511.13653)
+- [Hu, Rudin and Seltzer, Optimal Sparse Decision Trees](https://proceedings.neurips.cc/paper/2019/hash/ac52c626afc10d4075708ac4c778ddfc-Abstract.html), and [Lin et al., Generalized and Scalable Optimal Sparse Decision Trees](https://proceedings.mlr.press/v119/lin20g.html): trees with a price per leaf that are proven to be the best ones
 '''

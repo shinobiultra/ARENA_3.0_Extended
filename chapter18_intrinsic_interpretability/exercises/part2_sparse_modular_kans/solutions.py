@@ -315,6 +315,9 @@ if MAIN:
     print("median spill over 6 seeds")
     for name, rows in splits.items():
         print(f"{name:9s}", {split: round(float(np.median([row[split] for row in rows])), 2) for split in rows[0]})
+    print("BIMT, seed by seed")
+    for split in ("picture", "found"):
+        print(f"    {split:8s}", [round(row[split], 2) for row in splits["BIMT"]])
     plot_splits(splits, "What does a cut do to the output that should survive? (6 seeds, bar = median)")
 
 # %%
@@ -437,7 +440,7 @@ def train_curves(
     steps: int = 1500,
     points: Float[Tensor, "n n_in"] | None = None,
 ) -> list[nn.Module]:
-    """Train one model per seed. Each seed has its own start and its own 200 random points (unless you pass `points`)."""
+    """Train one model per seed. Each seed has its own start and its own 400 random points (unless you pass `points`)."""
     models = []
     for seed in seeds:
         t.manual_seed(seed)
@@ -446,7 +449,7 @@ def train_curves(
     skeleton = copy.deepcopy(models[0]).to("meta")
     run = vmap(lambda p, b, x: functional_call(skeleton, (p, b), (x,)))
     if points is None:
-        x = t.stack([sample(200, 2, seed=1000 + seed) for seed in seeds])
+        x = t.stack([sample(400, 2, seed=1000 + seed) for seed in seeds])
     else:
         x = points.expand(len(models), *points.shape)
     y = target(x)
@@ -640,41 +643,56 @@ if MAIN:
 # %%
 
 if MAIN:
-    PICKS = {"seed 0": 0, "seed 4": 4}
-    
-    
     @t.no_grad()
-    def plot_who_multiplies(picks: dict[str, int]) -> None:
-        """Left: whole output and the two parts for some networks. Right: the shares of all good networks."""
+    def plot_who_multiplies(rows: dict[str, nn.Module]) -> None:
+        """Left: the output and the two busiest parts of some networks. Right: the shares of all good networks."""
         grid = utils.square_grid()
-        fig = plt.figure(figsize=(13, 2.75 * len(picks)), layout="constrained")
-        left, right = fig.subfigures(1, 2, width_ratios=(2.1, 1))
-        axes = left.subplots(len(picks), 3)
-        for row, (label, seed) in zip(axes, picks.items()):
-            out, connections = kans[seed](grid)
-            sent = connections[-1][:, 0]
+        fig = plt.figure(figsize=(13, 2.9 * len(rows)), layout="constrained")
+        left, right = fig.subfigures(1, 2, width_ratios=(1.9, 1))
+        axes = left.subplots(len(rows), 3)
+        for row, (label, net) in zip(axes, rows.items()):
+            out, connections = net(grid)
+            sent, share = connections[-1][:, 0], shares_of(net)
+            kind, chosen = ("node", [0, 1]) if len(share) == 2 else ("neuron", share.argsort(descending=True)[:2].tolist())
             utils.heatmap(row[0], out, "whole network")
-            utils.heatmap(row[1], sent[:, 0], f"node 1 sends (share {shares[seed, 0]:.2f})")
-            image = utils.heatmap(row[2], sent[:, 1], f"node 2 sends (share {shares[seed, 1]:.2f})")
+            for ax, k in zip(row[1:], chosen):
+                image = utils.heatmap(ax, sent[:, k], f"{kind} {k + 1} sends\n(share {abs(share[k]):.2f})")
             row[0].set_ylabel(f"{label}\n\ny")
-        left.colorbar(image, ax=axes, shrink=0.6)
+        left.colorbar(image, ax=axes, shrink=0.5, label="value (mean removed)")
+    
         ax = right.subplots()
-        busier = shares[good].max(-1).values
-        order = busier.argsort(descending=True)
-        for place, k in enumerate(order.tolist()):
-            big, small = busier[k].item(), shares[good][k].min().item()
-            ax.barh(place, big, color=utils.TEAL)
-            ax.barh(place, small, left=big, color=utils.GOLD)
-        ordinary_shares = shares_of(ordinary[0]).sort(descending=True).values
-        ax.barh(len(good) + 0.5, ordinary_shares.clamp(min=0), left=ordinary_shares.clamp(min=0).cumsum(0) - ordinary_shares.clamp(min=0),
-                color=utils.GREY, edgecolor="white")
-        ax.set_yticks([*range(len(good)), len(good) + 0.5], [f"KAN {good[k]}" for k in order.tolist()] + ["ordinary net"])
+        order = sorted(good, key=lambda seed: -shares[seed].max().item())
+        bars = {f"KAN {seed}": (shares[seed], (utils.TEAL, utils.GOLD)) for seed in order}
+        bars["ordinary net"] = (shares_of(ordinary[0]), (utils.GREY,))
+        for place, (share, colours) in enumerate(bars.values()):
+            start = 0.0
+            for k, block in enumerate(share.clamp(min=0).sort(descending=True).values.tolist()):
+                ax.barh(place, block, left=start, color=colours[k % len(colours)], edgecolor="white")
+                start += block
+        ax.set_yticks(range(len(bars)), list(bars))
         ax.invert_yaxis()
         ax.set(xlabel="share of the product", title="Who does the multiplying?\n(one block per node)")
         plt.show()
     
     
-    plot_who_multiplies(PICKS)
+    plot_who_multiplies({"KAN, seed 0": kans[0], "KAN, seed 4": kans[4], "ordinary net, seed 0": ordinary[0]})
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def error_without(net: nn.Module, node: int, x: Float[Tensor, "n 2"]) -> float:
+        """Relative error on x*y when what one node sends is frozen at its mean."""
+        out, connections = net(x)
+        sent = connections[-1][:, 0, node]
+        y = times(x)
+        return (((out - sent + sent.mean() - y) ** 2).mean() / y.var()).item()
+    
+    
+    print("seed   uncut   without node 1   without node 2")
+    for seed in (0, 4):
+        without = [error_without(kans[seed], node, new_points) for node in range(2)]
+        print(f"{seed:3d}   {kan_errors[seed]:.4f} {without[0]:12.2f} {without[1]:16.2f}")
 
 # %%
 
@@ -705,6 +723,7 @@ if MAIN:
     
     my_net = train_curves(lambda: KAN(2, 2, 1), times, [my_seed], price=my_price)[0]
     print("error", round(model_error(my_net, times, new_points), 4), "  shares", shares_of(my_net).numpy().round(2))
+    print("the formula explains", round(formula_fit(my_net, new_points)[0], 3), "of the variance of the network")
     report_formula(my_net, f"seed {my_seed}, price {my_price}")
     fig = utils.draw_curves(my_net, new_points, f"seed {my_seed}, price {my_price}")
     plt.show()
@@ -798,7 +817,7 @@ if MAIN:
     
     rows, new_rows = sample(200, 3, seed=10), sample(4000, 3, seed=11)
     rows_np, new_np = rows.numpy(), new_rows.numpy()
-    small_tree = fit_tree(rows_np, curve_and_line(rows_np), price=0.02)
+    small_tree = fit_tree(rows_np, curve_and_line(rows_np), price=0.01)
     print(f"A tree with {count_leaves(small_tree)} leaves, fitted on 200 rows:")
     print_tree(small_tree)
 
@@ -812,7 +831,7 @@ if MAIN:
     
     rule_kan = train_curves(lambda: KAN(3, 1), curve_and_line, [0], price=1e-3, points=rows)[0]
     kan_fitted, kan_new = (model_error(rule_kan, curve_and_line, x) for x in (rows, new_rows))
-    prices = (0.05, 0.02, 0.01, 0.003, 0.001, 0.0003, 0.0001, 0.0)
+    prices = (0.02, 0.01, 0.003, 0.001, 0.0003, 0.0001, 0.0)
     trees = [fit_tree(rows_np, curve_and_line(rows_np), price) for price in prices]
     print("price    leaves   error on the 200 rows   error on new rows")
     for price, tree in zip(prices, trees):
@@ -824,7 +843,10 @@ if MAIN:
     axes[0].plot(leaves, [tree_error(tree, rows_np) for tree in trees], "o--", color=utils.GREY, label="tree, fitted rows")
     axes[0].plot(leaves, [tree_error(tree, new_np) for tree in trees], "o-", color=utils.RED, label="tree, new rows")
     axes[0].axhline(kan_new, color=utils.TEAL, label="KAN with 3 curves, new rows")
-    axes[0].set(xscale="log", xlabel="leaves (how much there is to read)", ylabel="relative error", title="Tree against KAN")
+    axes[0].set_xscale("log")
+    axes[0].set_xticks(leaves, [str(n) for n in leaves])
+    axes[0].minorticks_off()
+    axes[0].set(xlabel="leaves (how much there is to read)", ylabel="relative error", title="Tree against KAN")
     axes[0].legend(fontsize=8)
     with t.no_grad():
         sent = rule_kan(new_rows)[1][0][:, 0]
@@ -895,6 +917,9 @@ if MAIN:
     q1 = [model_error(net, square_of_sum, new_points) for net in q1_nets]
     q2_nets = train_curves(lambda: KAN(2, 1, 1), positive_times, range(6), price=1e-3)
     q2 = [model_error(net, positive_times, new_points) for net in q2_nets]
+    with t.no_grad():
+        learned = q2_nets[0](new_points)[1][0][:, 0, 0].numpy()
+    q2_log = np.corrcoef(learned, np.log(0.6 + 0.4 * new_points[:, 0].numpy()))[0, 1] ** 2
     q3 = []
     for net in train_networks(shared_step, {"sparse": RECIPES["sparse"]}, range(6))["sparse"]:
         found = find_group(net, x_find, shared_step(x_find))
@@ -913,6 +938,7 @@ if MAIN:
     
     print("Q1 relative error, 4 seeds:            ", [round(v, 3) for v in q1])
     print("Q2 relative error, 6 seeds:            ", [round(v, 4) for v in q2])
+    print(f"    seed 0, curve from x against log x: R^2 = {q2_log:.3f}")
     print("Q3 error of output 2 after the cut:    ", [round(v, 2) for v in q3])
     print("Q4 leaves:                             ", q4)
     print(f"Q5 difference:                          {q5:.4f}")
