@@ -228,10 +228,13 @@ PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
 
 def load_gpt2(device: str):
     """GPT-2 Small, frozen."""
-    from sae_lens import HookedSAETransformer
+    from sae_lens import SAETransformerBridge
 
     with quiet():
-        return HookedSAETransformer.from_pretrained("gpt2", device=device).eval().requires_grad_(False)
+        model = SAETransformerBridge.boot_transformers("gpt2", device=device)
+        # Match the residual stream on which the released dictionaries were trained.
+        model.enable_compatibility_mode()
+        return model.eval().requires_grad_(False)
 
 
 def load_sae(release: str, sae_id: str, device: str):

@@ -23,14 +23,16 @@ ReleasedTranscoder = namedtuple("ReleasedTranscoder", ["W_enc", "b_enc", "W_dec"
 
 
 def load_gpt2(device):
-    """GPT-2 Small as a HookedTransformer, and its tokenizer. Weights are frozen."""
-    from transformer_lens import HookedTransformer
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    """GPT-2 Small with frozen weights and its tokenizer."""
+    from transformer_lens import TransformerBridge
+    from transformers import AutoTokenizer
 
+    # Keep the plain tokenizer for the lesson. The bridge adds BOS, and load_pile_tokens already does that.
     tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    weights = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=weights, tokenizer=tokenizer, device=device)
-    return model.requires_grad_(False), tokenizer
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, tokenizer=tokenizer, device=device)
+    # Match the normalized MLP inputs and centered outputs the transcoder learned.
+    model.enable_compatibility_mode()
+    return model.eval().requires_grad_(False), tokenizer
 
 
 def load_released_transcoder(layer, device="cpu"):
