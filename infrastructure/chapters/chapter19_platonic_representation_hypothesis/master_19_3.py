@@ -59,7 +59,8 @@ Each observer must give every house a number, so that houses that are often pair
 - Yes, but some towns need far more pairs than others.
 - Not always. There are towns where two observers disagree however many pairs they see.
 
-This is a small version of a big question. The *Platonic Representation Hypothesis* says that models trained on different kinds of data end up with the same picture of the world. [Balestriero and LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs*](https://arxiv.org/abs/2610.39302) prove a version of it for joint-embedding predictive architectures (JEPAs), models that learn by pulling the embeddings of related observations together.
+This is a small version of a big question.
+The *Platonic Representation Hypothesis* says that models trained on different kinds of data end up with the same picture of the world. [Balestriero and LeCun, *Proving and Improving the Platonic Representation Hypothesis with JEPAs*](https://arxiv.org/abs/2610.39302) prove a version of it for joint-embedding predictive architectures (JEPAs), models that learn by pulling the embeddings of related observations together.
 Their proof has conditions, and here you can see each condition work or fail.
 
 The town is a toy, and that is its strength: it's so small that we can write down every pair, compute the best possible embedding exactly, and check each step of the argument against observers that were trained from scratch.
@@ -429,17 +430,22 @@ We now look for *all* embeddings with the lowest loss. There are four short step
 
 In general an embedding has $k$ numbers per house, so $\Phi$ is a table of shape $[S, k]$. **Whitened** then means $\mathbb{E}_p[\Phi]=0$ (each column has mean 0) and $\mathbb{E}_p[\Phi\Phi^\top]=I_k$ (each column has mean square 1, and no two columns repeat each other). $\mathbb{E}_p$ is an average over houses with weights $p$.
 
-**Step 1: low loss means high agreement.** Expand the square: $\|\Phi(z)-\Phi(z')\|^2 = \|\Phi(z)\|^2 + \|\Phi(z')\|^2 - 2\,\Phi(z)\cdot\Phi(z')$. Average over the pairs. The first two terms are the mean squared length of an embedding, which whitening fixes at $k$. So
+**Step 1: low loss means high agreement.** Expand the square: $\|\Phi(z)-\Phi(z')\|^2 = \|\Phi(z)\|^2 + \|\Phi(z')\|^2 - 2\,\Phi(z)\cdot\Phi(z')$. Average over the pairs.
+The first two terms each depend on one house only. Summing $\Pi[z,z']$ over $z'$ gives $p(z)$, so their average over pairs is just an average over houses: the mean squared length of an embedding, which whitening fixes at $k$. So
 
 $$\mathcal{L}(\Phi) = 2k - 2\sum_{z,z'}\Pi[z,z']\,\Phi(z)\cdot\Phi(z').$$
 
 The sum is the **score**: how much the two members of a pair point the same way. The lowest loss is the highest score. For the $\pm1$ split, the score is (share of pairs on the same side) minus (share that cross).
 
-**Step 2: make all houses count the same.** The conditions "mean 0" and "mean square 1" contain the weights $p$, which is awkward when houses are not equally common. So we move the weights from the conditions into the table. Set $u(z)=\sqrt{p(z)}\,\Phi(z)$ and
+**Step 2: make all houses count the same.** The conditions "mean 0" and "mean square 1" contain the weights $p$, which is awkward when houses are not equally common. So we move the weights from the conditions into the table. Take one column of $\Phi$, set $u(z)=\sqrt{p(z)}\,\Phi(z)$ and
 
 $$K[z,z'] = \frac{\Pi[z,z']}{\sqrt{p(z)\,p(z')}}.$$
 
-Then the score is $\sum_{z,z'} K[z,z']\,u(z)\,u(z')$, or $u^\top K u$. "Mean square 1" becomes "$u$ has length 1", and "mean 0" becomes "$u$ is at a right angle to the vector $\sqrt{p}$". In our town $p=1/24$ everywhere, so $K$ is just $24\,\Pi$, but the worlds in Part 3 have rare and common states.
+Then the score is $\sum_{z,z'} K[z,z']\,u(z)\,u(z')$, or $u^\top K u$. "Mean square 1" becomes "$u$ has length 1", and "mean 0" becomes "$u$ is at a right angle to the vector $\sqrt{p}$".
+
+With $k$ numbers per house, do this for each column and add up the $k$ scores. Whitening then says: the $k$ vectors $u_1,\dots,u_k$ have length 1, and they are at right angles to each other and to $\sqrt p$.
+
+In our town $p=1/24$ everywhere, so $K$ is just $24\,\Pi$, but the worlds in Part 3 have rare and common states.
 '''
 
 
@@ -656,7 +662,8 @@ The collapsed embedding has a lower loss than the "lowest loss" of our formula. 
 
 The formula gives the lowest loss among **whitened** embeddings. The collapsed one breaks the rule "mean square 1". Without that rule it would win, in any town. That's why JEPAs need whitening or another way to prevent collapse.
 
-And town 2: its two splits have the same loss, so the two eigenvalues behind them are equal, $\mu_1=\mu_2$. This is called a **tie**. In town 1, $\mu_1$ is larger by 0.092. This difference is the **eigengap**.
+And town 2: both splits are eigenvectors of $K$. Every house has the same links to its own side of a split and the same links across, so multiplying a split by $K$ gives the same split back, only shorter.
+By step 1 its eigenvalue is 1 minus half its loss. The two losses are equal, so $\mu_1=\mu_2$. This is called a **tie**. In town 1, $\mu_1$ is larger by 0.092. This difference is the **eigengap**.
 
 </details>
 
@@ -698,7 +705,9 @@ To compare two observers, first turn one of them as well as possible, then measu
 
 <details><summary>Hint</summary>
 
-Multiply row $z$ of both tables by $\sqrt{p(z)}$. Then it is the plain Procrustes problem: if $U\Sigma V^\top$ is the SVD of $(\sqrt{p}\,\Phi_2)^\top(\sqrt{p}\,\Phi_1)$, then $Q^\top = UV^\top$.
+What can you multiply each row by, so that the weighted problem becomes the plain one from 11.2? Which matrix did you take the SVD of there?
+
+If you aren't sure whether you have $Q$ or $Q^\top$, build a case where you know the answer: `Phi1 = Phi2 @ Q0.T` for some rotation `Q0`.
 
 For the error, sum over the $k$ coordinates before you weight the houses.
 
@@ -752,6 +761,15 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+You can now put a number on the difference between two observers. But is an error of 0.5 small or large? Before we quote this number, let's find its scale.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - how bad can it get? (no code)
 
 > ```yaml
@@ -760,8 +778,6 @@ r'''
 >
 > You should spend up to 10 minutes on this exercise.
 > ```
-
-Before we quote this error, find out what a good and a bad value look like.
 
 1. Two whitened embeddings with one number per house: show that the error after the best sign can never exceed $\sqrt{2}\approx1.41$. When does it reach $\sqrt2$?
 2. Let the two embeddings be mixtures of the same two splits, $\cos\alpha\,s_1+\sin\alpha\,s_2$ and $\cos\beta\,s_1+\sin\beta\,s_2$, where the splits $s_1$ and $s_2$ are whitened. Show that the error is $2\sin(d/2)$, where $d$ (between 0° and 90°) is the angle between the two lines.
@@ -790,7 +806,7 @@ So 0 is perfect agreement, 0.765 is what two random mixtures typically get, and 
 # ! TAGS: []
 
 r'''
-## A small gap is still a gap
+## A town in between
 
 Here is a check that can fail. We add a third town between the other two. Its links A-B and C-D have weight 0.101 and its links B-C and D-A have weight 0.099. Now the eigengap is only 0.004. From here on we call the three towns by their gap: **wide**, **narrow** and **tied**.
 
@@ -1043,6 +1059,8 @@ Neither. The distance $\|\hat K-K\|_2$ is nearly the same in all three towns at 
 
 In the wide town, the needles lie almost on one line already at 10,000 pairs. In the narrow town, with 1,000 pairs the fan is as open as in the tied town. It closes slowly, and even with 100,000 pairs the typical needle is still more than 10° off. In the tied town it never closes. The last circle looks like the first, although the tables are now 30 times more precise.
 
+The 60.5° of the tied town with a million pairs looks like a preference for BC | DA. It's chance: we repeated that case with 400 observers, and the median angle was 45°.
+
 So the same amount of noise turns the needle a little in one town and completely in another. What decides how far?
 
 </details>
@@ -1056,11 +1074,14 @@ So the same amount of noise turns the needle a little in one town and completely
 r'''
 ## Why do the needles turn?
 
-We can answer this with school geometry. Take any mixture $\Phi=\cos\theta\,s_1+\sin\theta\,s_2$ and compute its score with an observer's table $\hat\Pi$. The best $\theta$ is where this observer's needle points.
+We can answer this with school geometry. The needles are almost 1 long, so an observer almost stays in the plane of the two splits. Let's pretend that it stays there exactly. Then we only have to search among the mixtures $\Phi=\cos\theta\,s_1+\sin\theta\,s_2$.
+We compute the score of a mixture with the observer's own table $\hat\Pi$. The best $\theta$ is where its needle points. (This is an approximation. Below you'll measure how good it is.)
 
 **Step A: the score of a mixture.** Multiply out the score $\sum\hat\Pi[z,z']\,\Phi(z)\Phi(z')$:
 
 $$\cos^2\!\theta\;M_{11}+\sin^2\!\theta\;M_{22}+2\sin\theta\cos\theta\;M_{12},\qquad M_{ij}=\sum_{z,z'}\hat\Pi[z,z']\,s_i(z)\,s_j(z').$$
+
+(There are two cross terms, $M_{12}$ and $M_{21}$. They are equal because the table is symmetric.)
 
 Use $\cos^2\theta=\tfrac12(1+\cos2\theta)$, $\sin^2\theta=\tfrac12(1-\cos2\theta)$ and $2\sin\theta\cos\theta=\sin2\theta$:
 
@@ -1090,7 +1111,8 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-First on paper. Express $x=\tfrac12(M_{11}-M_{22})$ and $y=M_{12}$ in the shares AB, BC, CD, DA, AC and BD. For $y$ use that all four groups appear equally often, so for example $\text{AA}+\tfrac12(\text{AB}+\text{DA}+\text{AC})=\tfrac14$.
+First on paper. Express $x=\tfrac12(M_{11}-M_{22})$ and $y=M_{12}$ in the shares AB, BC, CD, DA, AC and BD. For $y$ use that the first house of a pair is in A exactly one quarter of the time (`sample_pairs` rescales every table so that this holds).
+The share AB counts both orders, and A comes first in half of them. So $\text{AA}+\tfrac12(\text{AB}+\text{DA}+\text{AC})=\tfrac14$, and the same goes for B, C and D.
 
 Then implement `count_arrow(G)`. `G` is the `[4, 4]` table from `utils.group_shares`: `G[0, 1]` is the share of *ordered* pairs whose first house is in A and whose second is in B. So the share AB is `G[0, 1] + G[1, 0]`. Return the tensor `[x, y]`.
 
@@ -1175,15 +1197,18 @@ Try it on three single observers of the narrow town first. The cell shows their 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-print(f"{'observer':>8} {'AB + CD':>8} {'BC + DA':>8} {'BD':>6} {'AC':>6} {'predicted angle':>16} {'measured angle':>15}")
+def count_row(name: str, table: Tensor) -> str:
+    """The pair counts of a table, per 10,000 pairs, and the needle angle that they predict."""
+    G = utils.group_shares(table)
+    share = 10_000 * (G + G.T)  # both orders
+    numbers = (share[0, 1] + share[2, 3], share[1, 2] + share[3, 0], share[1, 3], share[0, 2])
+    return f"{name:>10}" + "".join(f"{float(number):>9.0f}" for number in numbers) + f"{needle_angle(count_arrow(G)):>17.1f}°"
+
+print(f"{'table of':>10}{'AB + CD':>9}{'BC + DA':>9}{'BD':>9}{'AC':>9}{'predicted angle':>18}{'measured angle':>17}")
 for seed in range(3):
-    G = utils.group_shares(tables["narrow"][10_000][seed])
-    share = 10_000 * (G + G.T)
     x, y = needles["narrow"][10_000][seed]
-    print(f"{seed:>8} {float(share[0, 1] + share[2, 3]):>8.0f} {float(share[1, 2] + share[3, 0]):>8.0f} {float(share[1, 3]):>6.0f} {float(share[0, 2]):>6.0f} "
-          f"{needle_angle(count_arrow(G)):>15.1f}° {math.degrees(math.atan2(y, x)):>14.1f}°")
-print("true town:", {name: round(10_000 * float(value), 1) for name, value in zip(("AB + CD", "BC + DA", "BD", "AC"), (
-    lambda s: (s[0, 1] + s[2, 3], s[1, 2] + s[3, 0], s[1, 3], s[0, 2]))(utils.group_shares(towns["narrow"]) * 2))})
+    print(count_row(f"observer {seed}", tables["narrow"][10_000][seed]) + f"{math.degrees(math.atan2(y, x)):>16.1f}°")
+print(count_row("true town", towns["narrow"]))
 
 
 # ! CELL TYPE: markdown
@@ -1193,11 +1218,11 @@ print("true town:", {name: round(10_000 * float(value), 1) for name, value in zi
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">observer  AB + CD  BC + DA     BD     AC  predicted angle  measured angle
-       0      955      966    251    238            56.8°           55.2°
-       1      896      874    245    236            20.1°           16.1°
-       2      954      906    218    230           -13.1°          -12.0°
-true town: {'AB + CD': 932.3, 'BC + DA': 913.8, 'BD': 230.8, 'AC': 230.8}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">  table of  AB + CD  BC + DA       BD       AC   predicted angle   measured angle
+observer 0      955      966      251      238             56.8°            55.2°
+observer 1      896      874      245      236             20.1°            16.1°
+observer 2      954      906      218      230            -13.1°           -12.0°
+ true town      932      914      231      231              0.0°</pre>
 
 </details>
 
@@ -1280,8 +1305,8 @@ The counts *predict* the needles. That isn't yet proof that they *cause* them. T
 
 So let's intervene, as in activation patching: copy one part of observer 2's table into observer 1's, leave the rest, and see whether observer 1 now agrees with observer 2.
 
-**Which part?** The three numbers $M_{11}$, $M_{22}$ and $M_{12}$ sit in a small 2 × 2 block of $K$. Let `axes` be the `[24, 2]` matrix whose columns are $s_1$ and $s_2$ divided by $\sqrt{24}$, so that they have length 1.
-Then `axes.T @ K @ axes` is the block $M$, a 2 × 2 matrix. Going back, `axes @ M @ axes.T` is a 24 × 24 matrix that has the block $M$ in this plane and zeros everywhere else.
+**Which part?** The three numbers $M_{11}$, $M_{22}$ and $M_{12}$ sit in a small 2 × 2 block of $K$. Let `axes` be the `[24, 2]` matrix whose columns are $s_1$ and $s_2$ divided by $\sqrt{24}$, so that they have length 1. These are the vectors $u=\sqrt p\,s$ of step 2.
+So `axes.T @ K @ axes` is the same $M$ as before, a 2 × 2 matrix. Going back, `axes @ M @ axes.T` is a 24 × 24 matrix that has the block $M$ in this plane and zeros everywhere else.
 $K$ has 276 free numbers once the constant direction is set aside (a symmetric 23 × 23 matrix). We'll patch 3 of them, or the other 273.
 '''
 
@@ -1397,8 +1422,6 @@ patching = {name: [result[name] for result in results] for name in results[0]}
 for name, values in patching.items():
     low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
     print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
-patched = [patch_block(first[i], second[i], AXES) for i in range(200)]
-print(f"block patches that leave a negative entry in the table: {sum(float(K.min()) < -1e-12 for K in patched)} of 200")
 utils.plot_patching(patching, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
 
 
@@ -1421,19 +1444,94 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no patch         median error 0.708   (10 to 90%: 0.198 to 1.313)
 block            median error 0.082   (10 to 90%: 0.040 to 0.171)
 wrong donor      median error 0.712   (10 to 90%: 0.122 to 1.263)
-everything else  median error 0.744   (10 to 90%: 0.188 to 1.312)
-block patches that leave a negative entry in the table: 140 of 200</pre>
+everything else  median error 0.744   (10 to 90%: 0.188 to 1.312)</pre>
 
 </details>
 
-What do the two controls rule out? And is a patched $K$ still the table of a real pile of pairs?
+What do the two controls rule out?
 
 <details><summary>Answer</summary>
 
 Three numbers out of 276 carry almost the whole disagreement. Copy them and the median error drops from 0.71 to 0.08. Copy the other 273 and it stays at 0.74.
 The wrong donor shows that it's not enough to replace the block by something. The block of a third observer is of the same kind and size, but it leaves the two observers as far apart as two random needles. It has to be the block of *this* observer 2.
 
-A patched $K$ usually isn't a real table. In most of the 200 patches, some rare pair of houses gets a slightly negative "probability". The same is true for activation patching, which creates states that no input would produce. The intervention tells us which numbers the direction depends on. It doesn't tell us that such a pile could exist.
+One block patch leaves an error of 0.78. There, observer 2's own arrow is very short: 6 pairs in 10,000, against 59 for the typical observer. With an arrow that short, even the small rest outside the block can turn the needle.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Can we go below three numbers? Write the block in another way. Let $m$ be the mean of $M_{11}$ and $M_{22}$. Then $M_{11}=m+x$, $M_{22}=m-x$ and $M_{12}=y$. So the three numbers are $m$ and the arrow $(x, y)$, and the arrow has a length and an angle.
+
+The next cell makes two smaller patches. One copies only the *angle* of observer 2's arrow. The other copies $m$ and the *length*, and keeps observer 1's angle.
+
+It also checks an objection. A patched $K$ isn't quite the table of a real pile: some entries become negative, and some houses are paired with themselves, which never happens in our towns. So the cell repairs each table after the full block patch. It sets these entries to 0 and rescales the rows and columns, so that every house has its old marginal.
+
+**Make a prediction first:** what does step B say about the two smaller patches?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def block_parts(K: Tensor) -> tuple[float, float, float]:
+    """The three numbers of the block, written as the mean m and the length and angle of the arrow."""
+    M = AXES.T @ K @ AXES
+    x, y = float(M[0, 0] - M[1, 1]) / 2, float(M[0, 1])
+    return float(M.trace()) / 2, math.hypot(x, y), math.atan2(y, x)
+
+def block_from(m: float, length: float, angle: float) -> Tensor:
+    """A 24 x 24 matrix with this block, and zeros everywhere else."""
+    x, y = length * math.cos(angle), length * math.sin(angle)
+    return AXES @ t.tensor([[m + x, y], [y, m - x]], dtype=t.float64) @ AXES.T
+
+smaller = {"only the angle": [], "m and the length": [], "block, repaired": []}
+negative = self_pairs = 0
+for K1, K2 in zip(first, second):
+    (m1, length1, angle1), (m2, length2, angle2) = block_parts(K1), block_parts(K2)
+    smaller["only the angle"].append(direction_error(patch_block(K1, block_from(m1, length1, angle2), AXES), K2))
+    smaller["m and the length"].append(direction_error(patch_block(K1, block_from(m2, length2, angle1), AXES), K2))
+    table = patch_block(K1, K2, AXES) / 24  # from K back to a table of pairs
+    negative += float(table.min()) < -1e-12
+    self_pairs += float(table.diagonal().abs().max()) > 1e-12
+    repaired = table.clamp_min(0).fill_diagonal_(0)
+    repaired = utils.fit_marginal((repaired + repaired.T) / 2, p)
+    smaller["block, repaired"].append(direction_error(normalized_pair_operator(repaired), K2))
+for name, values in {"no patch": patching["no patch"], "block": patching["block"], **smaller}.items():
+    low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+    print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+print(f"before the repair: {negative} of 200 tables have a negative entry, {self_pairs} pair a house with itself")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no patch         median error 0.708   (10 to 90%: 0.198 to 1.313)
+block            median error 0.082   (10 to 90%: 0.040 to 0.171)
+only the angle   median error 0.085   (10 to 90%: 0.044 to 0.181)
+m and the length median error 0.746   (10 to 90%: 0.190 to 1.312)
+block, repaired  median error 0.082   (10 to 90%: 0.040 to 0.171)
+before the repair: 140 of 200 tables have a negative entry, 200 pair a house with itself</pre>
+
+</details>
+
+How many numbers does it take to make two observers agree?
+
+<details><summary>Answer</summary>
+
+**One.** Copy only the angle of the arrow, and the median error falls from 0.71 to 0.085, almost as low as with the full block. Copy the other two numbers of the block, and nothing improves. Step B said so: $m$ moves the score of every mixture by the same amount, and the length doesn't change where the best mixture is. Only the angle does.
+
+The repaired tables give the same median error as the raw patches. So the effect doesn't come from impossible tables. That's worth checking in activation patching too, which can create states that no input would produce.
 
 </details>
 '''
@@ -1452,7 +1550,8 @@ $$\min_{Q \in O(k)} \Big(\mathbb{E}_{z\sim p}\,\big\|\Phi_1(z) - Q\,\Phi_2(z)\bi
 
 The left side is your `misalignment`. On the right, $\|\cdot\|_2$ is the spectral norm (the largest stretch factor) and $\|\cdot\|_F$ the Frobenius norm (the root of the sum of all squared entries).
 
-**You know this formula already.** It is "how far can the noise push?" divided by "how long is the arrow?". A change of $K$ with spectral norm $s$ can move the arrow tip $(x,y)$ by at most $s$. The arrow of the town has length $\delta/2$. If $s<\delta/2$, no such change can carry the tip to the cross.
+**You know this formula already.** It is "how far can the noise push?" divided by "how long is the arrow?".
+A change of $K$ with spectral norm $s$ can move the arrow tip $(x,y)$ by at most $s$. (The tip moves by half the difference of the two eigenvalues of the change's 2 × 2 block, and both lie between $-s$ and $s$.) The arrow of the town has length $\delta/2$. If $s<\delta/2$, no such change can carry the tip to the cross.
 Now put $s=\delta/2$ and $k=1$ into Eq. 3. The right side becomes $\tfrac{2\sqrt2}{\delta}\cdot\tfrac{\delta}{2}=\sqrt2$, which is the worst possible error. So Eq. 3 starts to promise something exactly when the push is too short to reach the cross.
 
 <details><summary>Help - where does the formula come from in general?</summary>
@@ -1630,7 +1729,7 @@ if MAIN:
 r'''
 Now everything in one figure. On the left, 100 pairs of observers per town and pile size, with the median error, the band from 10% to 90%, and the median of the bound. On the right, every single pair of observers: its error against its bound. Your designed changes are the black symbols.
 
-**Make a prediction first:** out of 10,000 pairs, how many do you have to move from A-B and C-D to B-C and D-A to turn the narrow town's needle by 90°?
+**Make a prediction first:** with a million pairs each, two observers of the narrow town had almost parallel needles. How many pairs do they need until Eq. 3 *promises* some agreement, that is, until the bound falls below $\sqrt2$?
 '''
 
 
@@ -1699,15 +1798,18 @@ designed change, narrow: move 9.3 of 10,000 pairs, error 1.414, bound 1.428, sha
 
 </details>
 
-Your changes sit on the line "error = bound", but the samples lie far below it. Why is random noise so much weaker than the bound?
+Your changes sit almost on the line "error = bound", but the samples lie far below it. Why is random noise so much weaker? And could somebody prove Eq. 3 with a smaller number than $2\sqrt2$?
 
 <details><summary>Answer</summary>
 
 Eq. 3 only knows the *size* of a change, $\|K_1-K_2\|_2$. It must allow for the worst case, where the whole change pushes the arrow straight at the cross. Random noise spreads over all 276 numbers, and only a small part of it lands in the block that turns the needle. Your change puts everything there.
 
-In the narrow town you needed to move fewer than 10 pairs in 10,000. So the bound can't be improved by a better constant: this change reaches 99% of it.
+In the narrow town it was enough to move fewer than 10 pairs in 10,000.
 
-Be careful with the conclusion. Your change is tight at the point where the bound is as large as the worst possible error, $\sqrt2$, so even there the bound promises nothing. It becomes useful when it falls below $\sqrt2$.
+**No smaller number would do.** Push $x$ just past the cross, by $(1+\varepsilon)\,\delta/2$. Then $M_{11}$ falls by this amount, $M_{22}$ rises by it, and nothing else changes. So $\|K_1-K_2\|_2=(1+\varepsilon)\,\delta/2$, and the bound is $\tfrac{2\sqrt2}{\delta}\cdot(1+\varepsilon)\tfrac{\delta}{2}=\sqrt2\,(1+\varepsilon)$.
+The needle has turned by 90°, so the error is $\sqrt2$ for every $\varepsilon>0$. The error uses a share of $1/(1+\varepsilon)$ of the bound. That's 99% for the $\varepsilon=0.01$ in our solution, and as close to 100% as you like for a smaller one. With any number below $2\sqrt2$, some change of this kind would break the promise.
+
+Be careful with the conclusion. Your change is tight only at the point where the bound is as large as the worst possible error, $\sqrt2$, so even there the bound promises nothing. It becomes useful when it falls below $\sqrt2$.
 With random samples that takes about 100,000 pairs each in the wide town and about 100 million in the narrow one, long after the observers in fact agree. In the tied town it never happens on our grid.
 
 </details>
@@ -1738,7 +1840,10 @@ for other in (1, 12):
     lifted = utils.lift_merged_kernel(merged, index, Pi.sum(1))
     err, bound = misalignment_and_bound(Pi, lifted, 1)
     size = float(t.linalg.matrix_norm(normalized_pair_operator(Pi) - normalized_pair_operator(lifted), 2))
+    x, y = needle(spectral_embedding(lifted, 1)[0], SPLITS, p)
+    G = utils.group_shares(lifted)
     print(f"confuse houses 0 and {other:>2}: error {err:.3f}, ||K1 - K2||_2 = {size:.3f}, Eq. 3 bound {bound:.2f}")
+    print(f"    share of A-C pairs {100 * float(G[0, 2] + G[2, 0]):.1f}%, the needle turns by {abs(math.degrees(math.atan2(y, x))):.1f}°, predicted from the counts {abs(needle_angle(count_arrow(G))):.1f}°")
 
 
 # ! CELL TYPE: markdown
@@ -1749,7 +1854,9 @@ r'''
 <details><summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">confuse houses 0 and  1: error 0.000, ||K1 - K2||_2 = 0.154, Eq. 3 bound 4.71
-confuse houses 0 and 12: error 0.548, ||K1 - K2||_2 = 0.331, Eq. 3 bound 9.04</pre>
+    share of A-C pairs 2.3%, the needle turns by 0.0°, predicted from the counts 0.0°
+confuse houses 0 and 12: error 0.548, ||K1 - K2||_2 = 0.331, Eq. 3 bound 9.04
+    share of A-C pairs 8.4%, the needle turns by 31.3°, predicted from the counts 36.2°</pre>
 
 </details>
 
@@ -1758,7 +1865,8 @@ The first change is large, yet the error is zero. How does this fit with what yo
 <details><summary>Answer</summary>
 
 Houses 0 and 1 have the same number in the best embedding, so nothing is lost when an observer can't tell them apart. The change of $K$ is about 80 times larger than your designed change of the narrow town, which turned the needle by 90°. It just doesn't touch the direction that we keep.
-Houses 0 and 12 lie on different sides of AB | CD. An observer who confuses them has to give both the same number, and the embedding must bend.
+Houses 0 and 12 lie on different sides of AB | CD. An observer who confuses them has to give both the same number. If only these two houses moved, from $+1$ and $-1$ to 0, the error would be $\sqrt{2/24}=0.29$. The rest comes from the arrow.
+The merged house has the neighbours of house 0 *and* those of house 12, so for this observer A and C are linked much more often: 8.4% of all pairs instead of 2.3%. That pushes $y$ down, and the needle of *all* houses turns by about 31°.
 
 The size of a change is not enough. What matters is whether it touches the distinctions that the embedding keeps.
 
@@ -1773,7 +1881,7 @@ The size of a change is not enough. What matters is whether it touches the disti
 r'''
 ## Try it yourself - your own town
 
-Choose a tilt and a pile size. Before you run it, compare two lengths: the true arrow, half the gap, and the typical size of the cloud. The cloud's size is about 0.6 divided by the square root of the number of pairs. Which one wins?
+Choose a tilt and a pile size. Before you run it, compare two lengths: the true arrow, half the gap, and the typical size of the cloud. A typical dot is about 0.55 divided by the square root of the number of pairs away from its place. Which one wins?
 
 ```python
 tilt, n_pairs = 0.05, 3_000
@@ -1799,10 +1907,10 @@ The count arrow still predicts the angle to about 5° for the typical observer, 
 ## Summary of 2️⃣
 
 - Two observers with different samples of the same town can learn different mixtures of the same two splits. Each mixture is clean, and each is the best answer for its own sample.
-- The needle points at half the angle of an arrow made of pair counts. The arrow of the true town is half the eigengap long. The sample adds a random arrow.
+- In the plane of the two splits, the needle points at half the angle of an arrow made of pair counts. For the full observer this is an approximation: within about 1° for the typical observer with 10,000 pairs, rougher with fewer. The arrow of the true town is half the eigengap long. The sample adds a random arrow.
 - More data shrinks the random arrow. That helps if the true arrow has a length. At a tie it has none, and more data doesn't bring the observers together.
-- Three of 276 numbers carry almost all of the disagreement. We tested that by patching them, with a wrong donor and the other 273 numbers as controls.
-- Eq. 3 is a promise for the worst case. A designed change reaches it. Random samples stay far below it.
+- One number, the angle of the arrow, carries almost all of the disagreement. We tested that by patching, with a wrong donor, the other two numbers of the block and the 273 numbers outside it as controls.
+- Eq. 3 is a promise for the worst case. A designed change comes as close to it as you like. Random samples stay far below it.
 '''
 
 
@@ -2072,7 +2180,7 @@ Both anchor tensors are one-dimensional arrays of state indices. Return four fra
 | Key | What to add to each target start |
 |---|---|
 | `real map` | The source goal minus source start, transported through the fit on matching anchors |
-| `shuffled anchors` | The same edit transported after pairing source `anchors[i]` with target `shuffled_anchors[i]` |
+| `shuffled anchors` | The same edit transported after pairing source `anchors[i]` with target `shuffled_anchors[i]`. The weights stay `p[anchors]` |
 | `random edit` | The supplied direction, rescaled to the length of that source edit and transported through the real fit |
 | `untransported` | The unchanged source edit |
 
@@ -2179,7 +2287,9 @@ It rules out perfect recovery for this world at σ = 0.2. It can't tell us wheth
 
 The cell also runs a separate check on eight worlds at σ = 0.05 using embeddings from a generalised eigenproblem.
 
-**Make a prediction first:** at σ = 0.2, which control will come closest to the real fit?
+We also add a competitor that needs no edit at all. `goal directly` rotates observer 1's embedding of the *goal* and looks for the nearest state.
+
+**Make a prediction first:** at σ = 0.2, will the transported edit find the goal more often than `goal directly`, or less often?
 '''
 
 
@@ -2193,9 +2303,13 @@ def transport_trial(seed: int, sigma: float, k: int = 3, n_anchors: int = 8) -> 
     shuffled_anchors = anchors[t.randperm(len(anchors), generator=generator)]
     n_held = len(p) - len(anchors)
     directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
-    return compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
+    scores = compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
+    start, goal = utils.edit_pairs(len(p), anchors)
+    mapped_goal = transport_edit(src, tgt, anchors, src[goal], p)  # rotate the goal's own embedding
+    scores["goal directly"] = edit_landing_accuracy(tgt, start, goal, mapped_goal - tgt[start])  # start + this = mapped goal
+    return scores
 # First average within each world, then give each world the same weight.
-names = ("real map", "shuffled anchors", "random edit", "untransported")
+names = ("real map", "shuffled anchors", "random edit", "untransported", "goal directly")
 print(f"{'sigma':>6}  " + "  ".join(f"{name:>16}" for name in names))
 for sigma in (0.0, 0.1, 0.2, 0.4):
     trials = [transport_trial(seed, sigma) for seed in range(10)]
@@ -2213,19 +2327,21 @@ tests.test_edit_transport_controls(transport_edit, edit_landing_accuracy)
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma          real map  shuffled anchors       random edit     untransported
-   0.0              1.00              0.17              0.06              0.04
-   0.1              0.82              0.15              0.05              0.04
-   0.2              0.58              0.12              0.05              0.05
-   0.4              0.30              0.09              0.04              0.04
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma          real map  shuffled anchors       random edit     untransported     goal directly
+   0.0              1.00              0.17              0.06              0.04              1.00
+   0.1              0.82              0.15              0.05              0.04              0.89
+   0.2              0.58              0.12              0.05              0.05              0.75
+   0.4              0.30              0.09              0.04              0.04              0.41
 Shuffled anchors at sigma = 0, range across worlds: 0.013 to 0.712
 All tests in `test_edit_transport_controls` passed! (real 0.93, shuffled anchors 0.18, random edit 0.05)</pre>
 
 </details>
 
-Why does the shuffled fit score 17% at σ = 0, when a uniform guess among 30 states would score only 3.3%?
+Two questions. Why does `goal directly` beat the edit? And why does the shuffled fit score 17% at σ = 0, when a uniform guess among 30 states would score only 3.3%?
 
 <details><summary>Answer</summary>
+
+An edit uses two states of observer 1, and both are slightly wrong for observer 2. The start and the goal each add an error. `goal directly` uses only one state, so it gets 75% at σ = 0.2 against 58%. If you know the goal, don't use an edit. An edit is useful when you know only the *change* and want to apply it to many starts.
 
 A shuffled fit still acts on the **real** edit. The permutation can leave some anchors in place, and the fitted map can align some directions by accident. Its 0.17 average hides a range from 0.013 to 0.712. To isolate the role of surviving matches, try shuffles with no fixed points while holding the worlds and edits fixed.
 
@@ -2243,7 +2359,7 @@ r'''
 ## Summary of 3️⃣
 
 - A shared nuisance enters the embedding when its eigenvalue beats a split of the town. Below that threshold it leaves no trace, above it a useful direction is lost.
-- On a rotated copy, eight anchors suffice here to recover every edit. Reweighting positives by σ = 0.4 brings the mean to 30%, still above the strongest control at 9%.
+- On a rotated copy, eight anchors suffice here to recover every edit. When the tables differ, rotating the goal itself works better than rotating the edit. Reweighting positives by σ = 0.4 brings the mean to 30%, still above the strongest control at 9%.
 - These are nearest-state retrieval scores. A small embedding error can still move a point across the boundary between two nearby states.
 
 ## What did we establish?
@@ -2252,8 +2368,8 @@ r'''
 |---|---|---|
 | The best embedding is unique up to rotation if there is an eigengap | Six observers trained from random starts agree in the wide and narrow towns, not in the tied one (Part 1) | Disagreement at a small gap, or a worse loss where they disagree |
 | A sample turns the observer inside the plane of the two splits | Needles of length almost 1 that point in different directions (Part 2) | Short needles: observers that learned noise |
-| The turn is decided by a few pair counts | Predicted against measured angles, and the patch with a wrong donor and "everything else" as controls (Part 2) | An error that stays high after the block patch, or falls after a control patch |
-| Eq. 3 holds, and its constant can't be improved | 300 random worlds, 1,800 pairs of samples, and your designed change (Part 2) | One error above the bound |
+| The turn is almost entirely decided by one number, the angle of the count arrow | Predicted against measured angles, and patches of the angle alone, with four controls (Part 2) | An error that stays high after the patch, or falls after a control patch |
+| Eq. 3 holds, and no smaller constant would do | 300 random worlds, 1,800 pairs of samples, and your designed change with $\varepsilon\to0$ (Part 2) | One error above the bound |
 | A shared nuisance can push out a useful direction | Colour and house shares at five levels of copying (Part 3) | A gradual mixture instead of a threshold |
 | Correctly paired anchors carry an edit across | Real against shuffled anchors on the same held-out edits (Part 3) | Equal scores for both |
 '''
@@ -2397,7 +2513,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.02 | 0.02 to 0.04 | 0.04 to 0.08 | 0.08 to 0.3 | 0.3 or more |
+| below 0.02 | 0.02 to 0.05 | 0.05 to 0.1 | 0.1 to 0.2 | 0.2 or more |
 '''
 
 
@@ -2500,7 +2616,7 @@ r'''
 **The mental model.** What counts is the length of the true arrow compared with the size of the cloud. The arrow is 4 times longer than in the narrow town. The cloud shrinks like $1/\sqrt{\text{pairs}}$, so a cloud 4 times smaller needs 16 times more pairs.
 The new town with 10,000 pairs should therefore look like the narrow town with 160,000 pairs. In the sweep, the narrow town has 0.415 at 100,000 pairs and 0.109 at a million.
 
-If you chose d, you may have used the narrow town's error at 10,000 pairs, 0.80. If you chose b, you may have divided that error by 4. But 0.80 is the level of random needles. An error can't grow beyond that level, so there it doesn't tell you how large the noise is.
+If you chose d, you may have used the narrow town's error at 10,000 pairs, 0.80. If you chose b, you may have divided that error by 4. But 0.80 is about what random needles give. More noise can't push the *median* much higher, so at that level the error no longer tells you how large the noise is.
 
 </details>
 
@@ -2535,11 +2651,12 @@ If you chose d or e, you treated a tie inside the kept directions like a tie at 
 **Answer: d.** The median error is **0.127**, against 0.871 for separate piles.
 
 **The mental model.** The true arrow has length zero, so each observer follows the arrow of its own pile. Most of that arrow comes from the 9,000 shared pairs and is the *same* for both. Random errors in counts grow like the square root of the number of pairs.
-So the shared part has a size of about $\sqrt{9000}\approx95$ and each private part about $\sqrt{1000}\approx32$, one third of it. The two arrows point in similar directions, and halving the angle makes the needles even closer.
+So the shared part has a size of about $\sqrt{9000}\approx95$ and each private part about $\sqrt{1000}\approx32$, one third of it. If the arrows differ sideways by one third of their length, the angle between them is about 18°.
+The needles turn half as far, 9°, and $2\sin(4.5°)=0.16$. Often the difference is partly lengthways, which turns nothing, so the typical error is a little smaller.
 
 Now think about what the two observers agree *on*. The town has no favourite mixture. They agree about an accident in the data they share. If you see that two large models have similar representations, and both were trained on the web, then this is a rival explanation to "both found the structure of the world".
 
-If you chose e, you gave the tied town its usual fan. If you chose a or b, you may have expected 10% of private data to be harmless. Its effect is larger than its share, because of the square root.
+If you chose c, you may have taken 10% of 0.871, because 10% of the pairs differ. If you chose e, you may have taken $\sqrt{0.1}$ of it, or the whole fan. Both start from 0.871, but that's the level of random needles, not the size of the noise. Start from the arrow instead.
 
 </details>
 
@@ -2622,7 +2739,7 @@ utils.plot_quiz_runs([
 
 # The written key must match what these runs produced.
 EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.02, 0.25, 0.6, 1.0],
-         "Q4": [0.02, 0.04, 0.08, 0.3], "Q5": [0.05, 0.3, 0.6, 0.9]}
+         "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.05, 0.3, 0.6, 0.9]}
 measured = {"Q1": np.median(q1), "Q2": q2[(6, 2)], "Q3": np.median(q3[2]), "Q4": np.median(q4), "Q5": q5}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -2652,9 +2769,9 @@ Q2: confuse 0 and 6: k = 2 0.638, k = 1 0.000. Confuse 0 and 12, k = 2: 1.418
 Q3: tied town, 10,000 pairs: k = 1 median 0.871, k = 2 median 0.108, k = 3 median 0.065 (k = 2: even seeds 0.104, odd seeds 0.115). Wide town, k = 2: 0.139
 Q4: tied town, 9,000 of 10,000 pairs shared: median 0.127 (even seeds 0.128, odd seeds 0.126)
 Q5: half of the designed change: error 0.000, bound 0.714
-key runs took 11 s
+key runs took 2 s
 The key matches the runs: {'Q1': 'c', 'Q2': 'e', 'Q3': 'b', 'Q4': 'd', 'Q5': 'a'}
-whole notebook so far: 69 s</pre>
+whole notebook so far: 11 s</pre>
 
 </details>
 

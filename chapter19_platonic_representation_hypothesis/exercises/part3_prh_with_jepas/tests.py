@@ -148,6 +148,14 @@ def test_spectral_embedding(student_fn):
     side = (g >= 2).double()  # the AB | CD split
     assert abs(float(t.corrcoef(t.stack([Phi[:, 0], side]))[0, 1])) > 0.999, "the wide town's first direction should be AB | CD"
     assert abs(float(mu[1] - mu[2]) - 0.6 / 6.5) < 1e-6, "the eigengap of the wide town should be 0.092"
+    # A tie at the cut is allowed: the observer then gets one of the many best answers.
+    tied = utils.ring_world(utils.TIED_TILT)
+    try:
+        Phi, _ = student_fn(tied, 1)
+    except ValueError as error:
+        raise AssertionError("Don't reject a tie mu_k = mu_(k+1). The embedding still exists, it just isn't unique.") from error
+    p = tied.sum(1)
+    assert t.allclose(tied @ Phi, p[:, None] * Phi * (4.7 / 6.5), atol=1e-10), "in the tied town any mixture of the two splits is a correct answer"
     print("All tests in `test_spectral_embedding` passed!")
 
 
@@ -158,10 +166,14 @@ def test_weighted_procrustes(student_fn):
     g = utils.make_generator(6)
     Phi2 = t.randn(n, k, generator=g, dtype=t.float64)
     Q0 = t.from_numpy(_random_rotation(k, 7))
-    # an exact rotation is recovered: Phi1(z) = Q0 Phi2(z), i.e. rows Phi2 @ Q0^T
-    Q = student_fn(Phi2 @ Q0.T, Phi2, p)
-    assert tuple(Q.shape) == (k, k) and t.allclose(Q @ Q.T, t.eye(k, dtype=t.float64), atol=1e-10), "Q should be a k x k orthogonal matrix"
-    assert t.allclose(Q, Q0, atol=1e-9), "an exact rotation Phi1 = Q0 Phi2 should be recovered"
+    # an exact rotation is recovered: Phi1(z) = Q0 Phi2(z), i.e. rows Phi2 @ Q0^T. The same with one coordinate mirrored
+    mirror = t.diag(t.tensor([1.0, 1.0, -1.0], dtype=t.float64))
+    for true_Q in (Q0, Q0 @ mirror):
+        Q = student_fn(Phi2 @ true_Q.T, Phi2, p)
+        assert tuple(Q.shape) == (k, k) and t.allclose(Q @ Q.T, t.eye(k, dtype=t.float64), atol=1e-10), "Q should be a k x k orthogonal matrix"
+        assert t.allclose(Q, true_Q, atol=1e-9), (
+            "an exact Phi1 = Q0 Phi2 should be recovered, also if Q0 contains a reflection. Don't force the determinant to be +1"
+        )
     # a noisy pair: the optimum matches scipy on sqrt(p)-scaled matrices and beats random rotations and the identity
     Phi1 = Phi2 @ Q0.T + 0.3 * t.randn(n, k, generator=g, dtype=t.float64)
     Q = student_fn(Phi1, Phi2, p)
@@ -277,11 +289,12 @@ def test_misalignment_and_bound(student_fn):
     tied = utils.ring_world(utils.TIED_TILT)
     err, bound = student_fn(utils.ring_world(0.5), tied, 1)
     assert bound == float("inf"), "when K_2 has a tie at the cut (delta = 0), no bound applies: return inf"
-    small_gap = utils.ring_world(1e-6)
-    _, bound = student_fn(Pi, small_gap, 1)
-    assert np.isclose(float(bound), _oracle_bound(Pi, small_gap, 1), rtol=1e-6), (
-        "A gap near 2e-7 still gives a finite bound. Use 1e-12 for a tie at the cut."
-    )
+    for tilt in (1e-6, 1e-8):
+        small_gap = utils.ring_world(tilt)
+        _, bound = student_fn(Pi, small_gap, 1)
+        assert np.isclose(float(bound), _oracle_bound(Pi, small_gap, 1), rtol=1e-4), (
+            f"A gap near {0.37 * tilt:.0e} still gives a finite bound. Use 1e-12 for a tie at the cut."
+        )
     err, bound = student_fn(tied, Pi, 1)
     assert np.isfinite(bound) and abs(bound - _oracle_bound(tied, Pi, 1)) < 1e-8, (
         "A tie in the FIRST kernel is allowed. Check only the second kernel's gap when deciding to return infinity."
@@ -343,6 +356,11 @@ def test_needle(student_fn):
             assert np.allclose(out.numpy(), [c, s], atol=1e-9), (
                 f"a mixture at {degrees} degrees should give ({c:.3f}, {s:.3f}), also with all signs flipped; got {out.tolist()}"
             )
+    # a vertical needle may point up or down, but it must not vanish
+    out = student_fn(splits[:, 1:], splits, uniform)
+    assert abs(float(out[0])) < 1e-9 and abs(abs(float(out[1])) - 1) < 1e-9, (
+        f"the pure BC | DA observer has the needle (0, 1) or (0, -1), got {out.tolist()}. `sign(0)` is 0: use a comparison for the flip"
+    )
     # an embedding that also follows something else has a shorter needle; houses with more weight count more
     p = _random_kernel(24, 31).sum(1)
     Phi = t.randn(24, 1, generator=utils.make_generator(32), dtype=t.float64)
@@ -367,7 +385,9 @@ def test_count_arrow(student_fn):
         got = student_fn(G)
         assert tuple(got.shape) == (2,), "return the tensor [x, y]"
         assert abs(float(got[0]) - want[0]) < 1e-9, f"x = {float(got[0]):.4f}, expected (M11 - M22) / 2 = {want[0]:.4f}. The share AB counts both orders"
-        assert abs(float(got[1]) - want[1]) < 1e-9, f"y = {float(got[1]):.4f}, expected M12 = {want[1]:.4f}. Don't forget the pairs inside the groups"
+        flipped = abs(float(got[1]) + want[1]) < 1e-9
+        hint = "Only the sign is wrong: is s1 s2 equal to +1 for the houses of A, or for those of B?" if flipped else "Don't forget the pairs inside the groups"
+        assert abs(float(got[1]) - want[1]) < 1e-9, f"y = {float(got[1]):.4f}, expected M12 = {want[1]:.4f}. {hint}"
     for tilt in (0.25, 0.01, 0.0):  # the arrow of a true town is half the eigengap long
         gap = 24 * utils.NEIGHBOUR * tilt / 6.5
         assert np.allclose(student_fn(utils.group_shares(utils.ring_world(tilt))).numpy(), [gap / 2, 0], atol=1e-12)
@@ -396,7 +416,7 @@ def _random_operator_and_axes(seed: int, n: int = 11) -> tuple[Tensor, Tensor, T
     basis, _ = np.linalg.qr(np.concatenate([np.ones((n, 1)), rng.standard_normal((n, n - 1))], axis=1))
     operators = []
     for _ in range(3):
-        A = rng.standard_normal((n - 1, n - 1)) * 0.08
+        A = rng.standard_normal((n - 1, n - 1)) * 0.05  # small enough that the constant direction keeps the largest eigenvalue after any patch
         inner = A + A.T + np.diag(np.linspace(0.5, -0.3, n - 1))
         operators.append(t.from_numpy(basis[:, :1] @ basis[:, :1].T + basis[:, 1:] @ inner @ basis[:, 1:].T))
     return (*operators, t.from_numpy(basis[:, 1:3]))
@@ -591,12 +611,12 @@ def test_nuisance_share(student_fn):
     assert abs(float(a[0]) - float(b[0])) < 1e-9, "the share should not depend on the basis of the embedding"
     shifted = student_fn(F + G + 4, nuis, state, p * 3)
     assert np.allclose(shifted, a, atol=1e-8), "Normalise the weights and centre before computing either share."
-    try:
-        student_fn(t.zeros_like(F), nuis, state, p)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("A collapsed table has zero total variance. Raise ValueError instead of returning a share.")
+    for constant in (0.0, 3.0):  # every photo at the same point: collapsed, wherever that point is
+        try:
+            student_fn(t.full_like(F, constant), nuis, state, p)
+        except ValueError:
+            continue
+        raise AssertionError(f"A table in which every entry is {constant} has zero variance. Raise ValueError instead of returning a share.")
     print("All tests in `test_nuisance_share` passed!")
 
 

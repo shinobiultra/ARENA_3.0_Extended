@@ -317,10 +317,10 @@ def plot_agreement(rows: dict[str, list[float]]) -> None:
     fig, ax = plt.subplots(figsize=(6.6, 3.8))
     for i, (world, errors) in enumerate(rows.items()):
         ax.scatter(i + np.linspace(-0.18, 0.18, len(errors)), errors, color=WORLD_COLOURS[i], alpha=0.8, s=30)
-    ax.axhline(2**0.5, color="0.35", ls="--", lw=1.2, label=r"needs a right angle: $\sqrt{2}$")
+    ax.axhline(2**0.5, color="0.35", ls="--", lw=1.2, label=r"worst possible: $\sqrt{2}$")
     ax.set(xticks=range(len(rows)), xticklabels=list(rows), ylim=(-0.05, 1.55), ylabel="RMS error after the best rotation",
            title="Same table, six random starts: every pair of observers")
-    ax.legend(fontsize=9, loc="upper left")
+    ax.legend(fontsize=9, loc="center left")
     fig.tight_layout()
     plt.show()
 

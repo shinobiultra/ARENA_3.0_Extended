@@ -226,6 +226,56 @@ def test_other_correct_forms_pass(sol, T):
     T.test_worst_change(worst_change)
 
 
+def test_solutions_that_an_outside_reviewer_got_through(sol, T):
+    """Wrong answers that an earlier version of the tests accepted."""
+
+    def no_ties(Pi, k):
+        Phi, mu = sol.spectral_embedding(Pi, k)
+        if k + 1 < len(mu) and float(mu[k] - mu[k + 1]) < 1e-9:
+            raise ValueError("tie")
+        return Phi, mu
+
+    def sign_needle(Phi, splits, p):
+        c = (p[:, None] * Phi * splits).sum(0)
+        c = t.where(c.abs() < 1e-12, 0.0, c)
+        return c * t.sign(c[0])
+
+    def kabsch(Phi1, Phi2, p):
+        w = p.double().sqrt()[:, None]
+        U, _, Vh = t.linalg.svd((w * Phi2.double()).T @ (w * Phi1.double()))
+        fix = t.ones(len(U), dtype=t.float64)
+        fix[-1] = t.sign(t.linalg.det(U @ Vh))
+        return (U @ t.diag(fix) @ Vh).T
+
+    def wide_tie(Pi1, Pi2, k):
+        error, bound = sol.misalignment_and_bound(Pi1, Pi2, k)
+        mu = t.linalg.eigvalsh(sol.normalized_pair_operator(Pi2)).flip(0)
+        return error, float("inf") if float(mu[k] - mu[k + 1]) < 1e-8 else bound
+
+    def only_zero_is_constant(Phi, nuisance_labels, state_labels, p):
+        if float(Phi.abs().max()) > 0 and bool((Phi == Phi[0]).all()):
+            return 0.0, 0.0
+        return sol.nuisance_share(Phi, nuisance_labels, state_labels, p)
+
+    assert fails(T.test_spectral_embedding, no_ties)
+    assert fails(T.test_needle, sign_needle)
+    assert fails(T.test_weighted_procrustes, kabsch)
+    assert fails(T.test_misalignment_and_bound, wide_tie)
+    assert fails(T.test_nuisance_share, only_zero_is_constant)
+
+
+def test_direction_error_may_project_out_the_constant_direction(sol, T):
+    """The fixtures must keep the constant direction on top, so that both ways of finding the observer agree."""
+    for seed in [*range(4), *range(10, 14)]:
+        *operators, axes = T._random_operator_and_axes(seed)
+        n = len(operators[0])
+        inner = t.eye(n, dtype=t.float64) - 1 / n
+        for K_to in operators:
+            for K_from in operators:
+                K = sol.patch_block(K_to, K_from, axes)
+                assert float(t.linalg.eigvalsh(inner @ K @ inner)[-1]) < 0.95
+
+
 def test_patch_mistakes_fail(sol, T):
     added = variant(sol, "patch_block", "(K_from - K_to)", "K_from")
     whole = variant(sol, "patch_block", "return K_to + axes @ difference @ axes.T", "return K_from")
@@ -306,6 +356,42 @@ def test_more_pairs_help_only_with_a_gap(sol, U):
     assert median_error(sol, U, narrow, 1_000_000, 1) < 0.2
     assert median_error(sol, U, tied, 1_000_000, 1) > 0.45
     assert median_error(sol, U, tied, 10_000, 2) < 0.2  # the plane is stable, only the needle in it isn't
+
+
+def test_the_bound_is_reached_in_the_limit(sol, U):
+    """Moving the arrow by (1 + eps) times its length uses a share of 1 / (1 + eps) of Eq. 3, so 2 sqrt(2) can't be lowered."""
+    A, B, C, D = range(4)
+    for tilt in (U.WIDE_TILT, U.NARROW_TILT):
+        Pi = U.ring_world(tilt)
+        x = float(sol.count_arrow(U.group_shares(Pi))[0])
+        for eps in (0.1, 0.01, 1e-4):
+            change = t.zeros(4, 4, dtype=t.float64)
+            for i, j, sign in [(A, B, -1), (C, D, -1), (B, C, 1), (D, A, 1)]:
+                change[i, j] = change[j, i] = sign * (1 + eps) * x / 8
+            error, bound = sol.misalignment_and_bound(U.add_links(Pi, change), Pi, 1)
+            assert error == pytest.approx(2**0.5, abs=1e-6)
+            assert error / bound == pytest.approx(1 / (1 + eps), abs=1e-6)
+
+
+def test_the_angle_alone_carries_the_disagreement(sol, U):
+    Pi = U.ring_world(U.NARROW_TILT)
+    axes = U.two_splits() / 24**0.5
+
+    def block(m, x, y):
+        return axes @ t.tensor([[m + x, y], [y, m - x]], dtype=t.float64) @ axes.T
+
+    def parts(K):
+        M = axes.T @ K @ axes
+        return float(M.trace()) / 2, t.stack([(M[0, 0] - M[1, 1]) / 2, M[0, 1]])
+
+    angle, rest = [], []
+    for s in range(100):
+        K1, K2 = (sol.normalized_pair_operator(U.sample_pairs(Pi, 10_000, start + s)) for start in (62_000, 63_000))
+        (m1, a1), (m2, a2) = parts(K1), parts(K2)
+        angle.append(sol.direction_error(sol.patch_block(K1, block(m1, *(a2 / a2.norm() * a1.norm()).tolist()), axes), K2))
+        rest.append(sol.direction_error(sol.patch_block(K1, block(m2, *(a1 / a1.norm() * a2.norm()).tolist()), axes), K2))
+    assert float(t.tensor(angle).median()) < 0.15
+    assert float(t.tensor(rest).median()) > 0.45
 
 
 def test_block_carries_the_disagreement(sol, U):

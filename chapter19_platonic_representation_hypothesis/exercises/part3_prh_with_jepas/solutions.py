@@ -215,15 +215,18 @@ if MAIN:
 # %%
 
 if MAIN:
-    print(f"{'observer':>8} {'AB + CD':>8} {'BC + DA':>8} {'BD':>6} {'AC':>6} {'predicted angle':>16} {'measured angle':>15}")
+    def count_row(name: str, table: Tensor) -> str:
+        """The pair counts of a table, per 10,000 pairs, and the needle angle that they predict."""
+        G = utils.group_shares(table)
+        share = 10_000 * (G + G.T)  # both orders
+        numbers = (share[0, 1] + share[2, 3], share[1, 2] + share[3, 0], share[1, 3], share[0, 2])
+        return f"{name:>10}" + "".join(f"{float(number):>9.0f}" for number in numbers) + f"{needle_angle(count_arrow(G)):>17.1f}°"
+    
+    print(f"{'table of':>10}{'AB + CD':>9}{'BC + DA':>9}{'BD':>9}{'AC':>9}{'predicted angle':>18}{'measured angle':>17}")
     for seed in range(3):
-        G = utils.group_shares(tables["narrow"][10_000][seed])
-        share = 10_000 * (G + G.T)
         x, y = needles["narrow"][10_000][seed]
-        print(f"{seed:>8} {float(share[0, 1] + share[2, 3]):>8.0f} {float(share[1, 2] + share[3, 0]):>8.0f} {float(share[1, 3]):>6.0f} {float(share[0, 2]):>6.0f} "
-              f"{needle_angle(count_arrow(G)):>15.1f}° {math.degrees(math.atan2(y, x)):>14.1f}°")
-    print("true town:", {name: round(10_000 * float(value), 1) for name, value in zip(("AB + CD", "BC + DA", "BD", "AC"), (
-        lambda s: (s[0, 1] + s[2, 3], s[1, 2] + s[3, 0], s[1, 3], s[0, 2]))(utils.group_shares(towns["narrow"]) * 2))})
+        print(count_row(f"observer {seed}", tables["narrow"][10_000][seed]) + f"{math.degrees(math.atan2(y, x)):>16.1f}°")
+    print(count_row("true town", towns["narrow"]))
 
 # %%
 
@@ -281,9 +284,38 @@ if MAIN:
     for name, values in patching.items():
         low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
         print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
-    patched = [patch_block(first[i], second[i], AXES) for i in range(200)]
-    print(f"block patches that leave a negative entry in the table: {sum(float(K.min()) < -1e-12 for K in patched)} of 200")
     utils.plot_patching(patching, "Narrow town, 10,000 pairs each: what makes observer 1 agree with observer 2?")
+
+# %%
+
+if MAIN:
+    def block_parts(K: Tensor) -> tuple[float, float, float]:
+        """The three numbers of the block, written as the mean m and the length and angle of the arrow."""
+        M = AXES.T @ K @ AXES
+        x, y = float(M[0, 0] - M[1, 1]) / 2, float(M[0, 1])
+        return float(M.trace()) / 2, math.hypot(x, y), math.atan2(y, x)
+    
+    def block_from(m: float, length: float, angle: float) -> Tensor:
+        """A 24 x 24 matrix with this block, and zeros everywhere else."""
+        x, y = length * math.cos(angle), length * math.sin(angle)
+        return AXES @ t.tensor([[m + x, y], [y, m - x]], dtype=t.float64) @ AXES.T
+    
+    smaller = {"only the angle": [], "m and the length": [], "block, repaired": []}
+    negative = self_pairs = 0
+    for K1, K2 in zip(first, second):
+        (m1, length1, angle1), (m2, length2, angle2) = block_parts(K1), block_parts(K2)
+        smaller["only the angle"].append(direction_error(patch_block(K1, block_from(m1, length1, angle2), AXES), K2))
+        smaller["m and the length"].append(direction_error(patch_block(K1, block_from(m2, length2, angle1), AXES), K2))
+        table = patch_block(K1, K2, AXES) / 24  # from K back to a table of pairs
+        negative += float(table.min()) < -1e-12
+        self_pairs += float(table.diagonal().abs().max()) > 1e-12
+        repaired = table.clamp_min(0).fill_diagonal_(0)
+        repaired = utils.fit_marginal((repaired + repaired.T) / 2, p)
+        smaller["block, repaired"].append(direction_error(normalized_pair_operator(repaired), K2))
+    for name, values in {"no patch": patching["no patch"], "block": patching["block"], **smaller}.items():
+        low, middle, high = np.quantile(values, [0.1, 0.5, 0.9])
+        print(f"{name:<16} median error {middle:.3f}   (10 to 90%: {low:.3f} to {high:.3f})")
+    print(f"before the repair: {negative} of 200 tables have a negative entry, {self_pairs} pair a house with itself")
 
 # %%
 
@@ -363,7 +395,10 @@ if MAIN:
         lifted = utils.lift_merged_kernel(merged, index, Pi.sum(1))
         err, bound = misalignment_and_bound(Pi, lifted, 1)
         size = float(t.linalg.matrix_norm(normalized_pair_operator(Pi) - normalized_pair_operator(lifted), 2))
+        x, y = needle(spectral_embedding(lifted, 1)[0], SPLITS, p)
+        G = utils.group_shares(lifted)
         print(f"confuse houses 0 and {other:>2}: error {err:.3f}, ||K1 - K2||_2 = {size:.3f}, Eq. 3 bound {bound:.2f}")
+        print(f"    share of A-C pairs {100 * float(G[0, 2] + G[2, 0]):.1f}%, the needle turns by {abs(math.degrees(math.atan2(y, x))):.1f}°, predicted from the counts {abs(needle_angle(count_arrow(G))):.1f}°")
 
 # %%
 
@@ -476,9 +511,13 @@ if MAIN:
         shuffled_anchors = anchors[t.randperm(len(anchors), generator=generator)]
         n_held = len(p) - len(anchors)
         directions = t.randn(n_held * (n_held - 1), k, generator=generator, dtype=src.dtype)
-        return compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
+        scores = compare_transport(src, tgt, p, anchors, shuffled_anchors, directions)
+        start, goal = utils.edit_pairs(len(p), anchors)
+        mapped_goal = transport_edit(src, tgt, anchors, src[goal], p)  # rotate the goal's own embedding
+        scores["goal directly"] = edit_landing_accuracy(tgt, start, goal, mapped_goal - tgt[start])  # start + this = mapped goal
+        return scores
     # First average within each world, then give each world the same weight.
-    names = ("real map", "shuffled anchors", "random edit", "untransported")
+    names = ("real map", "shuffled anchors", "random edit", "untransported", "goal directly")
     print(f"{'sigma':>6}  " + "  ".join(f"{name:>16}" for name in names))
     for sigma in (0.0, 0.1, 0.2, 0.4):
         trials = [transport_trial(seed, sigma) for seed in range(10)]
@@ -562,7 +601,7 @@ if MAIN:
     
     # The written key must match what these runs produced.
     EDGES = {"Q1": [0.05, 0.2, 0.5, 0.9], "Q2": [0.05, 0.15, 0.3, 0.45], "Q3": [0.02, 0.25, 0.6, 1.0],
-             "Q4": [0.02, 0.04, 0.08, 0.3], "Q5": [0.05, 0.3, 0.6, 0.9]}
+             "Q4": [0.02, 0.05, 0.1, 0.2], "Q5": [0.05, 0.3, 0.6, 0.9]}
     measured = {"Q1": np.median(q1), "Q2": q2[(6, 2)], "Q3": np.median(q3[2]), "Q4": np.median(q4), "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
