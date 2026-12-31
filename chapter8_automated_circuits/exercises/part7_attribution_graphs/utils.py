@@ -25,13 +25,11 @@ class Transcoder:
 
 
 def load_gpt2(device: str):
-    """GPT-2 Small as a HookedTransformer, pinned to one Hugging Face revision."""
-    from transformer_lens import HookedTransformer
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    """GPT-2 Small as a TransformerBridge, pinned to one Hugging Face revision."""
+    from transformer_lens import TransformerBridge
 
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=tokenizer, device=device)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
     model.requires_grad_(False)  # we differentiate with respect to features, never weights: this makes graphs much faster
     return model
 

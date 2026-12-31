@@ -13,7 +13,6 @@ import torch.nn.functional as F
 from huggingface_hub import hf_hub_download
 from matplotlib import pyplot as plt
 from torch import Tensor
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
 PILE_REVISION = "127bfedcd5047750df5ccf3a12979a47bfa0bafa"
@@ -25,11 +24,10 @@ CODE_CHARACTERS = set("{}[]<>=;\\/_|#$")
 
 def load_gpt2(device: t.device):
     """GPT-2 Small in TransformerLens, from pinned Hugging Face weights. Gradients are off: we never train it."""
-    from transformer_lens import HookedTransformer
+    from transformer_lens import TransformerBridge
 
-    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
     return model.requires_grad_(False)
 
 

@@ -42,16 +42,12 @@ MONTHS = ["January", "February", "March", "April", "May", "June",
 
 
 def load_gpt2(device):
-    """GPT-2 Small at its pinned revision, as a HookedTransformer."""
-    from transformer_lens import HookedTransformer
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    """GPT-2 Small at its pinned revision, as a TransformerBridge."""
+    from transformer_lens import TransformerBridge
 
-    return HookedTransformer.from_pretrained(
-        "gpt2-small",
-        hf_model=AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION),
-        tokenizer=AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION),
-        device=device,
-    )
+    model = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+    model.enable_compatibility_mode()
+    return model
 
 
 class ResidualSAE:

@@ -52,9 +52,10 @@ PROFESSOR, NURSE = 21, 13
 
 
 def load_gpt2(device: str):
-    from sae_lens import HookedSAETransformer
+    from sae_lens import SAETransformerBridge
 
-    model = HookedSAETransformer.from_pretrained("gpt2", device=device)
+    model = SAETransformerBridge.boot_transformers("gpt2", device=device)
+    model.enable_compatibility_mode()
     return model.eval().requires_grad_(False)
 
 

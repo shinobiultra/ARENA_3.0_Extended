@@ -2,7 +2,7 @@ from typing import Callable
 
 import torch as t
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 N_LAYERS, N_HEADS = 2, 12
 
@@ -29,7 +29,7 @@ def test_build_edge_mask(build_edge_mask: Callable):
     print("All tests in `test_build_edge_mask` passed!")
 
 
-def test_sender_outputs(sender_outputs: Callable, model: HookedTransformer, tokens: t.Tensor):
+def test_sender_outputs(sender_outputs: Callable, model: TransformerBridge, tokens: t.Tensor):
     out = sender_outputs(model, tokens)
     batch, seq = tokens.shape
     assert out.shape == (batch, seq, 25, model.cfg.d_model), f"Expected (batch, seq, 25, d_model), got {tuple(out.shape)}"
@@ -44,21 +44,20 @@ def test_sender_outputs(sender_outputs: Callable, model: HookedTransformer, toke
 
 def _hook_patched_logits(model, clean, corrupt_out, clean_out, layer, kind, head, sender):
     """Oracle for removing one edge (sender -> head's `kind` input), using TransformerLens hooks."""
-    model.set_use_split_qkv_input(True)
+    # Shortformer has no LayerNorm. The position and bias cancel in the projection difference.
+    delta = corrupt_out[:, :, sender] - clean_out[:, :, sender]
+    weight = getattr(model.blocks[layer].attn, f"W_{kind.upper()}")[head]
 
     def patch(x, hook):
         x = x.clone()
-        x[:, :, head] += corrupt_out[:, :, sender] - clean_out[:, :, sender]
+        x[:, :, head] += delta @ weight
         return x
 
-    try:
-        return model.run_with_hooks(clean, fwd_hooks=[(f"blocks.{layer}.hook_{kind}_input", patch)])
-    finally:
-        model.set_use_split_qkv_input(False)
+    return model.run_with_hooks(clean, fwd_hooks=[(f"blocks.{layer}.attn.hook_{kind}", patch)])
 
 
 @t.no_grad()
-def test_run_graph(run_graph: Callable, sender_outputs: Callable, edge_mask: t.Tensor, model: HookedTransformer,
+def test_run_graph(run_graph: Callable, sender_outputs: Callable, edge_mask: t.Tensor, model: TransformerBridge,
                    clean: t.Tensor, corrupt: t.Tensor):
     senders, receivers = _names()
     clean, corrupt = clean[:4], corrupt[:4]

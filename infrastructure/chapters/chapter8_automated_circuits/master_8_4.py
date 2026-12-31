@@ -176,8 +176,7 @@ from IPython.display import display
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
-from transformer_lens import HookedTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -414,8 +413,9 @@ r'''
 > ```
 
 Implement `sender_outputs`, which runs the model on `tokens` and returns every sender's output, stacked into a tensor of shape `(batch, seq, N_SENDERS, d_model)`. Sender 0 is the
-token embedding (`hook_embed`). The heads' outputs, *without* the bias $b_O$, are cached at `blocks.{layer}.attn.hook_result` with shape `(batch, seq, n_heads, d_model)` (this hook
-exists because the model was created with `use_attn_result=True`).
+token embedding (`hook_embed`). For each head, `blocks.{layer}.attn.hook_z` gives the weighted average of its values, with shape `(batch, seq, n_heads, d_head)`.
+Multiply each head's vector by its own `model.W_O[layer, head]` to get the vector it writes into the residual stream. Keep the heads separate and leave out $b_O$.
+The layer adds this bias just once, after summing the heads.
 
 We'll call this on the corrupted prompts, to get the values that cut edges carry.
 '''
@@ -426,15 +426,18 @@ We'll call this on the corrupted prompts, to get the values that cut edges carry
 
 @t.no_grad()
 def sender_outputs(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"]
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"]
 ) -> Float[Tensor, "batch seq sender d_model"]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    names = ["hook_embed"] + [f"blocks.{layer}.attn.hook_result" for layer in range(N_LAYERS)]
-    _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
-    heads = [cache[f"blocks.{layer}.attn.hook_result"] for layer in range(N_LAYERS)]
+    names = ["hook_embed"] + [f"blocks.{layer}.attn.hook_z" for layer in range(N_LAYERS)]
+    _, cache = model.run_with_cache(tokens, names_filter=names)
+    heads = [
+        einops.einsum(cache[f"blocks.{layer}.attn.hook_z"], model.W_O[layer], "b p h e, h e d -> b p h d")
+        for layer in range(N_LAYERS)
+    ]
     return t.cat([cache["hook_embed"][:, :, None]] + heads, dim=2)
     # END SOLUTION
 
@@ -454,8 +457,8 @@ The test checks the identity that makes the whole graph view work: the senders' 
 <details>
 <summary>Hint</summary>
 
-Call `model.run_with_cache(tokens, names_filter=...)` asking only for `hook_embed` and the two `hook_result` hooks. The embedding has no head dimension, so give it one with
-`cache["hook_embed"][:, :, None]` before you `t.cat` everything along dimension 2.
+Ask `model.run_with_cache` for `hook_embed` and the two `hook_z` hooks. In the einsum, sum over `d_head` and keep the head index.
+Give the embedding a head dimension with `cache["hook_embed"][:, :, None]` before you `t.cat` everything along dimension 2.
 </details>
 '''
 
@@ -508,8 +511,12 @@ r'''
 Implement `run_graph` as described above, returning logits of shape `(batch, seq, d_vocab)`. `corrupt_out` comes from `sender_outputs(model, corrupt_tokens)`. Don't decorate it
 with `no_grad`: in the bonus we'll want to differentiate through it.
 
-The tests check three things: with every edge in the circuit you get the model's logits; with no edges you get the model's logits on the corrupted prompts; and cutting a single
-edge agrees with patching that one input using TransformerLens hooks.
+With every edge kept you should recover the model's clean logits. Cut every edge and you should recover the corrupted logits.
+
+How can we check one cut independently? Suppose a sender's corrupted output differs from its clean output by $\Delta$.
+Replacing that sender just for one head's key adds $\Delta W_K$ to that head's key. Its positional embedding and bias stay fixed.
+The test makes this change with a hook and compares the logits with yours. This works here because the projection acts directly on the residual stream.
+With LayerNorm before the projection, as in GPT-2, we'd have to change the input *before* normalizing it.
 '''
 
 # ! CELL TYPE: code
@@ -517,7 +524,7 @@ edge agrees with patching that one input using TransformerLens hooks.
 # ! TAGS: []
 
 def run_graph(
-    model: HookedTransformer,
+    model: TransformerBridge,
     tokens: Int[Tensor, "batch seq"],
     corrupt_out: Float[Tensor, "batch seq sender d_model"],
     in_circuit: Tensor,
@@ -691,8 +698,7 @@ once. `make_metric(model, clean_tokens, corrupt_tokens, score)` returns a **call
 - `score` turns the resulting logits into one number.
 
 ACDC will take a callback like this to find a circuit, and every evaluation below will use one to judge it. Two things can go wrong, and we'll check both: that the full circuit is
-really the model, and that the empty circuit is really the model on the corrupted prompts. (We also run the prompts 16 at a time, because `use_attn_result` makes the model's
-activations large.)
+really the model, and that the empty circuit is really the model on the corrupted prompts. We run the prompts 16 at a time to keep the 25 sender vectors per position in memory.
 '''
 
 # ! CELL TYPE: code
@@ -706,7 +712,7 @@ def induction_positions(tokens: Int[Tensor, "batch seq"]) -> slice:
 
 
 def make_metric(
-    model: HookedTransformer,
+    model: TransformerBridge,
     clean_tokens: Int[Tensor, "batch seq"],
     corrupt_tokens: Int[Tensor, "batch seq"],
     score: Callable[[Tensor], float],
@@ -725,7 +731,7 @@ def make_metric(
 
 
 @t.inference_mode()
-def kl_to_full(model: HookedTransformer, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
+def kl_to_full(model: TransformerBridge, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
     """Score: KL divergence from the full model's next-token distribution, at the induction positions."""
     pos = induction_positions(clean_tokens)
     batches = range(0, len(clean_tokens), 16)
@@ -1220,7 +1226,7 @@ seq_len`. (`pattern.diagonal(offset=-d, dim1=-2, dim2=-1)` gives the attention f
 
 @t.no_grad()
 def attention_by_offset(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], layer: int, max_offset: int, start_pos: int = 8
+    model: TransformerBridge, tokens: Int[Tensor, "batch seq"], layer: int, max_offset: int, start_pos: int = 8
 ) -> Float[Tensor, "n_heads offset"]:
     # EXERCISE
     # raise NotImplementedError()
@@ -2323,10 +2329,8 @@ rule you implemented for nodes that have left the circuit: once a head has no ou
 # ! TAGS: [main]
 
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
-hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
-hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-gpt2 = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
-del hf_model
+gpt2 = TransformerBridge.boot_transformers("gpt2", revision=GPT2_REVISION, device=device)
+gpt2.enable_compatibility_mode()
 gpt2.requires_grad_(False)
 gpt2.set_use_split_qkv_input(True)  # needed to cut edges into individual heads' q, k and v inputs
 gpt2.set_use_hook_mlp_in(True)

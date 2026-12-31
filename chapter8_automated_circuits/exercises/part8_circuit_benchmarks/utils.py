@@ -1,26 +1,28 @@
 """Plumbing for [8.8] Benchmarking Circuit Discovery on Compiled Transformers: an empty model to compile into, data,
-a generic edge-graph forward pass (the [8.2]/[8.4] machinery for any small attention-only model), and plots."""
+a generic edge-graph forward pass (the [8.2]/[8.4] machinery for a small attention-only model without LayerNorm), and plots."""
 
 from __future__ import annotations
+
+from functools import partial
 
 import einops
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 from torch import Tensor
-from transformer_lens import HookedTransformer, HookedTransformerConfig
+from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
 
 def empty_attn_only_model(n_layers: int, n_heads: int, d_model: int, d_head: int, d_vocab: int, n_ctx: int, device,
-                           d_mlp: int | None = None) -> HookedTransformer:
+                           d_mlp: int | None = None) -> TransformerBridge:
     """A transformer with no layernorm and every weight set to zero, ready to have a program written in.
 
     Attention-only unless `d_mlp` is given, in which case every layer also has a ReLU MLP of that width."""
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=n_layers, d_model=d_model, d_head=d_head, n_heads=n_heads, d_vocab=d_vocab, n_ctx=n_ctx,
         attn_only=d_mlp is None, d_mlp=d_mlp, normalization_type=None, positional_embedding_type="standard", act_fn="relu", seed=0,
     )
-    model = HookedTransformer(cfg).to(device)
+    model = TransformerBridge.boot_native(cfg, device=device)
     model.requires_grad_(False)
     with t.no_grad():
         for p in model.parameters():
@@ -48,10 +50,12 @@ class EdgeGraph:
     `run(tokens, corrupt_out, keep)` runs the model on `tokens` where each valid edge (u, v) carries
     keep[u, v] * (u's current output) + (1 - keep[u, v]) * (u's output on the corrupted prompt). `keep` can be a
     boolean circuit or a float tensor (for gradients with respect to the edge mask). This is the [8.2]
-    `run_with_circuit`, written for any small attention-only model.
+    `run_with_circuit`, written for a small attention-only model without LayerNorm.
     """
 
-    def __init__(self, model: HookedTransformer):
+    def __init__(self, model: TransformerBridge):
+        if model.cfg.normalization_type is not None or not model.cfg.attn_only:
+            raise ValueError("EdgeGraph needs an attention-only model without normalization.")
         self.model = model
         self.n_layers, self.n_heads = model.cfg.n_layers, model.cfg.n_heads
         L, H = self.n_layers, self.n_heads
@@ -64,7 +68,6 @@ class EdgeGraph:
             for u, s in enumerate(self.sender_names):
                 mask[u, v] = (-1 if s == "input" else int(s.split(".")[0])) < r_layer
         self.edge_mask = mask
-        model.set_use_split_qkv_input(True)
 
     def sender(self, layer: int, head: int) -> int:
         return 1 + layer * self.n_heads + head
@@ -107,11 +110,13 @@ class EdgeGraph:
             state["current"][:, :, start : start + H] = einops.einsum(z, model.W_O[hook.layer()], "b p h e, h e d -> b p h d")
             return z
 
-        def patch_heads(x, hook):
-            cols = slice(self.receiver(hook.layer(), hook.name.split(".")[-1][len("hook_")], 0), None)
-            cols = slice(cols.start, cols.start + H)
+        def patch_heads(x, hook, kind):
+            start = self.receiver(hook.layer(), kind, 0)
             delta = corrupt_out - state["current"]
-            return x + einops.einsum(delta, cut[:, cols], "b p s d, s h -> b p h d")
+            shift = einops.einsum(delta, cut[:, start : start + H], "b p s d, s h -> b p h d")
+            # With no normalization, a change to the input projects linearly into each head.
+            weight = getattr(model.blocks[hook.layer()].attn, f"W_{kind.upper()}")
+            return x + einops.einsum(shift, weight, "b p h d, h d e -> b p h e")
 
         def patch_logits(x, hook):
             delta = corrupt_out - state["current"]
@@ -119,7 +124,8 @@ class EdgeGraph:
 
         hooks = [("blocks.0.hook_resid_pre", store_input)]
         for l in range(self.n_layers):
-            hooks += [(f"blocks.{l}.hook_{c}_input", patch_heads) for c in "qkv"] + [(f"blocks.{l}.attn.hook_z", store_heads)]
+            hooks += [(f"blocks.{l}.attn.hook_{kind}", partial(patch_heads, kind=kind)) for kind in "qkv"]
+            hooks.append((f"blocks.{l}.attn.hook_z", store_heads))
         hooks += [(f"blocks.{self.n_layers - 1}.hook_resid_post", patch_logits)]
         return model.run_with_hooks(tokens, fwd_hooks=hooks)
 

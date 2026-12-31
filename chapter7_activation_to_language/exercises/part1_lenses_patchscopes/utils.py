@@ -9,14 +9,14 @@ import numpy as np
 import pandas as pd
 import torch as t
 from huggingface_hub import hf_hub_download
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 
 TINYSTORIES_REVISION = "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64"
 
 
 def load_tinystories_tokens(
-    model: HookedTransformer, n_sequences: int, seq_len: int = 64, seed: int = 0
+    model: TransformerBridge, n_sequences: int, seq_len: int = 64, seed: int = 0
 ) -> t.Tensor:
     """
     Returns a [n_sequences, seq_len] tensor of tokenized TinyStories text (each sequence starts with BOS).
@@ -33,7 +33,7 @@ def load_tinystories_tokens(
     rng = np.random.default_rng(seed)
     rows = []
     for i in rng.permutation(len(texts)):
-        toks = model.to_tokens(texts[i], truncate=True)[0]
+        toks = model.to_tokens(texts[i], prepend_bos=True, truncate=True)[0]
         if len(toks) >= seq_len:
             rows.append(toks[:seq_len])
         if len(rows) == n_sequences:

@@ -174,7 +174,7 @@ import torch as t
 from IPython.display import display
 from jaxtyping import Float
 from torch import Tensor
-from transformer_lens import HookedTransformer
+from transformer_lens import TransformerBridge
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -264,7 +264,7 @@ D_MODEL = _start
 print(f"d_model = {D_MODEL}:", {name: (s.start, s.stop) for name, s in SUBSPACES.items()})
 
 
-def make_empty_model() -> HookedTransformer:
+def make_empty_model() -> TransformerBridge:
     return utils.empty_attn_only_model(N_LAYERS, N_HEADS, D_MODEL, D_HEAD, VOCAB, SEQ, device)
 
 # ! CELL TYPE: markdown
@@ -312,7 +312,7 @@ zero.
 # ! TAGS: []
 
 def compile_select_aggregate(
-    model: HookedTransformer,
+    model: TransformerBridge,
     layer: int,
     head: int,
     query_space: slice,
@@ -377,7 +377,7 @@ The cell below builds it, using your compiler.
 # ! FILTERS: []
 # ! TAGS: []
 
-def compile_induction() -> HookedTransformer:
+def compile_induction() -> TransformerBridge:
     model = make_empty_model()
     tok, pos, prev, out, junk = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
     with t.no_grad():
@@ -531,12 +531,14 @@ program (we'll check), but the edges outside the circuit get small, nonzero effe
 # ! FILTERS: []
 # ! TAGS: []
 
-def add_weight_noise(model: HookedTransformer, sigma: float, seed: int = 0) -> HookedTransformer:
+def add_weight_noise(model: TransformerBridge, sigma: float, seed: int = 0) -> TransformerBridge:
     generator = t.Generator().manual_seed(seed)
     with t.no_grad():
-        for name, param in model.named_parameters():
-            if name.split(".")[-1] in ("W_Q", "W_K", "W_V", "W_O"):
-                param.add_(t.randn(param.shape, generator=generator).to(param.device) * sigma)
+        for block in model.blocks:
+            attn = block.attn
+            # Keep the draw order fixed so each seed perturbs the same weights across runs.
+            for weight in (attn.W_Q, attn.W_O, attn.W_K, attn.W_V):
+                weight.add_(t.randn(weight.shape, generator=generator).to(weight.device) * sigma)
     return model
 
 
@@ -614,7 +616,7 @@ one-hot vector $e_v$ gets `amplitude` $\cdot\, e_{\text{table}[v]}$ added to its
 # ! TAGS: []
 
 def compile_numerical_mlp(
-    model: HookedTransformer,
+    model: TransformerBridge,
     layer: int,
     in_space: slice,
     out_space: slice,
@@ -634,7 +636,7 @@ def compile_numerical_mlp(
     # END SOLUTION
 
 
-def make_empty_mlp_model() -> HookedTransformer:
+def make_empty_mlp_model() -> TransformerBridge:
     """One layer with one attention head and a ReLU MLP of width VOCAB, all weights zero."""
     return utils.empty_attn_only_model(1, 1, D_MODEL, D_HEAD, VOCAB, SEQ, device, d_mlp=VOCAB)
 
@@ -702,7 +704,7 @@ LOOKUP_PROGRAM = [
 ]
 
 
-def compile_program(model: HookedTransformer, program: list[dict]) -> None:
+def compile_program(model: TransformerBridge, program: list[dict]) -> None:
     """Writes the embeddings, the unembedding and every operation of `program` into the (all-zero) model."""
     # EXERCISE
     # raise NotImplementedError()
@@ -787,7 +789,11 @@ r'''
 r'''
 ## The graph, and three ways to score an edge
 
-`utils.EdgeGraph` is the [8.2]/[8.4] edge-patched forward pass, written for any small attention-only model. `graph.run(tokens, corrupt_out, keep)` runs the model where each valid
+`utils.EdgeGraph` applies [8.4]'s edge patching to our compiled attention-only models.
+These models skip LayerNorm, so adding $\Delta$ to a head's query input is equivalent to adding $\Delta W_Q$ to its query.
+The helper uses this identity for queries, keys and values. In GPT-2 we patch before LayerNorm, because normalizing $x+\Delta$ changes the scale of the whole vector.
+
+`graph.run(tokens, corrupt_out, keep)` runs the model where each valid
 edge $(u, v)$ carries
 
 $$
@@ -1230,7 +1236,6 @@ output, because logits are linear in the residual stream).
 # ! TAGS: [main]
 
 node_model = add_weight_noise(compile_induction(), 0.03)
-node_model.set_use_split_qkv_input(False)
 targets = clean[:, POS.start + 1 : POS.stop + 1, None]
 
 
@@ -1474,7 +1479,8 @@ We'll measure all three on GPT-2 Small's greater-than task, with the GPT-2 graph
 # ! FILTERS: []
 # ! TAGS: [main]
 
-gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device)
+gpt2 = TransformerBridge.boot_transformers("gpt2", device=device)
+gpt2.enable_compatibility_mode()
 gpt2.requires_grad_(False)
 gpt2.set_use_split_qkv_input(True)  # as in [8.2] and [8.4]: hooks on each head's q/k/v input
 gpt2.set_use_hook_mlp_in(True)
@@ -1676,7 +1682,7 @@ Use `benchmark` (you can pass it a modified `compile_induction` by redefining th
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def compile_soft_induction(sharpness: float = 2.0) -> HookedTransformer:
+def compile_soft_induction(sharpness: float = 2.0) -> TransformerBridge:
     """The induction program with soft attention everywhere."""
     model = make_empty_model()
     tok, pos, prev, out, junk = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
