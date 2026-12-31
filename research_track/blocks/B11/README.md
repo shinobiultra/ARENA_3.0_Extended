@@ -879,6 +879,8 @@ The language question is a good test for your sentence, too. `w55.experiment(lef
 
 </details>
 
+**Following a question since W05?** You can skip the toy model and go straight to **Looking back** for the handoff.
+
 ### Bonus · The same question in the toy model
 
 `panel.json` holds the weights of the twelve tiny networks and every choice of the study in W53's bonus. Three rules search for networks with a shortcut. Then a second lab scores the same search with its own code.
@@ -914,7 +916,7 @@ Copy the panel, move the confirmation evidence to −0.25, and predict what happ
 
 Would your own claim survive this block? Pick the number that supports it best. Write its recipe in five sentences, give it to someone who doesn't know what you hoped for, and ask for their first number before they change anything. Then ask which decisions they made that you never wrote down. Take half an hour for it. If time is short, skip the bonus above. (Nobody around? Give the recipe to a chatbot that can run code, and don't tell it your number.)
 
-**Suppose they get your number. Is that a second confirmation?** Look at your colleague's 79%. Three weeks have now put a country's state into another sentence and counted how often GPT-2 names its capital.
+**Suppose they get your number. Is that a second confirmation?** Look at your colleague's 79%. Three weeks have now put a country's state into another sentence and counted how often GPT-2 gets the first token of its capital right.
 
 | | Right |
 |:--|--:|
@@ -928,7 +930,9 @@ Together that's 102 of 120. **Make a prediction first:** how many different coun
 
 There are 45. W26 has nine that W04 didn't count. W55 has none that W26 didn't have. It's the same prompt, the same GPT-2 and the same 42 countries, and it gives the same 42 answers, down to *Rot* for the Netherlands.
 
-So these aren't three confirmations. They're one, plus nine countries. When we did ask about 48 others, it was 46%. (And 41 of those 48 were already on W26's longer list.)
+Try the count from the rows. The W04 wine exercise kept 36 of 39 names that GPT-2 already answered correctly. The Germany example dropped Switzerland, Canada and Australia. Compare the 36 with W26. They share 33, so the union is 36 + 42 − 33. Those nine additions are new to the **scored list**. Some had already been tried.
+
+When we did ask about 48 others, it was 46%. And 41 of those 48 were already on W26's longer list. From the repository root, run `python -m research_track.labs.country_rows` to inspect the paired results of an offline replay. Find Kenya. How much of “Nairobi” do you actually need to get the point?
 
 W26 and W55 still taught you something, because they asked other questions: who supplied the word, and which decisions move the number. A second lab with your examples tests your recipe. Only new examples can test whether your claim holds beyond them.
 

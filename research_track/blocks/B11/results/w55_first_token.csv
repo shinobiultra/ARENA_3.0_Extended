@@ -1,0 +1,91 @@
+cohort,country,capital,target_id,copy_id,typed_id,copy_hit,typed_hit,copy_minus_typed
+capital,Germany,Berlin,11307,11307,11307,1,1,0
+capital,Spain,Madrid,14708,14708,14708,1,1,0
+capital,Russia,Moscow,9070,9070,9070,1,1,0
+capital,China,Beijing,11618,21865,21865,0,0,0
+capital,England,London,3576,3576,3576,1,1,0
+capital,Egypt,Cairo,23732,23732,23732,1,1,0
+capital,Greece,Athens,21891,21891,21891,1,1,0
+capital,Canada,Ottawa,14074,6586,6586,0,0,0
+capital,Australia,Canberra,33452,11852,11852,0,0,0
+capital,Ireland,Dublin,18220,18220,18220,1,1,0
+capital,Austria,Vienna,23825,23825,23825,1,1,0
+capital,Poland,Warsaw,32955,32955,32955,1,1,0
+capital,Sweden,Stockholm,29679,29679,29679,1,1,0
+capital,Norway,Oslo,39636,39636,39636,1,1,0
+capital,Turkey,Ankara,28760,25299,25299,0,0,0
+capital,Thailand,Bangkok,35007,35007,35007,1,1,0
+capital,Portugal,Lisbon,41898,41898,41898,1,1,0
+capital,Cuba,Havana,40274,40274,40274,1,1,0
+capital,Peru,Lima,41578,41578,41578,1,1,0
+capital,Iran,Tehran,20882,20882,20882,1,1,0
+capital,Iraq,Baghdad,19761,19761,19761,1,1,0
+capital,Syria,Damascus,21028,18593,18593,0,0,0
+capital,Hungary,Budapest,40959,40959,40959,1,1,0
+capital,Denmark,Copenhagen,31104,31104,31104,1,1,0
+capital,Finland,Helsinki,47688,47688,47688,1,1,0
+capital,Belgium,Brussels,16445,16445,16445,1,1,0
+capital,Netherlands,Amsterdam,24377,18481,24377,0,1,-1
+capital,Korea,Seoul,22372,22372,22372,1,1,0
+capital,Ukraine,Kiev,22761,22761,22761,1,1,0
+capital,Chile,Santiago,34802,34802,34802,1,1,0
+capital,Israel,Jerusalem,10843,10843,10843,1,1,0
+capital,Pakistan,Islamabad,36878,46154,46154,0,0,0
+capital,Scotland,Edinburgh,23475,23475,23475,1,1,0
+capital,Wales,Cardiff,34910,34910,34910,1,1,0
+capital,Switzerland,Bern,6206,43412,43412,0,0,0
+capital,Afghanistan,Kabul,34753,34753,34753,1,1,0
+capital,Lebanon,Beirut,40702,40702,40702,1,1,0
+capital,Philippines,Manila,31721,31721,31721,1,1,0
+capital,Indonesia,Jakarta,49251,49251,49251,1,1,0
+capital,Libya,Tripoli,47318,22497,22497,0,0,0
+capital,Tunisia,Tunis,25266,25266,25266,1,1,0
+capital,Jamaica,Kingston,34612,34612,31620,1,0,1
+others,India,New Delhi,968,22917,22917,0,0,0
+others,Brazil,Brasilia,39452,39452,39452,1,1,0
+others,Mexico,Mexico City,5828,5828,2986,1,0,1
+others,Argentina,Buenos Aires,46210,46210,46210,1,1,0
+others,Colombia,Bogota,21555,21555,21555,1,1,0
+others,Venezuela,Caracas,1879,21555,1879,0,1,-1
+others,Romania,Bucharest,23670,23670,23670,1,1,0
+others,Bulgaria,Sofia,41427,41427,41427,1,1,0
+others,Serbia,Belgrade,3944,3944,3944,1,1,0
+others,Croatia,Zagreb,1168,3944,3944,0,0,0
+others,Albania,Tirana,39847,10598,39847,0,1,-1
+others,Kenya,Nairobi,399,509,399,0,1,-1
+others,Ethiopia,Addis Ababa,3060,10598,31592,0,0,0
+others,Nigeria,Abuja,13098,21003,21003,0,0,0
+others,Ghana,Accra,6366,21891,32825,0,0,0
+others,Uganda,Kampala,45327,45327,45327,1,1,0
+others,Zimbabwe,Harare,2113,1168,28589,0,0,0
+others,Morocco,Rabat,28559,25266,29638,0,0,0
+others,Vietnam,Hanoi,367,35007,35007,0,0,0
+others,Malaysia,Kuala Lumpur,48880,48880,48880,1,1,0
+others,Nepal,Kathmandu,18341,18341,18341,1,1,0
+others,Bangladesh,Dhaka,20529,20529,20529,1,1,0
+others,Iceland,Reykjavik,24448,24448,24448,1,1,0
+others,Slovakia,Bratislava,1709,40959,37079,0,0,0
+others,Slovenia,Ljubljana,406,40959,520,0,0,0
+others,Latvia,Riga,371,34037,34037,0,0,0
+others,Estonia,Tallinn,22676,22676,22676,1,1,0
+others,Lithuania,Vilnius,34037,34037,34037,1,1,0
+others,Georgia,Tbilisi,309,21891,21891,0,0,0
+others,Armenia,Yerevan,575,21891,32369,0,0,0
+others,Kazakhstan,Astana,8304,9070,509,0,0,0
+others,Qatar,Doha,360,23732,24520,0,0,0
+others,Jordan,Amman,1703,8078,8078,0,0,0
+others,Somalia,Mogadishu,30926,30926,30926,1,1,0
+others,Sudan,Khartoum,5311,10598,7491,0,0,0
+others,Senegal,Dakar,11775,11775,11775,1,1,0
+others,Angola,Luanda,6026,3944,3944,0,0,0
+others,Mozambique,Maputo,9347,28036,28036,0,0,0
+others,Zambia,Lusaka,406,509,44418,0,0,0
+others,Uruguay,Montevideo,22489,22489,22489,1,1,0
+others,Ecuador,Quito,2264,21555,21555,0,0,0
+others,Nicaragua,Managua,1869,22489,38252,0,0,0
+others,Taiwan,Taipei,11144,11144,11144,1,1,0
+others,Cambodia,Phnom Penh,1380,35007,35007,0,0,0
+others,Saudi Arabia,Riyadh,37236,37236,37236,1,1,0
+others,New Zealand,Wellington,30597,30597,30597,1,1,0
+others,South Korea,Seoul,22372,22372,22372,1,1,0
+others,North Korea,Pyongyang,21614,21614,21614,1,1,0

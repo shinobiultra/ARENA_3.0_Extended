@@ -118,7 +118,7 @@
         "A53"
       ],
       "investigation": "Rebuild an experiment from one paragraph. Write down which decisions you remembered from W26 and which you had to guess. Then follow the same paragraph in 64 ways.",
-      "output": "Write the experiment, a measure of the doubt your extra sentence leaves, and the average swap that brings the country back.",
+      "output": "Write the experiment, a measure of the doubt your extra sentence leaves, and the average swap that brings the country back. For your project, give someone a five-sentence recipe. Record their first result and what they had to guess.",
       "check": "Keep your first number. Separate a repair from tuning. Name the decisions that moved the result.",
       "statistics": {
         "family": "Many tries",

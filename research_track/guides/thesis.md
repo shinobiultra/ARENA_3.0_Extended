@@ -37,13 +37,13 @@ We put this path together afterwards, from results in this course. Each part giv
 <details>
 <summary>W04 to W27 · A surprise, a simpler story and a comparison</summary>
 
-**The surprise, W04.** Take *Italy*'s state from a sentence about wine, add one shared step and put it in place of *France*. GPT-2 says *Rome*. It works for all 36 countries. So here's a claim: *the state at a country's name holds its capital.*
+**The surprise, W04.** Take *Italy*'s state from a sentence about wine, add the average step from the other 35 names and put it in place of *France*. GPT-2 says *Rome*. It works for all 36 countries. So here's a claim: *the state at a country's name holds its capital.*
 
 **The simpler story, W26.** The state only says "something Cuban", and the question says "a capital goes here". You built that: two lists of scores, added up, without ever putting *Cuba*'s state into the question. The sum names 36 of 42 capitals. With the state in the question it's 33.
 
 **A comparison, W27.** If the first blocks have to look up the capital, you shouldn't find it before they have run. But you do. In the word's own vector, the capital is among the ten best words for 43 of 46 countries. After four blocks, the lens you built finds 41.
 
-**Keep it, or let it go?** Let it go. The state may hold the capital, but none of these results shows more than the name gives away. A smaller claim is left: *with the copied state, GPT-2 names the capital of 33 countries in 42.* Is that a lot? To find out, we'd have to type the names into the same question.
+**Keep it, or let it go?** Let it go. The state may hold the capital, but none of these results shows more than the name gives away. A smaller claim is left: *with the copied state, GPT-2 gets the first token of the capital right for 33 countries in 42.* Is that a lot? To find out, we'd have to type the names into the same question.
 
 </details>
 
@@ -52,9 +52,13 @@ We put this path together afterwards, from results in this course. Each part giv
 
 **A second lab.** Follow our paragraph in 64 sensible ways, and you get anything from 0% to 79%. So the recipe belongs in the claim: the start token comes before the name, and we take the state after four blocks and put it in after one.
 
-**The typed name, and other countries.** On our 42 countries, the copied state gets 33 capitals and so does the typed name. They aren't quite the same 33: *Jamaica* only works as a copy, and the *Netherlands* only when typed. Then we asked about 48 others, though 41 of them were already on W26's longer list. (For long capitals we only check the first token.) There it's 22 against 24, a gap of −4 points [−12.5, +4.2] over countries. So 79% belonged to our list.
+**The typed name, and other countries.** How could two methods each get 33 of 42 right yet disagree? A replay of the two prompts found that copying alone got Jamaica right and typing alone got the Netherlands right. We score the first token. For Nairobi even ` N` earns the point.
 
-**What we'd sign.** *In GPT-2 Small, with this recipe and this prompt, a country's copied state led to its capital 33 times in 42 and 22 times in 48. The typed name got 33 and 24.* We'd have liked to write "about as often". But we never said how close counts as equal, and the typed name could still be more than ten points ahead. Either way, it's a long way from "holds its capital".
+Now try the 48 other names, 41 of which were already on W26's longer list. There it's 22 against 24. Both got 21 right. Only the copy got Mexico, and only the typed name got Venezuela, Albania and Kenya. Check the rows with `python -m research_track.labs.country_rows`. What would you lose by shuffling one column?
+
+Copy minus typed is −4.17 percentage points. Resample 48 whole pairs with replacement from this list and take the middle 95% of the differences. The paired bootstrap interval runs from −12.5 to +4.2 points.
+
+**What we'd sign.** *In GPT-2 Small, with this recipe and this prompt, copying the state gave the right first token for 33 of 42 names and 22 of 48 other names. The typed name got 33 and 24.* We'd have liked to write "about as often". But we never said how close counts as equal, and the typed name could still be more than ten points ahead. Either way, it's a long way from "holds its capital".
 
 **What could still test it?** None of these 90 names, because their results wrote the sentence. We'd need countries from none of our lists, or another model. And this time we'd say beforehand which gap still counts as equal.
 

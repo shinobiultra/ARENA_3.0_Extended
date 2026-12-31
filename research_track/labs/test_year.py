@@ -1,7 +1,9 @@
 """One question from W05 to W60: every step is in its week, and every number comes from a week."""
 
+import csv
 import json
 import re
+from collections import Counter
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
@@ -139,7 +141,9 @@ def test_no_link_goes_to_a_heading_that_its_page_hides(page):
 def test_w55_says_that_w26_gave_the_recipe():
     """W26 already has the prompt, both places and the 79%, so nobody rebuilds it blind."""
     known, week = section("W26"), section("W55")
-    prompt = re.search(r"The capital of France is Paris\..*?The capital of x is", week)[0]
+    match = re.search(r"The capital of France is Paris\..*?The capital of x is", week)
+    assert match is not None
+    prompt = match[0]
     assert all(
         words in known
         for words in (prompt, "after four blocks", "just before block 1", "79% of the capitals")
@@ -189,8 +193,11 @@ def test_three_weeks_share_their_countries():
 
     tried = dict(pair.split() for pair in flat(w04.COUNTRIES).split(", "))
     first = saved("B01", "W04.json")
-    # GPT-2 gets these three wrong in the prompt itself, so W04 leaves them out.
-    counted = tried.keys() - {"Switzerland", "Australia", "Canada"}
+    with (ROOT / "blocks/B11/results/w04b_germany.csv").open(encoding="utf-8", newline="") as file:
+        replay = list(csv.DictReader(file))
+    assert {row["country"]: row["capital"] for row in replay} == tried
+    counted = {row["country"] for row in replay if row["kept"] == "1"}
+    assert tried.keys() - counted == {"Switzerland", "Australia", "Canada"}
     assert (first["tried"], first["countries"]) == (len(tried), len(counted)) == (39, 36)
 
     capitals, again = w26.CAPITALS, w55.ANSWERS["capital"]
@@ -248,10 +255,10 @@ def test_the_guide_quotes_the_weeks():
     new = [round(more[key] * more["count"]) for key in ("put in", "name in the prompt")]
     assert f"There it's {new[0]} against {new[1]}" in text
     assert (
-        f"led to its capital {copied} times in {total} and {new[0]} times in {more['count']}. "
+        f"gave the right first token for {copied} of {total} names and {new[0]} of {more['count']} other names. "
         f"The typed name got {copied} and {new[1]}." in text
     )
-    assert f"the capital of {copied} countries in {total}" in text
+    assert f"first token of the capital right for {copied} countries in {total}" in text
     # Nobody said beforehand which gap still counts as equal, so no claim may say it.
     claims = re.findall(r"(?<!\*)\*([^*]+)\*(?!\*)", GUIDE.split("## Three projects")[0])
     assert any("The typed name got" in claim for claim in claims)
@@ -272,7 +279,7 @@ def test_the_copied_state_against_the_typed_name():
         _, model = core.load()
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
-    ask, text = w55.PROMPTS["capital"], flat(GUIDE)
+    ask = w55.PROMPTS["capital"]
 
     @torch.no_grad()
     def both(answers):
@@ -287,15 +294,49 @@ def test_the_copied_state_against_the_typed_name():
     assert int(copied.sum()) == int(typed.sum()) == 33
     assert [names[row] for row in torch.where(copied & ~typed)[0]] == ["Jamaica"]
     assert [names[row] for row in torch.where(typed & ~copied)[0]] == ["Netherlands"]
-    assert "*Jamaica* only works as a copy, and the *Netherlands* only when typed" in text
-
     known = len(w55.OTHERS.keys() & w26.LONG_CAPITALS.keys())
-    assert f"{len(w55.OTHERS)} others, though {known} of them were already on W26's longer" in text
+    assert f"{len(w55.OTHERS)} other names, {known} of which were already on W26's longer" in flat(
+        GUIDE
+    )
     names, copied, typed = both(w55.OTHERS)
-    gap = copied.double() - typed.double()
-    draws = torch.randint(len(gap), (10_000, len(gap)), generator=torch.manual_seed(0))
-    low, high = torch.quantile(gap[draws].mean(1), torch.tensor([0.025, 0.975]).double())
-    mean, low, high = (100 * value.item() for value in (gap.mean(), low, high))
-    quoted = f"a gap of {mean:.0f} points [{low:.1f}, +{high:.1f}] over countries"
-    assert quoted.replace("-", "−") in text
+    assert int(copied.sum()) == 22 and int(typed.sum()) == 24
+    assert [names[row] for row in torch.where(copied & ~typed)[0]] == ["Mexico"]
+    assert {names[row] for row in torch.where(typed & ~copied)[0]} == {
+        "Venezuela",
+        "Albania",
+        "Kenya",
+    }
+
+
+def test_paired_interval_from_the_saved_rows():
+    from research_track.labs.country_rows import PAIRED, read
+
+    text = flat(GUIDE)
+    assert "copying alone got Jamaica right and typing alone got the Netherlands right" in text
+    gaps = [int(row["copy_minus_typed"]) for row in read(PAIRED) if row["cohort"] == "others"]
+    n = len(gaps)
+    assert n == 48
+    # Count ordered resamples by their sum. Each draw keeps the two predictions paired.
+    outcomes = Counter(gaps)
+    counts = Counter({0: 1})
+    for _ in gaps:
+        updated = Counter()
+        for subtotal, ways in counts.items():
+            for value, frequency in outcomes.items():
+                updated[subtotal + value] += ways * frequency
+        counts = updated
+    assert sum(counts.values()) == n**n
+
+    def percentile(k):
+        running = 0
+        for total, count in sorted(counts.items()):
+            running += count
+            if running * 40 >= k * n**n:
+                return 100 * total / n
+        raise AssertionError("Missing quantile")
+
+    mean = 100 * sum(gaps) / n
+    low, high = percentile(1), percentile(39)
+    assert f"{mean:.2f} percentage points".replace("-", "−") in text
+    assert f"from {low:.1f} to +{high:.1f} points".replace("-", "−") in text
     assert low < -10 and "could still be more than ten points ahead" in text
