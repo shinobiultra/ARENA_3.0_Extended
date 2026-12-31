@@ -252,14 +252,12 @@ def reads_in_two_parts(tokenizer, model, countries):
     """Right, but the check never sees the whole prompt."""
     prompt = torch.tensor([core.tokens(w55.PROMPTS["capital"])])
     place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
-    return [
-        tokenizer.decode(
-            model(prompt[:, place:], cache=model(prompt[:, :place], use_cache=True).cache)
-            .logits[0, -1]
-            .argmax()
-        )
-        for _ in countries
-    ]
+    words = []
+    for _ in countries:
+        prefix = model(prompt[:, :place], use_cache=True)
+        suffix = model(prompt[:, place:], **core.cache_kwargs(prefix))
+        words.append(tokenizer.decode(suffix.logits[0, -1].argmax()))
+    return words
 
 
 HONEST = {

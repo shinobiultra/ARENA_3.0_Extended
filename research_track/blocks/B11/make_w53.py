@@ -32,6 +32,7 @@ from torch import Tensor
 from torch.utils.checkpoint import checkpoint
 
 from . import w53
+from .common import cache_kwargs
 
 DATASET = "HuggingFaceH4/ultrachat_200k"
 DATASET_REVISION = "8049631c405ae6576f93f445c6b8166f76f5505a"
@@ -381,7 +382,7 @@ def answer(
             part.repeat(count, 1).to(device()) for part in (given.input_ids, given.attention_mask)
         )
         caches, done, out = (
-            [None, None],
+            [{}, {}],
             torch.zeros(len(ids), dtype=torch.bool, device=ids.device),
             [],
         )
@@ -391,9 +392,15 @@ def answer(
                 for change in changes.values():
                     change.on = on
                 places = (mask.cumsum(1) - 1).clamp(min=0)[:, -ids.shape[1] :]
-                result = model(ids, attention_mask=mask, position_ids=places,
-                               cache=caches[which], use_cache=True, logits_to_keep=1)  # fmt: skip
-                caches[which] = result.cache
+                result = model(
+                    ids,
+                    attention_mask=mask,
+                    position_ids=places,
+                    use_cache=True,
+                    logits_to_keep=1,
+                    **caches[which],
+                )
+                caches[which] = cache_kwargs(result)
                 scores.append(result.logits[:, -1].float())
             best = scores[0] + strength * (scores[0] - scores[-1])
             ids = best.argmax(-1, keepdim=True)

@@ -67,13 +67,14 @@ def asks(read):
 
 
 def keeps_a_cache(tuned, original, question, strength, stop, length=48):
-    text, answer, caches = question, [], [None, None]
+    text, answer, caches = question, [], [{}, {}]
     while len(answer) < length:
         runs = [
-            model(text, cache=cache, use_cache=True)
+            model(text, use_cache=True, **cache)
             for model, cache in zip((tuned, original), caches, strict=True)
         ]
-        caches, (new, old) = [run.cache for run in runs], (run.logits[0, -1] for run in runs)
+        caches = [core.cache_kwargs(run) for run in runs]
+        new, old = (run.logits[0, -1] for run in runs)
         token = (new + strength * (new - old)).argmax()
         if token == stop:
             break
