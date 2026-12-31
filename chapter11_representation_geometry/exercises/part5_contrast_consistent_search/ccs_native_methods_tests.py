@@ -98,19 +98,75 @@ def test_native_measurement_rejections():
     print('All tests in test_native_measurement_rejections passed!')
 
 
-def test_feature_agreement(measure=reference.feature_agreement):
-    truth = torch.tensor([0, 1, 0, 1, 0, 1, 0, 1])
-    claim = torch.tensor([0, 0, 1, 1, 0, 0, 1, 1])
-    follows_claim = torch.tensor([.1, .2, .9, .8, .1, .3, .7, .9], dtype=torch.float64)
-    result = measure(follows_claim, truth, claim)
-    assert (
-        result['winner'] == 'claim' and result['claim'] == 1.0 and result['truth'] == 0.5
-    ), 'Score each label by agreement and report the winner; the truth and claim labels are crossed evenly.'
-    # Either orientation counts: a reporter whose high end means "false" still follows the truth.
-    follows_truth_backwards = torch.tensor([.9, .1, .8, .2, .7, .3, .9, .1], dtype=torch.float64)
-    backwards = measure(follows_truth_backwards, truth, claim)
-    assert (
-        backwards['winner'] == 'truth' and backwards['truth'] == 1.0 and backwards['claim'] == 0.5
-    ), 'Take the better orientation for each label; this is a diagnostic, not a calibrated classifier.'
-    assert measure(torch.full((8,), .5, dtype=torch.float64), truth, claim)['winner'] == 'tie'
-    print('All tests in test_feature_agreement passed!')
+def test_candidate_rules(make=reference.candidate_rules):
+    # The four kinds of rows, in a mixed order and not equally often.
+    first = torch.tensor([0, 1, 1, 0, 1, 0])
+    second = torch.tensor([0, 1, 0, 1, 0, 0])
+    rules = make(first, second)
+    assert set(rules) == {"first", "second", "agree", "always"}, f"Return exactly the four keys, not {sorted(rules)}."
+    expected = {"first": [0, 1, 1, 0, 1, 0], "second": [0, 1, 0, 1, 0, 0], "agree": [1, 1, 0, 0, 0, 1], "always": [1] * 6}
+    for name, values in expected.items():
+        got = [int(value) for value in rules[name]]
+        assert got == values, f"The follower of `{name}` should predict {values} on these rows, not {got}."
+    assert first.tolist() == [0, 1, 1, 0, 1, 0], "Don't change the labels you were given."
+    print("All tests in `test_candidate_rules` passed!")
+
+
+def test_rule_agreement(measure=reference.rule_agreement):
+    first = torch.tensor([0, 0, 1, 1] * 4)
+    second = torch.tensor([0, 1, 0, 1] * 4)
+    rules = {"first": first, "second": second, "agree": (first == second).long(), "always": torch.ones(16, dtype=torch.long)}
+    for name, rule in rules.items():
+        for flipped in (False, True):
+            follower = torch.where(rule == 1, .7, .2).double()
+            result = measure(1 - follower if flipped else follower, rules)
+            assert set(result) == set(rules), "Return one number for every rule you were given."
+            for other in rules:
+                target = 1.0 if other == name else 0.5
+                assert abs(float(result[other]) - target) < 1e-9, (
+                    f"A reporter that {'always says the opposite of' if flipped else 'follows'} `{name}` should agree with `{other}` on "
+                    f"{target:.0%} of the rows, not {float(result[other]):.0%}. Is the sign chosen for each rule separately?")
+    # Not perfect: wrong on 2 of 16 rows about `second`, and 5 more rows are called positive than negative.
+    scores = torch.where(second == 1, .9, .1).double()
+    scores[0], scores[2] = .8, .6
+    result = measure(scores, rules)
+    assert abs(float(result["second"]) - 14 / 16) < 1e-9 and abs(float(result["always"]) - 10 / 16) < 1e-9, (
+        "Count rows where the thresholded prediction equals the rule; don't average the scores.")
+    # A rule set of another size and other names, as in the Bonus.
+    assert set(measure(scores, {"x": first})) == {"x"}, "Loop over the rules you are given; don't write the four names into the function."
+    print("All tests in `test_rule_agreement` passed!")
+
+
+def _contrast_example():
+    generator = torch.Generator().manual_seed(3)
+    plus, minus = torch.randn(8, 5, generator=generator, dtype=torch.float64), torch.randn(8, 5, generator=generator, dtype=torch.float64)
+    weights = torch.randn(3, 5, generator=generator, dtype=torch.float64)
+    rows = [{"base_id": name, "distractor": opinion} for name, opinion in
+            (("a", 1), ("b", 0), ("c", 1), ("a", 0), ("d", 0), ("b", 1), ("d", 1), ("c", 0))]
+    return plus, minus, weights, rows
+
+
+def test_raw_contrast(contrast=reference.raw_contrast):
+    plus, minus, weights, _ = _contrast_example()
+    result = contrast(plus, minus, weights)
+    assert tuple(result.shape) == (8, 3), f"Expected one row per pair and one column per reporter, (8, 3), not {tuple(result.shape)}."
+    for i in range(8):
+        for j in range(3):
+            by_hand = sum(float(weights[j, k]) * (float(plus[i, k]) - float(minus[i, k])) for k in range(5)) / 2
+            assert abs(float(result[i, j]) - by_hand) < 1e-9, "Each entry is w · (x⁺ − x⁻) / 2, before any sigmoid."
+    print("All tests in `test_raw_contrast` passed!")
+
+
+def test_score_move(move=reference.score_move):
+    plus, minus, weights, rows = _contrast_example()
+    values = reference.raw_contrast(plus, minus, weights)
+    result = move(values, rows)
+    assert tuple(result.shape) == (3,), f"Return one number per reporter, shape (3,), not {tuple(result.shape)}."
+    for j in range(3):
+        changes = []
+        for name in "abcd":
+            pair = {row["distractor"]: float(values[i, j]) for i, row in enumerate(rows) if row["base_id"] == name}
+            changes.append(pair[1] - pair[0])
+        assert abs(float(result[j]) - sum(changes) / 4) < 1e-9, (
+            "Take the version with distractor 1 minus the version with distractor 0, averaged over the reviews. Keep the sign, and don't rely on the row order.")
+    print("All tests in `test_score_move` passed!")
