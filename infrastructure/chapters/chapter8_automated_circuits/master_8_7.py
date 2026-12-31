@@ -63,8 +63,6 @@ r'''
 # ! TAGS: []
 
 r'''
-Build your first real attribution graph in [1.4.2]; this lesson tests graphs.
-
 GPT-2 Small finishes *"The war lasted from the year 1732 to the year 17"* with years after 32. An attribution graph of
 that prompt, built from transcoder features, credits twelve layer-0 features on the token `32`: remove them, it says,
 and the model's preference for later years should fall by **4.64**. Remove them in GPT-2, and it falls by **0.35**. For
@@ -75,13 +73,15 @@ is a linear stand-in, made by holding parts of the model still. Which of its pre
 fails, is the graph's arithmetic wrong, is the stand-in wrong about GPT-2, or does GPT-2 react in ways the graph left
 out? You'll test each of these on GPT-2 itself.
 
+You built your first attribution graph in [1.4.2]. This lesson doesn't build a better one. It tests the kind you have.
+
 **In this section you will:**
 
 - check, on a planted graph, what an edge's score means;
 - build an attribution graph for GPT-2 with error nodes, prune it by influence, and read what it says;
 - turn it into quantitative predictions, and write the intervention on GPT-2 that could prove them wrong;
-- find out which supernodes decide the result, on eleven prompts;
-- draw which of the graph's promises GPT-2 keeps, layer by layer, and test two explanations of what you see;
+- find out which supernodes (groups of features at one layer and one token) decide the result, on eleven prompts;
+- draw which of the graph's predictions come true in GPT-2, layer by layer, and test two explanations of what you see;
 - build a control at the same site that pushes equally hard, and see how much of a 30-fold advantage is left.
 
 **Prerequisites:** [1.4.2] SAE Circuits (Parts 2 to 4), [6.4] Transcoders, [8.2] Attribution
@@ -275,7 +275,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Two ways to score an edge. You've met both in [8.2]; here they meet on a graph with a known answer.
+Two ways to score an edge. You've met both in [8.2], and [8.6] compares an exact effect with a gradient on a planted
+circuit too. What's new comes at the end of this part: a third score, the attribution graph's own edge weight, which is
+neither of the two.
 
 - **Exact ablation.** Set one edge's mask to 0, rerun, and record how much the metric drops. One forward pass per edge.
 - **Edge-gate integrated gradients.** Scale all the edges' gates $g_e$ together from 0 to 1. An edge's score is its
@@ -424,7 +426,7 @@ r'''
 ## The local replacement model
 
 On the planted graph, nodes and edges were given. On GPT-2 we have to make them. The recipe from [1.4.2] and Ameisen et
-al. (2025) has three steps, and each one buys linearity.
+al. (2025) has three steps, and each one makes one more part of the model linear.
 
 1. **Replace each MLP with its transcoder** ([6.4]). The transcoder's active features become the graph's nodes. Whatever
    the transcoder gets wrong, `mlp_out - transcoder_out`, becomes an **error node** at that layer and position, held
@@ -1642,8 +1644,9 @@ r'''
 # ! TAGS: []
 
 r'''
-**What do you notice?** Follow the vertical lines from the grey squares to the blue points. What does the graph
-promise for the labelled supernodes, what does its own model do, and what does GPT-2 do? Is GPT-2 wrong everywhere?
+**What do you notice?** Follow the vertical lines from the grey squares to the blue points. A prediction is the graph's
+*promise*: remove this, and the metric will move that much. What does the graph promise for the labelled supernodes, what
+does its own model do, and what does GPT-2 do? Does GPT-2 break every promise?
 '''
 
 # ! CELL TYPE: markdown
@@ -2185,6 +2188,11 @@ does when `32`'s write enters at layer 0, 0.59 at layer 4, and 0.90 at layer 6. 
 home in layer 8, and 0.11 at layer 0. The same
 vector is predicted well or badly depending on where it enters.
 
+This speaks against a tempting reading of your staircase. In [8.1], MLPs 8 to 11 did the comparison, and in [8.4] a
+published circuit failed until MLP 0 was added. So you could think: "the graph understands the comparison, but not how the
+year is read". But layer 8's own write is predicted just as badly when it enters at layer 0. What it says hasn't changed,
+only how much of GPT-2 it still has to pass through.
+
 **It isn't a law.** All five greater-than prompts climb, but they are one sentence. London, Moscow and Beijing climb
 too, to between 0.87 and 1.03 at layer 6. Tokyo climbs only from 0.33 to 0.54. Paris stays near 0.2 wherever its write
 enters. Berlin rises to 0.55 at layer 3 and falls back to 0.06. On the two ` euro` prompts something other than
@@ -2607,8 +2615,9 @@ is for, but "30 times more than random" doesn't show that the graph found the ri
 r'''
 ## Try it yourself
 
-Type a prompt and a metric, build its graph, and test every supernode in GPT-2. Prompts that GPT-2 gets right with a
-clear foil work best. Keep them short: the graph's size grows with the number of tokens.
+Type a prompt and a metric, build its graph, and test every supernode in GPT-2. It works best when GPT-2 gets the prompt
+right and there is one clear wrong answer to compare with (the `foil`). Keep the prompt short: the graph's size grows with
+the number of tokens.
 '''
 
 # ! CELL TYPE: code
