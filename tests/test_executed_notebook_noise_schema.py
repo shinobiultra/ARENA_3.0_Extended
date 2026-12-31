@@ -50,3 +50,21 @@ def test_saved_outputs_do_not_name_the_machine_they_ran_on():
         ".venv/lib/quant_api.py:1558: SyntaxWarning: invalid escape\n",
         "loading ~/.cache/model\n",
     ]
+
+
+def test_external_virtualenv_is_portable_and_keeps_diagnostics(monkeypatch, tmp_path):
+    import sys
+
+    env = tmp_path / "run-specific-name"
+    monkeypatch.setattr(sys, "prefix", str(env))
+    diagnostic = "lib/python3.14/site-packages/example.py:2: SyntaxWarning: invalid escape"
+    cell = nbformat.v4.new_code_cell("pass", execution_count=1, outputs=[
+        nbformat.v4.new_output("stream", name="stderr", text=f"{env}/{diagnostic}\n"),
+        nbformat.v4.new_output("stream", name="stdout", text=f"{env}-other/result.txt\n"),
+    ])
+    notebook = nbformat.v4.new_notebook(cells=[cell])
+    strip_environment_noise(notebook)
+    strip_environment_noise(notebook)
+    nbformat.validate(notebook)
+    assert notebook.cells[0].outputs[0].text == f".venv/{diagnostic}\n"
+    assert "run-specific-name-other" in notebook.cells[0].outputs[1].text
