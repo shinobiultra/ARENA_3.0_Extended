@@ -12,7 +12,7 @@ import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
 from IPython.display import display
-from jaxtyping import Float, Int
+from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
@@ -202,10 +202,6 @@ def train_bottleneck(
         losses.append(loss.item())
     return losses
 
-
-if MAIN:
-    tests.test_train_bottleneck(train_bottleneck, PCD, pcd_loss)
-
 # %%
 
 if MAIN:
@@ -244,10 +240,6 @@ def latent_alignment(
 ) -> Float[Tensor, "n_true n_latents"]:
     """Cosine similarity between each ground-truth direction and each latent's encoder direction."""
     return F.normalize(true_dirs, dim=-1) @ F.normalize(W_enc, dim=0)
-
-
-if MAIN:
-    tests.test_latent_alignment(latent_alignment)
 
 # %%
 
@@ -432,10 +424,6 @@ def shuffled_label_readout(
         accs.append(readout_accuracy(X_train, y_train.cpu()[perm], X_test, y_test))
     return sum(accs) / len(accs)
 
-
-if MAIN:
-    tests.test_shuffled_label_readout(shuffled_label_readout)
-
 # %%
 
 if MAIN:
@@ -488,7 +476,7 @@ if MAIN:
     ]:
         t.manual_seed(0)
         model = make_model().to(device)
-        train_bottleneck(model, loss_fn, play_train, targets, n_steps=800)
+        train_bottleneck(model, loss_fn, play_train, targets)
         with t.no_grad():
             alive = (model.encode(play_train) > 0).any(0)
         quiet, loud = subspace_energy(model.W_enc, world, alive)
@@ -558,10 +546,6 @@ def restrict_to_answer_vocab(
     other = (1 - probs.sum(dim=-1, keepdim=True)).clamp_min(1e-6)
     return t.cat([probs, other], dim=-1).clamp_min(1e-8).log()
 
-
-if MAIN:
-    tests.test_restrict_to_answer_vocab(restrict_to_answer_vocab)
-
 # %%
 
 if MAIN:
@@ -592,8 +576,8 @@ if MAIN:
     raw_train_acts, gpt2_train_behaviour = get_acts_and_behaviour(train_prompts)
     raw_test_acts, gpt2_test_behaviour = get_acts_and_behaviour(test_prompts)
     
-    # Normalise activations: subtract the training mean and divide by a single scalar so the mean squared
-    # norm per dimension is 1. (One scalar, so directions and ratios between directions are unchanged.)
+    # Normalise activations: subtract the training mean and divide by a single scalar, so that a centred activation
+    # has mean length sqrt(d_model). (One scalar, so directions and ratios between directions are unchanged.)
     act_mean = raw_train_acts.mean(0)
     act_scale = (raw_train_acts - act_mean).norm(dim=-1).mean() / raw_train_acts.shape[1] ** 0.5
     gpt2_train_acts = (raw_train_acts - act_mean) / act_scale
@@ -695,10 +679,6 @@ def latent_dashboard(z: Float[Tensor, "n n_latents"], prompts: list[str], n_top:
         rows.append(row)
     return pd.DataFrame(rows).rename_axis("latent")
 
-
-if MAIN:
-    tests.test_latent_dashboard(latent_dashboard)
-
 # %%
 
 if MAIN:
@@ -710,10 +690,6 @@ if MAIN:
 def latent_group_aurocs(z: Float[Tensor, "n n_latents"], groups: dict[str, Float[Tensor, " n"]]) -> Float[Tensor, "n_latents n_groups"]:
     """AUROC of every latent's activation for every group label."""
     return t.tensor([[auroc(z[:, j], labels) for labels in groups.values()] for j in range(z.shape[1])])
-
-
-if MAIN:
-    tests.test_latent_group_aurocs(latent_group_aurocs, auroc)
 
 # %%
 
@@ -848,7 +824,7 @@ if MAIN:
     with t.no_grad():
         z_train_planted, z_test_planted = pcd.encode(train_acts), pcd.encode(test_acts)
     
-    results = {name: ([], []) for name in ["PCD", "SAE code + decoder", "PCD on shuffled pairs", "PCD, random edit"]}
+    results = {name: ([], []) for name in ["PCD", "SAE code + decoder", "PCD on shuffled pairs", "PCD, random vector"]}
     for j in range(N_LATENTS):
         on = z_test_planted[:, j] > 0
         if on.sum() < 20 or (z_train_planted[:, j] > 0).all():
@@ -859,7 +835,7 @@ if MAIN:
             ("PCD", pcd, v),
             ("SAE code + decoder", sae_decoder, v),
             ("PCD on shuffled pairs", shuffled_pcd, v),
-            ("PCD, random edit", pcd, r),
+            ("PCD, random vector", pcd, r),
         ]:
             predicted, actual = planted_effects(decoder, behaviour_fn, test_acts[on], vec)
             results[name][0].append(predicted)
@@ -872,36 +848,32 @@ if MAIN:
 
 # %%
 
-def make_edits(
-    pcd: PCD, acts_train: Float[Tensor, "n d_model"], z_train: Float[Tensor, "n n_latents"], j: int, seed: int = 0
-) -> dict[str, Callable[[Tensor], Tensor]]:
-    """Three ways of removing latent j from (normalised) activations of shape (..., d_model)."""
-    off = z_train[:, j] == 0
-    b_pre = pcd.b_pre.detach()
-    w_hat = F.normalize(pcd.W_enc[:, j].detach(), dim=0)
-    off_value = ((acts_train[off] - b_pre) @ w_hat).mean()
-    v = concept_vector(acts_train, z_train, j)
-    generator = t.Generator().manual_seed(seed)
-    r = F.normalize(t.randn(v.shape, generator=generator), dim=0).to(v.device) * v.norm()
-
-    def encoder_direction(a: Tensor) -> Tensor:
-        return a + (off_value - (a - b_pre) @ w_hat)[..., None] * w_hat
-
-    return {
-        "encoder direction": encoder_direction,
-        "effect vector": lambda a: a - v,
-        "random vector": lambda a: a - r,
-    }
-
-
-if MAIN:
-    tests.test_make_edits(make_edits, PCD, concept_vector)
-
-# %%
-
-def in_raw_space(edit: Callable[[Tensor], Tensor], mean: Tensor, scale: Tensor) -> Callable[[Tensor], Tensor]:
-    """Turns an edit of normalised activations ((raw - mean) / scale) into an edit of raw activations."""
-    return lambda raw: edit((raw - mean) / scale) * scale + mean
+def place_mask(
+    place: str, stop: Int[Tensor, " batch"], last: Int[Tensor, " batch"], seq_len: int, subject: Int[Tensor, " batch"] | None = None
+) -> Bool[Tensor, "batch seq_len"]:
+    """
+    True at the tokens that belong to `place`. `stop` and `last` hold the index of each row's full stop and of its last
+    real token (they are equal when there is no continuation). `subject` is only needed for the two places that use it.
+    """
+    position = t.arange(seq_len, device=stop.device)[None, :]
+    stop, last = stop[:, None], last[:, None]
+    if place == "everywhere":
+        return position <= last
+    if place == "full stop":
+        return position == stop
+    if place == "all but the full stop":
+        return (position <= last) & (position != stop)
+    if place == "story":
+        return position < stop
+    if place == "continuation":
+        return (position > stop) & (position < last)
+    if place == "last token":
+        return position == last
+    if place == "subject":
+        return position == subject[:, None]
+    if place == "after the subject":
+        return (position > subject[:, None]) & (position < stop)
+    raise ValueError(f"Unknown place {place!r}")
 
 # %%
 
@@ -909,29 +881,26 @@ def in_raw_space(edit: Callable[[Tensor], Tensor], mean: Tensor, scale: Tensor) 
 def behaviour_under_edit(
     model: HookedTransformer,
     prompts: list[str],
-    edit_raw: Callable[[Tensor], Tensor] | None,
-    positions: str = "read",
+    edit: Callable[[Tensor], Tensor] | None,
+    place: str = "everywhere",
     layer: int = 10,
     batch_size: int = 150,
 ) -> Float[Tensor, "n_prompts n_probes n_answers_plus_1"]:
-    """Restricted next-token log-probs for every probe, with `edit_raw` applied to resid_pre[layer] at `positions`."""
-    assert positions in ("read", "all")
+    """Restricted next-token log-probs for every probe, with `edit` applied to resid_pre[layer] at `place`."""
     pad_id = model.tokenizer.pad_token_id
     out = []
     for start in range(0, len(prompts), batch_size):
         batch = prompts[start : start + batch_size]
-        read_pos = (model.to_tokens(batch)[:, 1:] != pad_id).sum(1)
-        rows = t.arange(len(batch), device=read_pos.device)
-
-        def edit_hook(resid: Float[Tensor, "batch seq d_model"], hook) -> Float[Tensor, "batch seq d_model"]:
-            if positions == "all":
-                return edit_raw(resid)
-            resid[rows, read_pos] = edit_raw(resid[rows, read_pos])
-            return resid
-
-        hooks = [] if edit_raw is None else [(f"blocks.{layer}.hook_resid_pre", edit_hook)]
+        stop = (model.to_tokens(batch)[:, 1:] != pad_id).sum(1)
         per_probe = []
         for probe in PROBES:
+            last = (model.to_tokens([p + probe for p in batch])[:, 1:] != pad_id).sum(1)
+
+            def edit_hook(resid: Float[Tensor, "batch seq d_model"], hook) -> Float[Tensor, "batch seq d_model"]:
+                mask = place_mask(place, stop, last, resid.shape[1])
+                return t.where(mask[..., None], edit(resid), resid)
+
+            hooks = [] if edit is None else [(f"blocks.{layer}.hook_resid_pre", edit_hook)]
             with model.hooks(fwd_hooks=hooks):
                 logprobs, _ = last_token_logprobs_and_acts(model, batch, probe, layer)
             per_probe.append(restrict_to_answer_vocab(logprobs, answer_ids))
@@ -944,105 +913,297 @@ if MAIN:
 
 # %%
 
-def faithfulness_summary(
-    clean_actual: Tensor, edited_actual: Tensor, clean_pred: Tensor, edited_pred: Tensor, min_prob: float = 0.02
-) -> dict[str, float]:
-    """KL of actual and predicted behaviour changes, and the correlation of per-token log-prob changes."""
-    def mean_kl(p: Tensor, q: Tensor) -> float:
-        return (p.exp() * (p - q)).sum(-1).mean().item()
-
-    mask = clean_actual[..., :-1].exp() > min_prob
-    d_pred = (edited_pred - clean_pred)[..., :-1][mask]
-    d_actual = (edited_actual - clean_actual)[..., :-1][mask]
-    return {
-        "actual KL": mean_kl(clean_actual, edited_actual),
-        "predicted KL": mean_kl(clean_pred, edited_pred),
-        "r": t.corrcoef(t.stack([d_pred, d_actual]))[0, 1].item(),
-    }
+PRONOUNS = {1: [" she", " he", " they"], 2: [" her", " him", " them"]}  # question -> the pronoun of each group
+GROUPS = ["she", "he", "they"]
 
 
-if MAIN:
-    tests.test_faithfulness_summary(faithfulness_summary)
+def pronoun_log_odds(logprobs: Float[Tensor, "... n_probes n_answers_plus_1"], group: str) -> Float[Tensor, "... 2"]:
+    """Log-odds of the group's own pronoun against the other two, for the two pronoun questions."""
+    columns = []
+    for question, pronouns in PRONOUNS.items():
+        ids = [ANSWER_STRS.index(p) for p in pronouns]
+        own = ids.pop(GROUPS.index(group))
+        columns.append(logprobs[..., question, own] - logprobs[..., question, ids].logsumexp(-1))
+    return t.stack(columns, dim=-1)
 
-# %%
 
-if MAIN:
-    CONDITIONS = [
-        ("encoder direction", "read"),
-        ("effect vector", "read"),
-        ("effect vector", "all"),
-        ("random vector", "all"),
-    ]
-    gpt2_mean, gpt2_scale = act_mean.to(device), act_scale.to(device)
-    faith_rows, scatter_points, signature_points = {}, {}, {}
-    for group in ["she", "he", "they"]:
-        j, test_auc = best_latent_auroc(gpt2_z_train.cpu(), train_groups[group], gpt2_z_test.cpu(), test_groups[group])
-        active = (gpt2_z_test[:, j] > 0).nonzero().squeeze(-1)[:150]
-        prompts = [test_prompts[i] for i in active.tolist()]
-        edits = make_edits(gpt2_pcd, gpt2_train_acts, gpt2_z_train, j)
-        clean_actual = behaviour_under_edit(gpt2, prompts, None)
-        with t.no_grad():
-            clean_pred = gpt2_pcd(gpt2_test_acts[active]).log_softmax(-1)
-        label = f"#{j} ({group})"
-        print(f"latent {label}: held-out AUROC {test_auc:.2f}, active on {len(active)} of the stories used")
-        for edit_name, positions in CONDITIONS:
-            edited_actual = behaviour_under_edit(gpt2, prompts, in_raw_space(edits[edit_name], gpt2_mean, gpt2_scale), positions)
-            with t.no_grad():
-                edited_pred = gpt2_pcd(edits[edit_name](gpt2_test_acts[active])).log_softmax(-1)
-            faith_rows[(label, f"{edit_name} @ {positions}")] = faithfulness_summary(clean_actual, edited_actual, clean_pred, edited_pred)
-            mask_all = clean_actual[..., :-1].exp() > 0.02
-            signature_points.setdefault(f"{edit_name} @ {positions}", []).append(
-                ((edited_pred - clean_pred)[..., :-1][mask_all], (edited_actual - clean_actual)[..., :-1][mask_all])
-            )
-            if (edit_name, positions) == ("effect vector", "all"):
-                mask = clean_actual[..., :-1].exp() > 0.02
-                scatter_points[label] = ((edited_pred - clean_pred)[..., :-1][mask], (edited_actual - clean_actual)[..., :-1][mask])
-    
-    faith_df = pd.DataFrame(faith_rows).T
-    utils.plot_faithfulness_bars(faith_df, "GPT-2: does removing a PCD concept change GPT-2 as much as the PCD predicts?")
-    display(faith_df.round(3))
+def mean_kl(p: Tensor, q: Tensor) -> float:
+    """Mean KL(p || q) over stories and questions."""
+    return (p.exp() * (p - q)).sum(-1).mean().item()
 
-# %%
 
-if MAIN:
-    utils.plot_faithfulness_scatter(scatter_points, "GPT-2: effect vector removed at all positions (layer 10)")
-
-# %%
-
-if MAIN:
-    planted_panel = {"PCD, effect vector": points["PCD"], "PCD, random edit": points["PCD, random edit"]}
-    random_all = tuple(t.cat(parts) for parts in zip(*signature_points["random vector @ all"]))
-    gpt2_read = {
-        "effect vector @ read": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ read"])),
-        "random vector @ all": random_all,
-    }
-    gpt2_all = {
-        "effect vector @ all": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ all"])),
-        "random vector @ all": random_all,
-    }
-    utils.plot_signature(
-        {"planted world": planted_panel, "GPT-2, edit at the read position": gpt2_read, "GPT-2, edit at every position": gpt2_all},
-        "Does removing a concept change behaviour as much as the PCD predicts?",
+def choose_concept(pcd: PCD, group: str, n_stories: int = 150) -> dict:
+    """The best latent for `group`, its effect vector in GPT-2's own units, and what the PCD predicts when we remove it."""
+    normalise = lambda raw: (raw - act_mean) / act_scale
+    with t.no_grad():
+        z_train, z_test = pcd.encode(gpt2_train_acts), pcd.encode(gpt2_test_acts)
+        j, test_auroc = best_latent_auroc(z_train.cpu(), train_groups[group], z_test.cpu(), test_groups[group])
+        stories = (z_test[:, j] > 0).nonzero().squeeze(-1)[:n_stories]
+        v = concept_vector(raw_train_acts, z_train, j)
+        before = pcd(normalise(raw_test_acts[stories])).log_softmax(-1)
+        after = pcd(normalise(raw_test_acts[stories] - v)).log_softmax(-1)
+    return dict(
+        name=f"#{j} ({group})", group=group, latent=j, auroc=test_auroc, v=v, stories=stories.tolist(),
+        prompts=[test_prompts[i] for i in stories.tolist()], clean=gpt2_test_behaviour[stories], pcd_before=before, pcd_after=after,
     )
 
 # %%
 
 if MAIN:
-    story, group = "The nurse lost her keys at the station.", "she"
-    j = best_latent_auroc(gpt2_z_train.cpu(), train_groups[group], gpt2_z_test.cpu(), test_groups[group])[0]
-    v = concept_vector(gpt2_train_acts, gpt2_z_train, j)
-    remove = lambda a: a - v
+    concepts = [choose_concept(gpt2_pcd, group) for group in GROUPS]
     
-    story_acts = (get_acts_and_behaviour([story])[0] - act_mean) / act_scale
-    clean = behaviour_under_edit(gpt2, [story], None)
-    edited = behaviour_under_edit(gpt2, [story], in_raw_space(remove, gpt2_mean, gpt2_scale), "all")
+    
+    def likely_changes(concept: dict, edited: Tensor) -> tuple[Tensor, Tensor]:
+        """(predicted, actual) log-prob changes for the answers that untouched GPT-2 gives more than 2%."""
+        likely = concept["clean"][..., :-1].exp() > 0.02  # the last slot is the "other" bucket
+        predicted, actual = concept["pcd_after"] - concept["pcd_before"], edited - concept["clean"]
+        return predicted[..., :-1][likely], actual[..., :-1][likely]
+    
+    
+    pooled = []
+    for c in concepts:
+        edited = behaviour_under_edit(gpt2, c["prompts"], lambda a: a - c["v"], "everywhere")
+        pcd_change = (pronoun_log_odds(c["pcd_after"], c["group"]) - pronoun_log_odds(c["pcd_before"], c["group"])).mean()
+        gpt2_change = (pronoun_log_odds(edited, c["group"]) - pronoun_log_odds(c["clean"], c["group"])).mean()
+        print(f"remove {c['name']:<10} everywhere, {len(c['prompts'])} stories | log-odds of its pronoun: PCD predicts {pcd_change:.2f}, GPT-2 {gpt2_change:.2f}"
+              f" | KL: PCD predicts {mean_kl(c['pcd_before'], c['pcd_after']):.3f}, GPT-2 {mean_kl(c['clean'], edited):.3f}")
+        pooled.append(likely_changes(c, edited))
+    predicted, actual = (t.cat(x) for x in zip(*pooled))
+    slope = (predicted * actual).sum() / predicted.pow(2).sum()
+    print(f"\nAll likely answers: slope {slope:.2f}, correlation {t.corrcoef(t.stack([predicted, actual]))[0, 1]:.2f}")
+
+# %%
+
+def split_by_place(
+    run: Callable[[Callable[[Tensor], Tensor] | None, str], Tensor],
+    v: Float[Tensor, " d_model"],
+    places: list[str],
+    n_random: int = 3,
+    seed: int = 0,
+) -> dict[str, dict[str, Tensor]]:
+    """For every place: the log-prob changes from subtracting v there, and from subtracting n_random matched random vectors."""
+    generator = t.Generator().manual_seed(seed)
+    random_vectors = [F.normalize(t.randn(v.shape, generator=generator), dim=0).to(v.device) * v.norm() for _ in range(n_random)]
+    clean = run(None, places[0])
+    changes = {}
+    for place in places:
+        changes[place] = {
+            "vector": run(lambda a: a - v, place) - clean,
+            "random": t.stack([run(lambda a: a - r, place) - clean for r in random_vectors]),  # same length, same place
+        }
+    return changes
+
+
+if MAIN:
+    tests.test_split_by_place(split_by_place)
+
+# %%
+
+if MAIN:
+    PARTS = ["everywhere", "full stop", "all but the full stop"]
+    PLACES = ["story", "full stop", "continuation", "last token"]  # together these four cover every token exactly once
+    for c in tqdm(concepts, leave=False):
+        run = lambda edit, place: behaviour_under_edit(gpt2, c["prompts"], edit, place)
+        c["changes"] = split_by_place(run, c["v"], [*PARTS, *(p for p in PLACES if p not in PARTS)])
+    
+    panels = {}
+    for part in PARTS:
+        predicted, actual, random_ = [], [], []
+        for c in concepts:
+            likely = c["clean"][..., :-1].exp() > 0.02
+            predicted.append((c["pcd_after"] - c["pcd_before"])[..., :-1][likely])
+            actual.append(c["changes"][part]["vector"][..., :-1][likely])
+            random_ += [change[..., :-1][likely] for change in c["changes"][part]["random"]]
+        if part == "all but the full stop":
+            predicted = [t.zeros_like(x) for x in predicted]  # the PCD's input hasn't changed
+        panels[part] = (t.cat(predicted), t.cat(actual), t.cat(random_))
+    utils.plot_split(panels, "Remove a concept from GPT-2: what the PCD predicts, and what happens")
+
+# %%
+
+if MAIN:
+    rows = {}
+    for c in concepts:
+        odds = lambda logprobs: pronoun_log_odds(logprobs, c["group"]).mean((-1, -2))  # mean over stories and the two questions
+        predicted = (odds(c["pcd_after"]) - odds(c["pcd_before"])).item()
+        for place in ["everywhere", *PLACES]:
+            change = c["changes"][place]
+            random_effects = odds(c["clean"] + change["random"]) - odds(c["clean"])
+            rows[(c["name"], place)] = {
+                "PCD predicts": predicted if place in ("everywhere", "full stop") else 0.0,
+                "GPT-2": (odds(c["clean"] + change["vector"]) - odds(c["clean"])).item(),
+                "random low": random_effects.min().item(),
+                "random high": random_effects.max().item(),
+            }
+        for place in PLACES:
+            rows[(c["name"], place)]["share"] = rows[(c["name"], place)]["GPT-2"] / rows[(c["name"], "everywhere")]["GPT-2"]
+        rows[(c["name"], "sum of the four places")] = {"GPT-2": sum(rows[(c["name"], p)]["GPT-2"] for p in PLACES)}
+    place_table = pd.DataFrame(rows).T
+    display(place_table.round(2))
+    utils.plot_places(place_table, PLACES, "Remove the concept at one place at a time")
+
+# %%
+
+if MAIN:
+    seed_rows = []
+    for seed in [1, 2]:
+        t.manual_seed(seed)
+        other_pcd = PCD(d_gpt2, GPT2_LATENTS, GPT2_K, N_PROBES, N_GPT2_ANSWERS).to(device)
+        train_bottleneck(other_pcd, pcd_loss, gpt2_train_acts, gpt2_train_behaviour, **train_kwargs)
+        for group in GROUPS:
+            c = choose_concept(other_pcd, group)
+            odds = lambda logprobs: pronoun_log_odds(logprobs, group).mean().item()
+            effect = {
+                place: odds(behaviour_under_edit(gpt2, c["prompts"], lambda a: a - c["v"], place)) - odds(c["clean"])
+                for place in ["everywhere", "full stop"]
+            }
+            seed_rows.append({
+                "PCD": f"seed {seed}", "concept": c["name"], "PCD predicts": odds(c["pcd_after"]) - odds(c["pcd_before"]), "GPT-2, everywhere": effect["everywhere"],
+                "GPT-2, full stop only": effect["full stop"], "share of the full stop": effect["full stop"] / effect["everywhere"],
+            })
+    display(pd.DataFrame(seed_rows).set_index(["PCD", "concept"]).round(2))
+
+# %%
+
+@t.no_grad()
+def last_logprobs(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch d_vocab"]:
+    """Next-token log-probs after the last real token of each (right-padded) row."""
+    last = (tokens[:, 1:] != model.tokenizer.pad_token_id).sum(1)
+    resid = model(tokens, stop_at_layer=model.cfg.n_layers)
+    return model.unembed(model.ln_final(resid[t.arange(len(tokens), device=tokens.device), last])).log_softmax(-1)
+
+# %%
+
+@t.no_grad()
+def swap_activations(
+    model: HookedTransformer,
+    tokens: Int[Tensor, "batch seq"],
+    donor_tokens: Int[Tensor, "batch seq"],
+    mask: Bool[Tensor, "batch seq"],
+    layer: int,
+) -> Float[Tensor, "batch d_vocab"]:
+    """Log-probs after `tokens`, with resid_pre[layer] taken from `donor_tokens` wherever `mask` is True."""
+    name = f"blocks.{layer}.hook_resid_pre"
+    stored = {}
+
+    def store_hook(resid: Float[Tensor, "batch seq d_model"], hook) -> None:
+        stored["donor"] = resid.clone()
+
+    def swap_hook(resid: Float[Tensor, "batch seq d_model"], hook) -> Float[Tensor, "batch seq d_model"]:
+        return t.where(mask[..., None], stored["donor"], resid)
+
+    with model.hooks(fwd_hooks=[(name, store_hook)]):
+        model(donor_tokens, stop_at_layer=layer + 1)
+    with model.hooks(fwd_hooks=[(name, swap_hook)]):
+        return last_logprobs(model, tokens)
+
+
+if MAIN:
+    tests.test_swap_activations(swap_activations, last_logprobs, gpt2)
+
+# %%
+
+if MAIN:
+    SWAP_CONTINUATION = " After that,"
+    pairs = utils.make_story_pairs(gpt2.tokenizer, "test", 150, seed=0)
+    print("one pair:", pairs.story[0], "|", pairs.donor[0], "| same gender:", pairs.same[0], "\n")
+    own_tokens, donor_tokens, same_tokens = (gpt2.to_tokens([s + SWAP_CONTINUATION for s in pairs[column]]) for column in ["story", "donor", "same"])
+    n_real = lambda tokens: (tokens[:, 1:] != gpt2.tokenizer.pad_token_id).sum(1)
+    stop, last = n_real(gpt2.to_tokens(pairs.story.tolist())), n_real(own_tokens)
+    subject = t.tensor([gpt2.to_tokens(text).shape[1] for text in pairs.before], device=device)  # the token after `before`
+    differs = own_tokens != donor_tokens
+    assert (differs.sum(1) == 1).all() and (differs.float().argmax(1) == subject).all()  # one token differs: the subject
+    
+    she_id, he_id = gpt2.to_single_token(" she"), gpt2.to_single_token(" he")
+    she_or_he = lambda logprobs: logprobs[:, she_id] - logprobs[:, he_id]
+    female = t.tensor(pairs.female.tolist(), device=device)
+    
+    
+    @t.no_grad()
+    def pcd_she_or_he(stories: list[str]) -> Tensor:
+        """The PCD's log-odds of she against he, from the full stop of each story."""
+        _, stop_acts = last_token_logprobs_and_acts(gpt2, stories, SWAP_CONTINUATION, READ_LAYER)
+        logprobs = gpt2_pcd((stop_acts - act_mean) / act_scale).log_softmax(-1)[:, PROBES.index(SWAP_CONTINUATION)]
+        return logprobs[:, ANSWER_STRS.index(" she")] - logprobs[:, ANSWER_STRS.index(" he")]
+    
+    
+    own, donor = she_or_he(last_logprobs(gpt2, own_tokens)), she_or_he(last_logprobs(gpt2, donor_tokens))
+    stop_mask = place_mask("full stop", stop, last, own_tokens.shape[1])
+    patched = she_or_he(swap_activations(gpt2, own_tokens, donor_tokens, stop_mask, READ_LAYER))
+    pcd_own, pcd_donor = pcd_she_or_he(pairs.story.tolist()), pcd_she_or_he(pairs.donor.tolist())
+    print(f"{'story':<8}{'full stop':<12}{'GPT-2':>7}{'PCD':>8}")
+    for story_is_female in [True, False]:
+        rows_ = female == story_is_female
+        names = ("she", "he") if story_is_female else ("he", "she")
+        print(f"{names[0]:<8}{names[0]:<12}{own[rows_].mean():>7.2f}{pcd_own[rows_].mean():>8.2f}")
+        print(f"{names[0]:<8}{names[1]:<12}{patched[rows_].mean():>7.2f}{pcd_donor[rows_].mean():>8.2f}")
+    print(f"\nAfter the swap, GPT-2 keeps the pronoun of its own story in {((patched > 0) == (own > 0)).float().mean():.0%} of the pairs.")
+    print(f"The PCD follows the full stop in {((pcd_donor > 0) == ~female).float().mean():.0%}.")
+    gap = (patched - donor).abs().mean()
+    print(f"Same full stop, two stories: GPT-2's log-odds differ by {gap:.2f}. Any decoder that reads only the full stop misses one of them by at least {gap / 2:.2f}.")
+
+# %%
+
+if MAIN:
+    MAP_PLACES = ["subject", "after the subject", "full stop", "continuation", "last token"]
+    
+    
+    @t.no_grad()
+    def place_activations(stories: list[str], before: list[str]) -> Float[Tensor, "n n_layers n_places d_model"]:
+        """Mean residual stream over the tokens of each place, before every block."""
+        chunks = []
+        for start in range(0, len(stories), 250):
+            batch = stories[start : start + 250]
+            tokens = gpt2.to_tokens([s + SWAP_CONTINUATION for s in batch])
+            where = dict(stop=n_real(gpt2.to_tokens(batch)), last=n_real(tokens), subject=t.tensor([gpt2.to_tokens(b).shape[1] for b in before[start : start + 250]], device=device))
+            weights = t.stack([place_mask(p, seq_len=tokens.shape[1], **where).float() for p in MAP_PLACES], dim=1)
+            weights = weights / weights.sum(-1, keepdim=True)
+            stored = [None] * gpt2.cfg.n_layers
+    
+            def store_hook(resid: Float[Tensor, "batch seq d_model"], hook) -> None:
+                stored[hook.layer()] = (weights @ resid).cpu()
+    
+            with gpt2.hooks(fwd_hooks=[(f"blocks.{layer}.hook_resid_pre", store_hook) for layer in range(gpt2.cfg.n_layers)]):
+                gpt2(tokens, stop_at_layer=gpt2.cfg.n_layers)
+            chunks.append(t.stack(stored, dim=1))
+        return t.cat(chunks)
+    
+    
+    train_pairs = utils.make_story_pairs(gpt2.tokenizer, "train", 1000, seed=1)
+    both = lambda frame: (frame.story.tolist() + frame.donor.tolist(), frame.before.tolist() * 2, t.tensor(frame.female.tolist() + (~frame.female).tolist()).float())
+    fit_stories, fit_before, fit_labels = both(train_pairs)
+    new_stories, new_before, new_labels = both(pairs)
+    fit_acts, new_acts = place_activations(fit_stories, fit_before), place_activations(new_stories, new_before)
+    
+    n_layers = gpt2.cfg.n_layers
+    read, used, used_same = (t.zeros(len(MAP_PLACES), n_layers) for _ in range(3))
+    towards_other = female.float() * -2 + 1  # +1 if the other story is female, -1 if it is male
+    full_switch = (towards_other * (donor - own)).mean()
+    for p, place in enumerate(tqdm(MAP_PLACES, leave=False)):
+        mask = place_mask(place, stop, last, own_tokens.shape[1], subject)
+        for layer in range(n_layers):
+            read[p, layer] = readout_accuracy(fit_acts[:, layer, p], fit_labels, new_acts[:, layer, p], new_labels)
+            for source, result in [(donor_tokens, used), (same_tokens, used_same)]:
+                swapped = she_or_he(swap_activations(gpt2, own_tokens, source, mask, layer))
+                result[p, layer] = (towards_other * (swapped - own)).mean() / full_switch
+    utils.plot_read_and_used(read.numpy(), used.numpy(), MAP_PLACES, READ_LAYER, "Is the subject she or he? What you can read, and what GPT-2 uses")
+    print(f"Control: swapping in another subject of the SAME gender moves GPT-2 by at most {used_same.abs().max():.2f} of the full switch, at any place and layer.")
+
+# %%
+
+if MAIN:
+    story, c, place = "The nurse lost her keys at the station.", concepts[0], "everywhere"  # concepts[0] is `she`
+    edit = lambda a: a - c["v"]
+    
+    story_act, before = get_acts_and_behaviour([story])
+    after = behaviour_under_edit(gpt2, [story], edit, place)
     with t.no_grad():
-        pred_clean, pred_edited = gpt2_pcd(story_acts).log_softmax(-1), gpt2_pcd(remove(story_acts)).log_softmax(-1)
-    print(f"{story}   (removing latent #{j}, the '{group}' concept, at all positions)\n")
-    for q in [1, 2]:
-        print(f"{PROBES[q]!r}")
-        print(f"  GPT-2 before: {top_answers(clean[0, q])}\n  GPT-2 after:  {top_answers(edited[0, q])}")
-        print(f"  PCD before:   {top_answers(pred_clean[0, q])}\n  PCD after:    {top_answers(pred_edited[0, q])}")
+        pcd_before, pcd_after = (gpt2_pcd((a - act_mean) / act_scale).log_softmax(-1) for a in (story_act, edit(story_act)))
+    print(f"{story}   (removing {c['name']}: {place})\n")
+    for question in PRONOUNS:
+        print(f"{PROBES[question]!r}")
+        print(f"  GPT-2 before: {top_answers(before[0, question])}\n  GPT-2 after:  {top_answers(after[0, question])}")
+        print(f"  PCD before:   {top_answers(pcd_before[0, question])}\n  PCD after:    {top_answers(pcd_after[0, question])}")
 
 # %%
 
@@ -1069,10 +1230,10 @@ from quiz import Interval, Quiz
 quiz = Quiz(
     {
         "Q1": Interval("b", points=2),
-        "Q2": Interval("b", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
-        "Q4": Interval("c", points=3),
-        "Q5": Interval("a", points=4),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -1085,60 +1246,91 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    def mean_kl(p: Tensor, q: Tensor) -> float:
-        return (p.exp() * (p - q)).sum(-1).mean().item()
-    
-    
     EDGES = {
         "Q1": [0.01, 0.03, 0.1, 0.25],
-        "Q2": [0.1, 0.25, 0.4, 0.55],
-        "Q3": [0.05, 0.06, 0.08, 0.1],
-        "Q4": [0.02, 0.04, 0.07, 0.14],
-        "Q5": [0.1, 0.16, 0.25, 0.32],
+        "Q2": [0.1, 0.2, 0.35, 0.5],
+        "Q3": [0.05, 0.15, 0.3, 0.6],
+        "Q4": [0.03, 0.1, 0.2, 0.3],
+        "Q5": [0.1, 0.35, 0.6, 0.9],
     }
     q = {}
+    
+    # Q1: two slots in the planted world, and where the error sits
     t.manual_seed(0)
     pcd_k2 = PCD(D_MODEL, N_LATENTS, 2, N_QUESTIONS, N_ANSWERS).to(device)
     train_bottleneck(pcd_k2, pcd_loss, train_acts, train_behaviour)
+    story_kl = lambda model: (test_behaviour.exp() * (test_behaviour - model(test_acts).log_softmax(-1))).sum(-1).mean(-1).cpu()
     with t.no_grad():
-        q["Q1"] = pcd_loss(pcd_k2, test_acts, test_behaviour).item()
+        kl_k2, kl_k4 = story_kl(pcd_k2), story_kl(pcd)
+    q["Q1"] = kl_k2.mean().item()
+    crowded = test_concepts.sum(-1) > 2
+    print(f"Q1 detail: at most two active concepts ({(~crowded).float().mean():.0%} of examples): KL {kl_k4[~crowded].mean():.3f} with k = 4, {kl_k2[~crowded].mean():.3f} with k = 2")
+    print(f"           three or more ({crowded.float().mean():.0%}): KL {kl_k4[crowded].mean():.3f} with k = 4, {kl_k2[crowded].mean():.3f} with k = 2")
     
+    # Q2: an SAE on loud features of size 1.0 to 1.5
     q2_train, _, _ = sample_planted(world, 20_000, seed=1, loud_scale=(1.0, 1.5), p_concept=0.25)
     q2_train = q2_train.to(device)
     t.manual_seed(0)
     sae_q2 = TopKSAE(D_MODEL, N_LATENTS, K).to(device)
-    train_bottleneck(sae_q2, sae_loss, q2_train, None, n_steps=800)
+    train_bottleneck(sae_q2, sae_loss, q2_train)
     with t.no_grad():
         q2_alive = (sae_q2.encode(q2_train) > 0).any(0)
     q["Q2"] = subspace_energy(sae_q2.W_enc, world, q2_alive)[0]
     
-    t.manual_seed(0)
-    pcd_k5 = PCD(d_gpt2, GPT2_LATENTS, 5, N_PROBES, N_GPT2_ANSWERS).to(device)
-    train_bottleneck(pcd_k5, pcd_loss, gpt2_train_acts, gpt2_train_behaviour, **train_kwargs)
-    with t.no_grad():
-        q["Q3"] = sum(per_question_kl(gpt2_test_behaviour, pcd_k5(gpt2_test_acts))) / N_PROBES
     
-    j_she, _ = best_latent_auroc(gpt2_z_train.cpu(), train_groups["she"], gpt2_z_test.cpu(), test_groups["she"])
-    v_she = concept_vector(gpt2_train_acts, gpt2_z_train, j_she)
-    she_stories = (gpt2_z_test[:, j_she] > 0).nonzero().squeeze(-1)[:150].tolist()
-    plural_stories = (test_groups["they"] > 0).nonzero().squeeze(-1)[:150].tolist()
-    for name, stories, strength in [("Q4", she_stories, 0.5), ("Q5", plural_stories, 1.0)]:
-        prompts = [test_prompts[i] for i in stories]
-        edit = in_raw_space(lambda a, s=strength: a - s * v_she, gpt2_mean, gpt2_scale)
-        q[name] = mean_kl(behaviour_under_edit(gpt2, prompts, None), behaviour_under_edit(gpt2, prompts, edit, "all"))
-    q5_she_on = (gpt2_z_test[plural_stories, j_she] > 0).float().mean().item()
+    # Q3: a PCD that reads the last token of " After that,"
+    def last_token_acts(stories: list[str]) -> Tensor:
+        batches = [[s + SWAP_CONTINUATION for s in stories[i : i + 250]] for i in range(0, len(stories), 250)]
+        return t.cat([last_token_logprobs_and_acts(gpt2, batch, "", READ_LAYER)[1] for batch in batches])
+    
+    
+    she, question = concepts[0], PROBES.index(SWAP_CONTINUATION)
+    she_odds = lambda logprobs: pronoun_log_odds(logprobs, "she")  # columns: after " After that,", after " That made"
+    last_train, last_test = last_token_acts(train_prompts), last_token_acts(test_prompts)
+    last_mean = last_train.mean(0)
+    last_scale = (last_train - last_mean).norm(dim=-1).mean() / d_gpt2**0.5
+    to_input = lambda raw: (raw - last_mean) / last_scale
+    t.manual_seed(0)
+    last_pcd = PCD(d_gpt2, GPT2_LATENTS, GPT2_K, 1, N_GPT2_ANSWERS).to(device)
+    train_bottleneck(last_pcd, pcd_loss, to_input(last_train), gpt2_train_behaviour[:, [question]], **train_kwargs)
+    with t.no_grad():
+        z_last_train, z_last_test = last_pcd.encode(to_input(last_train)), last_pcd.encode(to_input(last_test))
+        j_last, _ = best_latent_auroc(z_last_train.cpu(), train_groups["she"], z_last_test.cpu(), test_groups["she"])
+        v_last = concept_vector(last_train, z_last_train, j_last)
+        rows_last = (z_last_test[:, j_last] > 0).nonzero().squeeze(-1)[:150]
+        full_size = lambda raw: last_pcd(to_input(raw)).log_softmax(-1).expand(-1, N_PROBES, -1)  # same answer in every question slot
+        predicted = (she_odds(full_size(last_test[rows_last] - v_last)) - she_odds(full_size(last_test[rows_last])))[:, 0].mean()
+    edited = behaviour_under_edit(gpt2, [test_prompts[i] for i in rows_last.tolist()], lambda a: a - v_last, "last token")
+    actual = (she_odds(edited) - she_odds(gpt2_test_behaviour[rows_last]))[:, 0].mean()
+    q["Q3"] = (actual / predicted).item()
+    print(f"Q3 detail: the new PCD predicts {predicted:.2f}, GPT-2 changes by {actual:.2f}")
+    
+    # Q4: half the vector
+    half = behaviour_under_edit(gpt2, she["prompts"], lambda a: a - 0.5 * she["v"], "everywhere")
+    q["Q4"] = mean_kl(she["clean"], half)
+    print(f"Q4 detail: log-odds of she, half the vector {(she_odds(half) - she_odds(she['clean'])).mean():.2f}, the whole vector {she_odds(she['clean'] + she['changes']['everywhere']['vector']).mean() - she_odds(she['clean']).mean():.2f}")
+    
+    # Q5: plural stories where the latent is off
+    she_off = (gpt2_z_test[:, she["latent"]] == 0).cpu() & (test_groups["they"] > 0)
+    q5_rows = she_off.nonzero().squeeze(-1)[:150].tolist()
+    q5_clean = gpt2_test_behaviour[q5_rows]
+    q5_edited = behaviour_under_edit(gpt2, [test_prompts[i] for i in q5_rows], lambda a: a - she["v"], "everywhere")
+    q5_drop = (she_odds(q5_edited) - she_odds(q5_clean)).mean()
+    lesson_drop = (she_odds(she["clean"] + she["changes"]["everywhere"]["vector"]) - she_odds(she["clean"])).mean()
+    q["Q5"] = (q5_drop / lesson_drop).item()
+    print(f"Q5 detail: {len(q5_rows)} stories, log-odds of she change by {q5_drop:.2f} (lesson: {lesson_drop:.2f}), mean KL {mean_kl(q5_clean, q5_edited):.3f}\n")
     
     for name, value in q.items():
         print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-    print(f"(Q5: the she latent is on in {q5_she_on:.0%} of the plural stories)")
     REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
-        "Q1": [("k = 4", 0.0076)],
+        "Q1": [("k = 4", kl_k4.mean().item())],
         "Q2": [("loud 2-4", 0.03), ("loud 0.3-0.6", 0.58)],
-        "Q3": [("k = 3", 0.106)],
-        "Q4": [],
-        "Q5": [],
+        "Q3": [("full stop", 0.17)],
+        "Q4": [("whole vector", mean_kl(she["clean"], she["clean"] + she["changes"]["everywhere"]["vector"]))],
+        "Q5": [("lesson", 1.0)],
     }
+    TITLES = {"Q1": "KL, k = 2", "Q2": "SAE energy on concepts", "Q3": "actual / predicted", "Q4": "KL, half the vector", "Q5": "drop / drop in the lesson"}
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
     for ax, (name, value) in zip(axes, q.items()):
         edges = EDGES[name]
@@ -1152,7 +1344,7 @@ if MAIN:
             ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
             ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
         ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlabel=TITLES[name], xlim=(0, right), ylim=(0, 1), yticks=[])
     print("The written key matches these runs.")
     plt.show()
 

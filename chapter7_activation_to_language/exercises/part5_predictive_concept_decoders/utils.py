@@ -125,6 +125,37 @@ def make_template_prompts(split: str, n: int, seed: int = 0) -> tuple[list[str],
     return prompts, t.tensor(labels, dtype=t.float)
 
 
+def make_story_pairs(tokenizer, split: str, n: int, seed: int = 0) -> pd.DataFrame:
+    """
+    `n` pairs of stories that differ in ONE token, the subject. Columns: `story`, `donor` (the same story with a subject
+    of the other gender), `same` (another subject of the same gender), `female` (is the subject of `story` female?)
+    and `before` (the text before the subject, so you can count the subject's position).
+
+    Only one-token subjects are used, so all three stories have the same length. Subjects are divided between
+    `split="train"` and `split="test"`: a readout fitted on one has never seen the subjects of the other.
+    """
+    assert split in ("train", "test")
+    one_token = lambda word: len(tokenizer.encode(" " + word, add_special_tokens=False)) == 1
+    subjects = {
+        gender: [("the " if noun else "", word) for noun, words in ((True, nouns), (False, names)) for word in words if one_token(word)]
+        for gender, nouns, names in ((True, FEMALE_NOUNS, FEMALE_NAMES), (False, MALE_NOUNS, MALE_NAMES))
+    }
+    subjects = {gender: words[0 if split == "train" else 1 :: 2] for gender, words in subjects.items()}
+    frames = [frame for frame in FRAMES if "{s}" in frame]  # the subject never comes first, so its token is always " word"
+    rng, rows = random.Random(seed), []
+    for _ in range(n):
+        female = rng.random() < 0.5
+        article, subject = rng.choice(subjects[female])
+        other = rng.choice([w for a, w in subjects[not female] if a == article])
+        same = rng.choice([w for a, w in subjects[female] if a == article and w != subject])
+        place = rng.choice(INDOOR_PLACES + OUTDOOR_PLACES)
+        text = rng.choice(frames).format(s="@", e=rng.choice(POSITIVE_EVENTS + NEGATIVE_EVENTS), p=place, P=place[0].upper() + place[1:])
+        before, after = text.split("@")
+        story, donor, same = (before + article + word + after for word in (subject, other, same))
+        rows.append(dict(story=story, donor=donor, same=same, female=female, before=(before + article).rstrip()))
+    return pd.DataFrame(rows)
+
+
 # ---------------------------------------------------------------------------------------------
 # Plotting
 # ---------------------------------------------------------------------------------------------
@@ -264,43 +295,70 @@ def plot_faithfulness_scatter(points: dict[str, tuple[t.Tensor, t.Tensor]], titl
     plt.show()
 
 
-def plot_faithfulness_bars(df: pd.DataFrame, title: str):
+def plot_split(panels: dict[str, tuple[t.Tensor, t.Tensor, t.Tensor]], title: str, max_points: int = 3000):
     """
-    `df` has a MultiIndex (latent, condition) and columns "actual KL" and "predicted KL". Draws one panel
-    per latent, with paired bars (actual vs predicted) for each intervention condition.
+    One panel per place, all with the same axes. Each panel holds (predicted changes, actual changes, actual changes under
+    random vectors at the same tokens). The grey band covers the middle 90% of the random ones. The dashed diagonal is a
+    perfect prediction, and the slope is that of the best line through the origin.
     """
-    latents = list(dict.fromkeys(df.index.get_level_values(0)))
-    fig, axes = plt.subplots(1, len(latents), figsize=(4.2 * len(latents), 4.2), sharey=True, squeeze=False)
-    for ax, latent in zip(axes[0], latents):
-        sub = df.loc[latent]
-        x = np.arange(len(sub))
-        ax.bar(x - 0.2, sub["actual KL"], 0.4, label="actual (GPT-2)", color="tab:orange")
-        ax.bar(x + 0.2, sub["predicted KL"], 0.4, label="predicted (PCD)", color="tab:blue")
-        ax.set_xticks(x)
-        ax.set_xticklabels(sub.index, rotation=30, ha="right", fontsize=8)
-        ax.set_title(f"remove {latent}", fontsize=10)
-        ax.grid(alpha=0.3, axis="y")
-    axes[0][0].set_ylabel("KL(clean || edited), mean over probes")
-    axes[0][0].legend(fontsize=8)
-    fig.suptitle(title)
-    plt.tight_layout()
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.9 * len(panels) + 0.6, 5.2), sharex=True, sharey=True, constrained_layout=True, squeeze=False)
+    values = t.cat([x.detach().float().cpu() for predicted, actual, _ in panels.values() for x in (predicted, actual)])
+    lo, hi = values.min().item() - 0.2, values.max().item() + 0.2
+    for ax, (name, series) in zip(axes[0], panels.items()):
+        predicted, actual, random_ = (x.detach().float().cpu() for x in series)
+        moved = predicted.abs().max() > 1e-6
+        slope = f"slope {(predicted * actual).sum() / (predicted * predicted).sum():.2f}" if moved else "the PCD predicts exactly 0"
+        idx = t.randperm(len(predicted), generator=t.Generator().manual_seed(0))[:max_points]
+        ax.axhspan(*np.quantile(random_.numpy(), [0.05, 0.95]), color="#ced4da", alpha=0.9, zorder=1, label="GPT-2 with random vectors,\nsame length, same tokens (middle 90%)")
+        ax.scatter(predicted[idx], actual[idx], s=7, alpha=0.35, color="#2a6f97", zorder=2, label=f"effect vector ({slope})")
+        ax.plot([lo, hi], [lo, hi], color="black", lw=0.9, ls="--", zorder=3, label="perfect prediction")
+        ax.set(title=f"edit: {name}", xlabel="change the PCD predicts (log-prob)", xlim=(lo, hi), ylim=(lo, hi))
+        for handle in ax.legend(fontsize=8.5, loc="upper left", markerscale=2.5).legend_handles:
+            handle.set_alpha(1)
+    axes[0][0].set_ylabel("change in GPT-2 (log-prob)")
+    fig.suptitle(title, fontsize=13)
     plt.show()
 
 
-def plot_signature(panels: dict[str, dict[str, tuple[t.Tensor, t.Tensor]]], title: str, max_points: int = 3000):
-    """One panel per setting: predicted against actual log-prob change, one colour per edit, identity line, r in legend."""
-    colours = ["#2a6f97", "#adb5bd", "#c1121f", "#2d6a4f"]
-    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 5.0), constrained_layout=True, squeeze=False)
-    for ax, (name, series) in zip(axes[0], panels.items()):
-        lo, hi = 0.0, 0.0
-        for colour, (label, (pred, actual)) in zip(colours, series.items()):
-            pred, actual = pred.detach().float().cpu(), actual.detach().float().cpu()
-            r = t.corrcoef(t.stack([pred, actual]))[0, 1].item()
-            idx = t.randperm(len(pred), generator=t.Generator().manual_seed(0))[:max_points]
-            ax.scatter(pred[idx], actual[idx], s=5, alpha=0.35, color=colour, label=f"{label} (r = {r:.2f})")
-            lo, hi = min(lo, pred.min().item(), actual.min().item()), max(hi, pred.max().item(), actual.max().item())
-        ax.plot([lo, hi], [lo, hi], color="black", lw=0.8, ls="--")
-        ax.set(title=name, xlabel="predicted change in log-prob (PCD)", ylabel="actual change in log-prob")
-        ax.legend(fontsize=8, loc="upper left", markerscale=3)
-    fig.suptitle(title)
-    return fig
+def plot_places(table: pd.DataFrame, places: list[str], title: str):
+    """
+    One panel per concept. `table` is indexed by (concept, place) with columns "PCD predicts", "GPT-2", "random low"
+    and "random high": changes in the log-odds of the concept's own pronoun.
+    """
+    concepts = list(dict.fromkeys(table.index.get_level_values(0)))
+    fig, axes = plt.subplots(1, len(concepts), figsize=(4.7 * len(concepts) + 1, 3.6), sharex=True, sharey=True, constrained_layout=True, squeeze=False)
+    y = np.arange(len(places))
+    for ax, concept in zip(axes[0], concepts):
+        sub = table.loc[concept].loc[places]
+        ax.barh(y - 0.2, sub["PCD predicts"], 0.36, color="#f4a261", label="PCD predicts")
+        ax.barh(y + 0.2, sub["GPT-2"], 0.36, color="#2a6f97", label="GPT-2, effect vector")
+        ax.hlines(y + 0.2, sub["random low"], sub["random high"], color="black", lw=4, label="GPT-2, random vectors (range)", zorder=3)
+        ax.axvline(0, color="black", lw=0.8)
+        ax.set(title=f"remove {concept}", xlabel="change in log-odds of its own pronoun")
+        ax.set_yticks(y, places)
+        ax.grid(alpha=0.3, axis="x")
+    axes[0][0].invert_yaxis()
+    axes[0][0].legend(fontsize=8, loc="lower left")
+    fig.suptitle(title, fontsize=13)
+    plt.show()
+
+
+def plot_read_and_used(read: np.ndarray, used: np.ndarray, places: list[str], read_layer: int, title: str):
+    """Two maps with one row per place and one column per layer. The box marks the activation that the PCD reads."""
+    fig, axes = plt.subplots(1, 2, figsize=(14.5, 3.6), constrained_layout=True)
+    for ax, values, name, cmap, (lo, hi) in [
+        (axes[0], read, "READ: can a linear readout tell her from him?\n(held-out subjects, balanced accuracy, 0.5 = chance)", "Greens", (0.5, 1.0)),
+        (axes[1], used, "USED: how far does GPT-2 switch when we swap it?\n(0 = keeps its own pronoun, 1 = answers like the other story)", "Purples", (0.0, 1.0)),
+    ]:
+        im = ax.imshow(values, cmap=cmap, vmin=lo, vmax=hi, aspect="auto")
+        for i in range(values.shape[0]):
+            for j in range(values.shape[1]):
+                ax.text(j, i, f"{values[i, j]:.2f}", ha="center", va="center", fontsize=8, color="white" if (values[i, j] - lo) / (hi - lo) > 0.6 else "black")
+        ax.set_yticks(range(len(places)), places)
+        ax.set_xticks(range(values.shape[1]))
+        ax.set_xlabel("layer (residual stream before this block)")
+        ax.set_title(name, fontsize=10)
+        ax.add_patch(plt.Rectangle((read_layer - 0.5, places.index("full stop") - 0.5), 1, 1, fill=False, ec="#c1121f", lw=2.5))
+        fig.colorbar(im, ax=ax, shrink=0.9)
+    fig.suptitle(title, fontsize=13)
+    plt.show()
