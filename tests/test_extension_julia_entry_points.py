@@ -72,7 +72,8 @@ class Setup:
         shutil.copy(REPO / "infrastructure/core/config.yaml", self.local / "infrastructure/core")
         (self.local / "uv.lock").write_text("version = 1\n")
         (self.local / ".python-version").write_text("3.14\n")
-        (self.local / ".venv").symlink_to(REPO / ".venv")
+        # Hosted tests can use a separate CPU environment outside the checkout.
+        (self.local / ".venv").symlink_to(Path(sys.prefix))
         (self.local / CHAPTER / "exercises" / EXDIR).mkdir(parents=True)
 
         self.calls = tmp_path / "calls.log"
