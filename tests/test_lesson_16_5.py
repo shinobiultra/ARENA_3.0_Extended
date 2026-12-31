@@ -191,14 +191,16 @@ def _faith_forgets_the_empty_score(scores):
     return utils.fit_credits(solutions.design_matrix(states), scores, utils.shapley_kernel(states), scores[-1])
 
 
-def _shapiq(subtract=True, weigh=True, extra=0):
+def _shapiq(subtract=True, weigh=True, extra=0, equal=False, divide_by_all=False):
     def attempt(score, n, n_runs, seed):
         edges = utils.edge_states(n)
         sampled, p = utils.sample_states(n, n_runs - len(edges) + extra, seed)
         edge_scores = score(edges)
         empty = edge_scores[0] if subtract else 0.0
         p = p if weigh else t.full_like(p, 1 / 2**n)
-        rest = ((score(sampled) - empty) / p) @ solutions.query_weights(sampled) / len(sampled)
+        if equal:
+            p = t.full_like(p, 1 / (2**n - len(edges)))
+        rest = ((score(sampled) - empty) / p) @ solutions.query_weights(sampled) / (n_runs if divide_by_all else len(sampled))
         return (edge_scores - empty) @ solutions.query_weights(edges) + rest
 
     return attempt
@@ -271,6 +273,8 @@ WRONG = {
     "SHAP-IQ without subtracting the empty score": ("shapiq", _shapiq(subtract=False)),
     "SHAP-IQ without the probabilities": ("shapiq", _shapiq(weigh=False)),
     "SHAP-IQ over budget": ("shapiq", _shapiq(extra=14)),
+    "SHAP-IQ with equal probabilities": ("shapiq", _shapiq(equal=True)),
+    "SHAP-IQ divided by all runs": ("shapiq", _shapiq(divide_by_all=True)),
     "corners without a sign": ("all_pairs_in_context", _corners_no_sign),
     "contexts from coin flips": ("four_corners", _four_corners_coin_flips),
     "one context whatever was asked": (

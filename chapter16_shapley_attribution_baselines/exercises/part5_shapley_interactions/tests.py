@@ -218,6 +218,35 @@ def test_shapiq(shapiq: Callable) -> None:
     assert counted.runs == 200, f"you were allowed 200 runs, edge states included, and used {counted.runs}"
     shifted = shapiq(_game(TERMS, n, empty=1000.0), n, n_runs=200, seed=0)
     _close(shifted, estimate, "adding a constant to every score should not change the estimate: subtract the empty score", 1e-6)
+
+    # The same estimate with made-up, very unequal probabilities: now the right answer is known exactly.
+    original, drawn = utils.sample_states, []
+
+    def made_up_sampler(n: int, n_samples: int, seed: int) -> tuple[Tensor, Tensor]:
+        states, _ = original(n, n_samples, seed)
+        drawn.append((states, t.linspace(0.01, 0.5, n_samples, dtype=t.float64)))
+        return drawn[-1]
+
+    utils.sample_states = made_up_sampler
+    try:
+        actual = shapiq(_game(TERMS, n), n, n_runs=60, seed=0)
+    finally:
+        utils.sample_states = original
+    assert len(drawn) == 1, "call `utils.sample_states` once to draw the states that are not edge states"
+
+    def terms(states: Tensor) -> Tensor:
+        inside = states[:, first].long() + states[:, second].long()
+        rest = states.sum(1)[:, None] - inside
+        weights = [
+            [(-1) ** k / ((n - 1) * math.comb(n - 2, c)) for k, c in zip(*rows)] for rows in zip(inside.tolist(), rest.tolist())
+        ]
+        changes = _game(TERMS, n)(states) - _game(TERMS, n)(t.zeros(1, n, dtype=t.bool))
+        return t.tensor(weights, dtype=t.float64) * changes[:, None]
+
+    states, probability = drawn[0]
+    expected = terms(utils.edge_states(n)).sum(0) + (terms(states) / probability[:, None]).mean(0)
+    _close(actual, expected, "divide every sampled term by its own probability, and average over the sampled states only", 1e-6)
+
     estimates = t.stack([shapiq(_game(TERMS, n), n, n_runs=2000, seed=seed).double() for seed in range(20)])
     error = (estimates.mean(0) - exact).abs()
     allowed = 5 * estimates.std(0) / 20**0.5 + 1e-9
