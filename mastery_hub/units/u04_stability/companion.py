@@ -36,7 +36,7 @@ def build_cells(kind: str) -> list:
             )
 
     md(r"""
-    # Architecture 1 · Gradient transport and marked-bit recall
+    # Gradient transport and marked-bit recall
 
     A stream carries the bits `− + − − +`. Put a box around the first `−`, then ask the
     model to say **minus** at the end. Now add six more unmarked bits. Did you make the
@@ -54,7 +54,7 @@ def build_cells(kind: str) -> list:
     - train a crossed four-model experiment and use cue erasure to check what the scores mean.
 
     **Prerequisites** Basic PyTorch modules, cross-entropy, and the chain rule. Review
-    [ARENA's optimization chapter](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/instructions/pages/03_%5B0.3%5D_Optimization.md)
+    [ARENA 0.3 Optimization & Hyperparameters](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/instructions/pages/03_%5B0.3%5D_Optimization.md)
     and [PyTorch autograd](https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html)
     as needed. Allow about an hour plus the last prediction quiz. The code uses CPU PyTorch,
     NumPy and Matplotlib and trains eight small networks in seconds on one thread.
@@ -903,7 +903,7 @@ def build_cells(kind: str) -> list:
     signed cue response at every delay, then ask whether it keeps alternating under
     intervening unmarked inputs with the same noise clamped throughout.
 
-    Explore the original [CS 312 Architecture assignment at its pinned release](https://github.com/deep-learning-alchemy/assignments/tree/4be74a55db2c9d87df59c637c9795377f3320b9b),
+    Explore the original [CS 312 Architecture 1 assignment at its pinned release](https://github.com/deep-learning-alchemy/assignments/tree/4be74a55db2c9d87df59c637c9795377f3320b9b),
     [Architecture handout](https://deep-learning-alchemy.github.io/assets/assignments/a4_architecture1.pdf)
     and [stability quiz](https://deep-learning-alchemy.github.io/quiz-stability.html).
     """)

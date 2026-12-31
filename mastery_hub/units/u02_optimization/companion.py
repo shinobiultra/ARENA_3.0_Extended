@@ -259,9 +259,9 @@ def build_cells(kind: str) -> list:
     - fit a local learning-rate optimum and test whether a smaller model's setting transfers to a wider one;
     - examine how the budget, batch size and the learning-rate–weight-decay product change the comparison.
 
-    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
+    **Prerequisites.** [ARENA 0.3 Optimization & Hyperparameters](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
     and a next-token training loop like the one in Unit 1. We supply the model here.
-    [1.1 Transformers from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
+    [ARENA 1.1 Transformers from scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
     goes deeper into its architecture. The [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab)
     is optional.
 
@@ -481,6 +481,10 @@ def build_cells(kind: str) -> list:
 
     md(r"""
     ## 3 · Measure a learning-rate transfer
+
+    Unit 1 compared copying a learning rate with running a fresh sweep. Here you'll test
+    a third option. Can you beat copying by predicting a rate from the narrow model's
+    winning rate and the two widths alone?
 
     A useful first sweep spaces learning rates multiplicatively. A crude local fit in $\log\eta$
     treats the best point and its two finite neighbors as a bowl. Its vertex proposes a new rate.

@@ -48,7 +48,7 @@ def build_cells(kind: str) -> list:
     - Test the limits of both explanations with shuffled labels and unseen settings.
 
     **Prerequisites.** Python array indexing, one-hot encoding, and the training loop from
-    [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+    [ARENA 0.3 Optimization & Hyperparameters](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
     Pair this notebook with [CS 312 Unit 6 Generalization](https://deep-learning-alchemy.github.io/assets/assignments/a6_generalization.pdf)
     and its [pinned assignment page](https://github.com/deep-learning-alchemy/assignments/tree/7f0db017cb89e31c7d387b907480f977dd033127).
 
@@ -310,6 +310,11 @@ def build_cells(kind: str) -> list:
     Track family IDs independently of labels. Split at the level you want to generalize to,
     then generate views inside each split. The learning curves below use 512 candidate
     training families and a fixed set of 384 separate test families.
+
+    The same choice comes up when you value training data. In ARENA 16.9, each
+    training example is a player in a Shapley game. If you want to value one new
+    ring label, treat all its rotations as one player. If seven views are already
+    in the training set, adding the eighth measures the value of one more view.
     ''')
     md('''
     ## 2️⃣ Spend one label eight ways
