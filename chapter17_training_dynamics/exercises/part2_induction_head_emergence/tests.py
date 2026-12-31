@@ -142,18 +142,33 @@ def test_remove_head_everywhere(fn):
 
 def _tiny_model():
     import torch as t
-    from transformer_lens import HookedTransformer, HookedTransformerConfig
+    from transformer_lens import TransformerBridge, TransformerBridgeConfig
 
-    cfg = HookedTransformerConfig(
+    cfg = TransformerBridgeConfig(
         n_layers=2, n_heads=3, d_model=18, d_head=6, d_mlp=24, d_vocab=13, n_ctx=8, act_fn="gelu", seed=4, device="cpu"
     )
-    model = HookedTransformer(cfg)
+    model = TransformerBridge.boot_native(cfg, device="cpu")
+    # Keep the original draw order (including Q, O, K, V) and axis order for this seeded test.
+    # Native projections are stored transposed and their default output weights are rescaled.
+    rng = t.Generator().manual_seed(cfg.seed)
+
+    def fill(weight):
+        draw = t.empty(weight.shape, dtype=weight.dtype, device="cpu")
+        weight.copy_(draw.normal_(std=cfg.initializer_range, generator=rng))
+
     with t.no_grad():
-        for name, p in model.named_parameters():
-            if "attn.W_" in name:
-                p.mul_(9.0)
-            if "attn.b_O" in name or "attn.b_V" in name:
-                p.add_(0.5)
+        fill(model.W_E)
+        fill(model.W_pos)
+        for block in model.blocks:
+            attn = block.attn
+            for weight in (attn.W_Q, attn.W_O, attn.W_K, attn.W_V):
+                fill(weight)
+                weight.mul_(9.0)
+            attn.b_O.add_(0.5)
+            attn.b_V.add_(0.5)
+            fill(block.mlp.W_in)
+            fill(block.mlp.W_out)
+        fill(model.W_U)
     return model.eval()
 
 
@@ -185,6 +200,7 @@ def test_correct_without_each_head(fn):
             return counts
 
         expected, everywhere = oracle(first=6), oracle(first=0)
+        assert np.any(expected != everywhere), "This model must distinguish last-position and all-position removal"
     result = fn(model, tokens, answers)
     result = np.asarray(result.cpu() if hasattr(result, "cpu") else result)
     assert result.shape == (2, 3), f"Return one count per head, shape (layers, heads), not {result.shape}"
