@@ -21,7 +21,57 @@ def scalar_fit(thousandths: int) -> tuple[Fraction, tuple[Fraction, ...]]:
     return determinant, tuple(low * ratio**lag for lag in range(4))
 
 
+def pulse_trace(start: int, restart: bool) -> list[tuple[int, Fraction, Fraction]]:
+    """Compare two memories after a unit pulse. Stop at the last known clock tick."""
+    if start not in range(3):
+        raise ValueError("Inject on frame 0, 1 or 2 to observe at least one transition.")
+    slow = fast = Fraction(1, 2)
+    scalar = Fraction(1)
+    rows = [(start, slow + fast, scalar)]
+    gains = (Fraction(3, 4), Fraction(5, 6), Fraction(9, 10))
+    for frame in range(start + 1, 4):
+        fast /= 2
+        tick = frame - start if restart else frame
+        scalar *= gains[tick - 1]
+        rows.append((frame, slow + fast, scalar))
+    return rows
+
+
+def render_timing() -> None:
+    st.write(
+        "Both memories match the original readings. In one, half the pulse stays put "
+        "and the other half decays by half each step. The other memory has one cell. "
+        "It multiplies by 3/4, 5/6 and 9/10 at successive clock ticks."
+    )
+    st.write(
+        "Predict the effect one frame after a later bell. Does it matter who starts the clock?"
+    )
+    start = st.radio("Inject after frame", (0, 1, 2), horizontal=True, key="pulse-start")
+    restart = st.checkbox("Restart the scalar clock at the bell", key="pulse-restart")
+    rows = pulse_trace(start, restart)
+    st.markdown(
+        "| Frame | Fixed pair | One cell |\n|---:|---:|---:|\n"
+        + "\n".join(f"| {t} | {pair} | {single} |" for t, pair, single in rows)
+    )
+    _, pair, single = rows[1]
+    if pair != single:
+        st.write(
+            f"At frame {start + 1}, the one-cell effect exceeds the fixed pair’s by "
+            f"{single - pair}. Keep the clock running for both the pulse and the silent run."
+        )
+    elif restart and start:
+        st.write("Restarting the clock restores the original gains. Which control did we lose?")
+    else:
+        st.write("The effects agree at every displayed frame. Try moving the bell to frame 1.")
+    st.caption(
+        "Each entry is a change relative to silence. The first row is an immediate read. "
+        "The clock schedule ends at frame 3."
+    )
+
+
 def render_pulse() -> None:
+    if st.toggle("Move the bell", key="pulse-timing"):
+        render_timing()
     if not st.toggle("Try a less precise instrument", key="pulse-instrument"):
         return
     st.subheader("Can the fourth reading rescue the argument?")

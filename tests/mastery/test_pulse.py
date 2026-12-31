@@ -55,3 +55,31 @@ def test_pulse_reveals_one_bound_at_a_time(monkeypatch):
     assert "0.45231" in str([m.value for m in page.markdown])
     assert "0.465625" in str([m.value for m in page.markdown])
     assert not page.exception
+
+
+def test_moving_the_pulse_and_restarting_the_clock_are_different_controls(monkeypatch):
+    from mastery_hub.pulse import pulse_trace
+
+    monkeypatch.delenv("ARENA_LOCAL_STUDIO", raising=False)
+    page = AppTest.from_file(str(READER), default_timeout=30)
+    page.query_params.update(week="W07", practice="C17")
+    page.run()
+    assert not page.radio and not page.checkbox and not page.slider
+    page.toggle(key="pulse-timing").set_value(True).run()
+    for start, reset in product(range(3), (False, True)):
+        # Absolute-clock ratios telescope. A restarted clock repeats the original prefix.
+        rows = [
+            (t, TRACE[t - start], TRACE[t - start] if reset else TRACE[t] / TRACE[start])
+            for t in range(start, 4)
+        ]
+        assert pulse_trace(start, reset) == rows
+        page.radio(key="pulse-start").set_value(start)
+        page.checkbox(key="pulse-restart").set_value(reset).run()
+        assert not page.exception and not page.slider
+        table = next(m.value for m in page.markdown if "Fixed pair | One cell" in m.value)
+        assert table.splitlines()[2:] == [f"| {t} | {a} | {b} |" for t, a, b in rows]
+    with pytest.raises(ValueError):
+        pulse_trace(3, False)
+    page.toggle(key="pulse-timing").set_value(False).run()
+    assert not page.radio and not page.checkbox
+    assert "Fixed pair | One cell" not in str([m.value for m in page.markdown])
