@@ -1,4 +1,4 @@
-"""Scoring counterexamples, missing-row rejection and controlled timing checks."""
+"""Tests for the scoring and timing of [5.8] Part 4."""
 from copy import deepcopy
 import pytest
 import torch as t

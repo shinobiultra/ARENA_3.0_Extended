@@ -1,4 +1,4 @@
-"""Explicit attention/gradient and independent causal-generation checks."""
+"""Tests for attention, the Transformer and left-to-right generation in [5.8]."""
 import copy
 import pytest
 import torch as t

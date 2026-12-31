@@ -1,4 +1,4 @@
-"""Visible matched-training and development-only checkpoint selection methods."""
+"""Matched training for [5.8] Part 4. Checkpoints are chosen on development questions only."""
 from __future__ import annotations
 
 import hashlib
@@ -50,7 +50,7 @@ def fixed_development_noise(development, *, total_steps: int, mask_id: int, repe
             'noisy':noisy,'steps':steps}
 
 
-def development_objective(model, development, noise, *, kind: str, total_steps: int,
+def development_objective(model, development, noise, *, kind: str, total_steps: int, diffusion_loss=finite_diffusion_loss,
                           mask_id: int, batch_size: int = 64):
     """Compare checkpoints within one objective; diffusion bound is not AR NLL."""
     source = development if kind=='autoregressive' else noise
@@ -65,7 +65,7 @@ def development_objective(model, development, noise, *, kind: str, total_steps: 
                     loss = autoregressive_target_loss(logits,source['sequence'][sl],source['eligible'][sl],mask_id)
                 else:
                     logits,_ = model(source['noisy'][sl],source['valid'][sl],causal=False)
-                    loss = finite_diffusion_loss(logits,source['sequence'][sl],source['noisy'][sl],
+                    loss = diffusion_loss(logits,source['sequence'][sl],source['noisy'][sl],
                         source['eligible'][sl],source['steps'][sl],total_steps,mask_id)
                 values.append((float(loss),len(source['sequence'][sl])))
     finally:
@@ -76,12 +76,12 @@ def development_objective(model, development, noise, *, kind: str, total_steps: 
 def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
                    seed: int, mask_id: int, total_steps: int = 16, updates: int = 1500,
                    batch_size: int = 32, learning_rate: float = .002, weight_decay: float = .01,
-                   development_every: int = 300, checkpoint_callback=None):
-    """Matched batches/initial weights, separate RNG streams and earliest best dev loss.
+                   development_every: int = 300, checkpoint_callback=None,
+                   diffusion_loss=finite_diffusion_loss, permute=permute_targets_within_task):
+    """AdamW with equally many questions of each task per batch. Returns the checkpoint with the lowest development loss.
 
-    No final data is accepted by this API. Every tested checkpoint is retained
-    in history; a callback can save each weight snapshot outside the notebook.
-    Each task contributes equally to each batch, regardless of corpus size.
+    Start weights, batches, noise and shuffling have a random generator each, so models with the same seed start from
+    the same weights and see the same questions. Final questions are refused. `diffusion_loss` and `permute` are yours.
     """
     if kind not in {'diffusion','autoregressive'} or updates < 1 or development_every < 1:
         raise ValueError('choose a model objective and positive training budgets')
@@ -103,7 +103,7 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
     shuffle_rng = t.Generator(device=device).manual_seed(seed+300)
     sequence = training['sequence']
     if shuffled:
-        sequence,permutation = permute_targets_within_task(sequence,training['eligible'],training['task_ids'],generator=shuffle_rng)
+        sequence,permutation = permute(sequence,training['eligible'],training['task_ids'],generator=shuffle_rng)
     else:
         permutation = t.arange(len(sequence),device=device)
     groups = [training['task_ids'].eq(index).nonzero().flatten() for index in range(task_count)]
@@ -121,7 +121,7 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
             steps = t.randint(1,total_steps+1,(batch_size,),device=device,generator=noise_rng)
             noisy,_ = mask_targets(clean,eligible,steps/total_steps,mask_id,generator=noise_rng)
             logits,_ = model(noisy,valid,causal=False)
-            loss = finite_diffusion_loss(logits,clean,noisy,eligible,steps,total_steps,mask_id)
+            loss = diffusion_loss(logits,clean,noisy,eligible,steps,total_steps,mask_id)
         else:
             steps = None; noisy = clean
             logits,_ = model(clean,valid,causal=True)
@@ -137,7 +137,7 @@ def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
                 'steps':None if steps is None else steps.detach().cpu().tolist()})
         histories.append({'step':update,'training_loss':float(loss.detach()),'gradient_norm':float(norm)})
         if update % development_every==0 or update==updates:
-            score = development_objective(model,development,noise,kind=kind,total_steps=total_steps,mask_id=mask_id)
+            score = development_objective(model,development,noise,kind=kind,total_steps=total_steps,mask_id=mask_id,diffusion_loss=diffusion_loss)
             histories[-1]['development_objective'] = score
             if score < best_score:
                 best_score = score; best_step = update

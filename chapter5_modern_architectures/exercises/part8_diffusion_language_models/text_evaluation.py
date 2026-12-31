@@ -1,8 +1,6 @@
-"""Student-visible generation scoring, trajectory measurements and fair timing.
+"""Generation, scoring and timing for [5.8] Part 4.
 
-Reference edit distance describes one continuation; it is not a correctness
-metric for open-ended stories. A valid alternate parenthesis completion can
-also differ from the chosen reference string.
+An answer that is balanced but differs from the reference counts as right for brackets. Stories have no right answer.
 """
 from __future__ import annotations
 
@@ -77,7 +75,7 @@ def model_inputs_from_context(rows, device):
 @t.no_grad()
 def generate_text_examples(model, rows, tokenizer, *, kind, seed: int = 0,
                            sampler='confidence', steps: int = 16, temperatures=(0.,0.),
-                           block_size=None, batch_size: int = 32, trace_ids=()):
+                           block_size=None, batch_size: int = 32, trace_ids=(), diffusion_sampler=sample_text_diffusion):
     """Generate from questions alone and score the actual decoded output afterwards."""
     device = next(model.parameters()).device
     generator = t.Generator(device=device).manual_seed(seed)
@@ -95,7 +93,7 @@ def generate_text_examples(model, rows, tokenizer, *, kind, seed: int = 0,
                 states = None
             elif kind=='diffusion':
                 def model_fn(tokens,p_t):return model(tokens,valid,causal=False)[0]
-                full,states,records = sample_text_diffusion(model_fn,conditioning,eligible,MASK_ID,
+                full,states,records = diffusion_sampler(model_fn,conditioning,eligible,MASK_ID,
                     steps=steps,sampler=sampler,temperatures=temperatures,block_size=block_size,
                     generator=generator,record_trace=capture)
                 generated = full[:,CONTEXT_SLOTS:]

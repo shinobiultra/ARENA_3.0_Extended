@@ -5,31 +5,12 @@
 r'''
 ```python
 [
-    {
-        "title": "Exact copy grammar",
-        "icon": "1-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Finite text diffusion",
-        "icon": "2-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Matched models and measurements",
-        "icon": "3-circle-fill",
-        "subtitle": ""
-    },
-    {
-        "title": "Held-out Quiz",
-        "icon": "bullseye",
-        "subtitle": ""
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": ""
-    }
+    {"title": "Which words come first?", "icon": "1-circle-fill", "subtitle": ""},
+    {"title": "When is a token decided?", "icon": "2-circle-fill", "subtitle": ""},
+    {"title": "Build a text diffusion model", "icon": "3-circle-fill", "subtitle": ""},
+    {"title": "Diffusion against left-to-right", "icon": "4-circle-fill", "subtitle": ""},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""}
 ]
 ```
 '''
@@ -55,42 +36,30 @@ r'''
 # ! TAGS: []
 
 r'''
-Give a model `add 17 + 24 =` and 24 empty slots. It has to write `41`, decide where the answer ends and fill in the
-padding. An autoregressive model writes one token at a time, left to right. A diffusion model starts with MASK in
-every slot and can reveal the last digit before the first. Would that freedom help with addition? Would you expect
-the same winner if you asked the models to close a string of parentheses?
+Here is the start of a children's story, and 24 blanks:
 
-We'll start with a toy where we know the answer for every prefix. Given `[a, b]`, complete `[a, b, a, a, b, b]`.
-When a digit first appears, can changing one hidden state still change the final answer? Then you'll train two
-small Transformers of the same size on addition, parentheses, color questions and stories. You'll compare each
-one with a model trained on shuffled answers, repeating the experiment with three seeds.
+> *Once upon a time , there was a* \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_ \_\_
+
+GPT-2 would have no choice here. It writes the next word, then the one after that. A **masked diffusion model** looks at all the blanks at once. It may fill in the last word first, look again, and go on wherever it likes.
+
+So which words does it write first?
+
+- the words that carry the story (who, what, where), and the small words later, the way you'd outline an essay?
+- small, common words and full stops, wherever they are, because those are the easiest to guess?
+- the words next to the ones it already has?
+
+You'll watch a small model do it, bet on one of the three, and then set up the experiment that tells them apart. After that we take such models apart. When a word is on the page, is it decided? How do you train a model like this, and how many calls does it need? And does the freedom to write in any order help with a task like `add 17 + 24 =`, where you'd write the last digit first by hand?
 
 **In this section you will:**
 
-- build forward masking, the masked denoising loss, and confidence and uniform remasking samplers
-- use activation patching to test when a change to one hidden state can steer the final token, with a patch at
-  another position as the control
-- derive the finite absorbing-diffusion objective and its reverse kernel, and build one Transformer with bidirectional or causal attention
-- train diffusion and autoregressive models at matched size, compare each with shuffled supervision, and examine how the scores vary over three training seeds on the same questions.
+- write the loop that fills in a story one word at a time, and measure where a model starts and where it goes next, against a random order and a twin model trained on shuffled words
+- move one hidden state from one run into another, to find out when a token is decided
+- build a masked diffusion model: the loss, the reverse step, three samplers and attention that looks both ways
+- train diffusion and left-to-right models of the same size on sums, brackets and questions, each next to a control trained on shuffled answers
 
 **Prerequisites:** [1.1] Transformers from Scratch and [0.3] Optimization & Hyperparameters.
 
-**Time to work through the lesson.** Part 1 has 11 exercises and Part 2 has 13. Their time estimates add up to
-roughly 6½ to 9 hours, plus the study in Part 3 and a 25-minute quiz. The timings below cover running the code.
-
-**Setup.** With the data ready, two full CUDA runs including the quiz took about 8 and 16 minutes.
-Training the 12 small models in Part 3 took about 7 and 14½ minutes respectively. The first run also needs time to download
-about 259 MB of TinyStories training and validation data and build the dataset. On CPU you can run Parts 1 and 2
-and the copy-model questions. Part 3, its two quiz experiments and the story example in the Bonus need CUDA.
-The solutions notebook includes the plots and tables for all of them.
-
-Each time you run setup, it prints the name of a fresh `run-…` folder for your figures and checkpoints, even on
-CPU. Inspect `output_dir` for its full path. Earlier runs stay in place. By default you'll find the folder under `artifacts/learner_text_run` in this
-lesson's directory. To choose another parent folder, set `ARENA_DIFFUSION_OUTPUT_DIRECTORY` before setup.
-Part 3 uses `data` inside the new run unless you point `ARENA_DIFFUSION_DATA_DIRECTORY` directly at a dataset
-folder. If that folder lacks `provenance.json`, Part 3 builds the data there. To repeat the entire study, run
-setup again first. The training and generation cells expect to create their own folders in a fresh run.
-
+**Time.** The 15 exercises take about 4 to 5 hours, and the quiz takes 25 minutes.
 '''
 
 # ! CELL TYPE: markdown
@@ -100,40 +69,45 @@ setup again first. The training and generation cells expect to create their own 
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Exact copy grammar
+### 1️⃣ Which words come first?
 
-A two-token prefix fixes a four-token suffix, so every answer is known. You build the forward process and the
-samplers, train a tiny conditional denoiser against a shuffled-label control, and patch hidden states across reverse
-steps to test which edits survive to the final answer.
+A small story model fills in blanks, one word per call. You write the loop, look at the order it chooses, and test three explanations for that order.
 
 > ##### Learning Objectives
 >
-> - Implement a masking schedule, forward noising, the masked denoising loss and confidence and uniform remasking
-> - Compare held-out completions from a conditional denoiser and its shuffled-label control
-> - Implement `patch_across_steps` and measure the decision step of each position against its reveal step
+> - Implement confidence decoding, one word at a time
+> - Compare the order of a model with a random order and with a twin that never saw word order
+> - Design an experiment in which three explanations predict three different pictures
 
-### 2️⃣ Finite text diffusion
+### 2️⃣ When is a token decided?
 
-Real token strings, a fixed 24-slot answer window and no hint of the answer length. You derive the exact finite-step
-objective, the reverse kernel and three samplers, then one Transformer that runs bidirectionally for diffusion or
-causally for autoregression.
+Some samplers may take a word back. On a toy where every answer is known, you test with activation patching when a visible token can still change.
 
 > ##### Learning Objectives
 >
-> - Derive and implement the finite absorbing-diffusion bound and check it against an enumerated gradient
-> - Implement ancestral, uniform and confidence samplers with temperature and blocks
-> - Build matched bidirectional and causal Transformers and a shifted autoregressive loss
+> - Implement forward masking and two rules for hiding tokens again
+> - Implement a sampler that revises its own guesses
+> - Implement `patch_across_steps`, and compare the step where a token appears with the step where it is decided
 
-### 3️⃣ Matched models and measurements
+### 3️⃣ Build a text diffusion model
 
-You'll train four models per seed. Each of the two models has a control trained on shuffled answers. Choose
-checkpoints using development data, then ask all twelve models the same final questions.
+You derive the reverse step and the loss, write three samplers and attention with and without a causal mask. Along the way your own code writes stories with the weights from Part 1.
 
 > ##### Learning Objectives
 >
-> - Understand why checkpoints must be chosen on development data, and what the development objective can and can't tell you
-> - Measure accuracy by task and condition, with bootstrap intervals and every seed shown
-> - Compare the cost of diffusion and cached autoregressive generation on the same batch
+> - Derive the reverse step of absorbing diffusion and the weight of each noise level in its loss
+> - Implement ancestral, uniform and confidence sampling, and see what fewer calls cost
+> - Implement attention that runs in both directions or left to right
+
+### 4️⃣ Diffusion against left-to-right
+
+You train both kinds of model at the same size, each with a control trained on shuffled answers, for three seeds. Then all twelve answer the same questions.
+
+> ##### Learning Objectives
+>
+> - Implement a control that keeps the answers and breaks their link to the questions
+> - Compare accuracy with the control and with a baseline that needs no model
+> - Compare the cost of the two kinds of generation, in calls and in milliseconds
 
 ### 🎯 Held-out Quiz
 
@@ -141,12 +115,12 @@ Five experiments we ran and didn't show you, each changing one thing in a run yo
 
 > ##### Learning Objectives
 >
-> - Predict how reverse steps, block width and out-of-range inputs change accuracy
-> - Predict which patches will change the final answer under a different remasking rule
+> - Predict what happens with fewer steps, other blocks and sums outside the training range
+> - Name the result of this lesson that your prediction rests on
 
 ### ☆ Bonus
 
-A real diffusion LM, what a tiny model does with stories, what this lesson doesn't show, and open questions.
+Real diffusion language models, a story from the models you trained, what this lesson doesn't show, and open questions.
 '''
 
 # ! CELL TYPE: markdown
@@ -154,15 +128,18 @@ A real diffusion LM, what a tiny model does with stories, what this lesson doesn
 # ! TAGS: []
 
 r'''
-# 1️⃣ Exact copy grammar
-'''
+## Setup code
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+Parts 1, 2 and 3 run on a CPU. The training in Part 4, two quiz questions and one example in the Bonus need a CUDA GPU with about 1 GB of free memory. @@TIME@@ Part 4 downloads 10 MB of TinyStories once.
+The solutions notebook has every plot and table, so you can read along without a GPU.
 
-r'''
-## Part A — an exact copy grammar
+Each time you run setup, it makes a fresh `run-…` folder for figures and checkpoints and prints its name. Earlier runs stay in place. If you run the training of Part 4 again, run setup again first.
+
+<details>
+<summary>Where do the files go?</summary>
+
+The run folders are in `artifacts/learner_text_run` in this lesson's directory, and `output_dir` holds the full path. To choose another parent folder, set `ARENA_DIFFUSION_OUTPUT_DIRECTORY` before setup. Part 4 writes its data to `data` in the new run, unless `ARENA_DIFFUSION_DATA_DIRECTORY` points to a folder that already has it.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -229,6 +206,8 @@ import part8_diffusion_language_models.tests as tests
 
 import part8_diffusion_language_models.utils as utils
 
+from part8_diffusion_language_models import story
+
 if MAIN:
     NUMERICAL_ONLY = os.environ.get("ARENA_DIFFUSION_NUMERICAL_ONLY", "0") == "1"
 
@@ -241,7 +220,7 @@ if MAIN:
 if MAIN:
     if RUN_TEXT_STUDY and not t.cuda.is_available():
         RUN_TEXT_STUDY = False
-        print("No CUDA GPU found: Parts 1 and 2 run on the CPU, and Part 3's training study is skipped.")
+        print("No CUDA GPU found: Parts 1 to 3 run on the CPU, and Part 4's training study is skipped.")
 
 if MAIN:
     device = t.device("cuda" if t.cuda.is_available() and not NUMERICAL_ONLY else "cpu")
@@ -273,181 +252,151 @@ class NoisingResult:
     mask: t.Tensor
     timesteps: t.Tensor
 
-@dataclass(frozen=True)
-class DenoisingStepStats:
-    step: int
-    mask_fraction: float
-    mean_entropy: float
-    committed_fraction: float
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 1️⃣ Which words come first?
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## What can change after the first reveal?
+## A story out of blanks
 
-For prefix `[3, 7]`, the exact target is `[3, 7, 3, 3, 7, 7]`. A diffusion LM begins with an intact condition and a
-masked suffix. Each reverse step predicts every suffix position, keeps the most confident guesses, and remasks the
-rest.
+A masked diffusion model learns from a simple game. Take a piece of text, hide a random part of its words, and ask for the hidden ones. Sometimes one word is missing, sometimes half of them, sometimes all. To write, you play the game backwards: start with blanks and let the model fill them in.
 
-The table sketches one possible path. Can a digit appear, disappear and come back? We'll track the guesses for
-one prefix, then check every held-out prefix against a model trained on shuffled answers.
+Our model is tiny: 1.3 million parameters and 2,048 words. We trained it for a few minutes on [TinyStories](https://arxiv.org/abs/2305.07759), in windows of 32 words. Three things about it matter here:
+
+- It looks both ways. Every slot sees every other slot.
+- Every training window was cut at a random place in a story. So "slot 5" means nothing to it. No slot is the beginning.
+- Every slot was hidden equally often. Nothing told it to go from left to right.
+
+The words are whole words and punctuation marks, so you can read everything it does. `__` is a blank.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    cold_open = pd.DataFrame({
-        "stage": ["condition", "high noise", "partial commitment", "target"],
-        "tokens": [
-            [3, 7, "MASK", "MASK", "MASK", "MASK"],
-            [3, 7, "MASK", "MASK", "MASK", "MASK"],
-            [3, 7, 3, 3, "MASK", "MASK"],
-            [3, 7, 3, 3, 7, 7],
-        ],
-    })
+stories = story.load_stories()
+model = stories.model("seed 0")  # the model runs on the CPU
 
-if MAIN:
-    display(cold_open)
+known = stories.encode("Once upon a time , there was a")
+opening = t.zeros(1, story.SLOTS, dtype=t.long)  # 0 is the blank
+opening[0, :len(known)] = known
+print(stories.text(opening[0]))
+print("\nscores for every word in every slot:", tuple(model(opening).shape))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - build the masking schedule
+### Exercise - implement `reveal_next`
 
 > ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 10-15 minutes on this exercise.
 > ```
 
-At timestep `t`, each token is independently replaced by `MASK` with probability `p_t`. Implement the schedule before touching a model.
+The model gives every slot a probability for each word. In every row, find the blank whose best guess has the highest probability, and write that guess into it. That's one step of **confidence decoding**: fill in what you're surest of, then look again.
 
-<details><summary>Help - reveal a hint</summary>
+`words` has shape `(batch, slots)`, and 0 marks a blank. Every row has at least one. Return the new words and the slot you filled in each row, with shape `(batch,)`. Leave the input tensor as it was.
+'''
 
-`torch.linspace` gives the exact schedule. Index it with the batch timesteps, then average the selected probabilities.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
+@t.no_grad()
+def reveal_next(model, words: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """Fill in one blank per row: the one the model is surest about."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    probability, guess = model(words).softmax(-1).max(-1)
+    slot = probability.masked_fill(words != story.MASK, -1.0).argmax(-1)
+    rows = t.arange(len(words), device=words.device)
+    new = words.clone()
+    new[rows, slot] = guess[rows, slot]
+    return new, slot
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_reveal_next(reveal_next)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The model also gives a probability for the slots that are already filled, and those are often very high. How can you make sure that none of them wins?
 </details>
 
+<details>
+<summary>Help - my guess has the highest score, but the test wants another slot</summary>
+
+Scores from different slots can't be compared. A slot may give a high score to every word. What does softmax do about that?
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the model will take 24 steps. Which blanks does it fill in first: the words that carry the story, the small common ones, or the ones next to `there was a`? Write down the slot you'd bet on for step 1, and for step 24.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+words, when = opening.clone(), t.full((story.SLOTS,), -1)
+for step in range(24):
+    words, slot = reveal_next(model, words)
+    when[slot] = step
+    if step + 1 in (1, 2, 3, 6, 12, 18, 24):
+        print(f"{step + 1:>2}  {stories.text(words[0])}")
+story.draw_story(stories, words[0], when, "One story, in the order in which it was written")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_one_story.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_linear_mask_schedule_and_expected_fraction` passed!</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_STORY</pre>
 
 </details>
 
-<details><summary>Worked formulation</summary>
+Follow the numbers in the corners. Which of the three ideas fits this story?
 
-```python
-def linear_mask_schedule(
-    num_steps: int,
-    *,
-    mask_token_id: int,
-    min_mask_prob: float = 0.0,
-    max_mask_prob: float = 1.0,
-) -> DiscreteDiffusionSchedule:
-    if num_steps <= 0:
-        raise ValueError("num_steps must be positive.")
-    if not 0 <= min_mask_prob <= max_mask_prob <= 1:
-        raise ValueError("mask probabilities must satisfy 0 <= min <= max <= 1.")
-    return DiscreteDiffusionSchedule(
-        mask_probs=t.linspace(min_mask_prob, max_mask_prob, num_steps),
-        mask_token_id=mask_token_id,
-    )
+<details><summary>Answer</summary>
 
-
-def expected_mask_fraction(schedule: DiscreteDiffusionSchedule, timesteps: t.Tensor) -> float:
-    probs = schedule.mask_probs.to(device=timesteps.device, dtype=t.float32)[timesteps]
-    return probs.mean().item()
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def linear_mask_schedule(
-    num_steps: int,
-    *,
-    mask_token_id: int,
-    min_mask_prob: float = 0.0,
-    max_mask_prob: float = 1.0,
-) -> DiscreteDiffusionSchedule:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if num_steps <= 0:
-        raise ValueError("num_steps must be positive.")
-    if not 0 <= min_mask_prob <= max_mask_prob <= 1:
-        raise ValueError("mask probabilities must satisfy 0 <= min <= max <= 1.")
-    return DiscreteDiffusionSchedule(
-        mask_probs=t.linspace(min_mask_prob, max_mask_prob, num_steps),
-        mask_token_id=mask_token_id,
-    )
-    # END SOLUTION
-
-def expected_mask_fraction(schedule: DiscreteDiffusionSchedule, timesteps: t.Tensor) -> float:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    probs = schedule.mask_probs.to(device=timesteps.device, dtype=t.float32)[timesteps]
-    return probs.mean().item()
-    # END SOLUTION
-
-if MAIN:
-    tests.test_linear_mask_schedule_and_expected_fraction(linear_mask_schedule, expected_mask_fraction)
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    schedule_preview = linear_mask_schedule(6, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
-
-if MAIN:
-    plt.figure(figsize=(6.5, 3.2))
-
-if MAIN:
-    plt.plot(range(schedule_preview.num_steps), schedule_preview.mask_probs, marker="o", color="#2a6f97", lw=2.5)
-
-if MAIN:
-    plt.ylim(0, 1.05)
-
-if MAIN:
-    plt.xlabel("forward timestep")
-
-if MAIN:
-    plt.ylabel("mask probability")
-
-if MAIN:
-    plt.title("Noise increases toward the all-mask state")
-
-if MAIN:
-    plt.grid(alpha=0.2)
-
-if MAIN:
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-At which end of the schedule will the sampler start? Check the mask probability there.
-
-<details><summary>Expected figure</summary>
-
-![Analytic mask schedule](../../instructions/assets/diffusion_lm_mask_schedule.png)
-
+@@ONE_STORY@@
 </details>
 '''
 
@@ -456,56 +405,532 @@ At which end of the schedule will the sampler start? Check the mask probability 
 # ! TAGS: []
 
 r'''
-### Exercise - apply forward noising
+### Exercise - implement `fill_blanks`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+One story can fool you. Write the whole loop for a batch, so that we can average over many stories, and give it a second rule as a control.
+
+- `rule="surest"` fills in the blank that the model is surest about, as before.
+- `rule="random"` picks one of the remaining blanks in each row, each with the same probability. It then writes the model's best guess for that slot, just like the other rule.
+
+Ask the model again after every word. All rows have the same number of blanks. Return the finished words and `when`, both with shape `(batch, slots)`: `when` is 0 for the slot that was filled first, 1 for the next, and -1 for the words that were known from the start.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def fill_blanks(model, words: t.Tensor, rule: str = "surest", seed: int = 0) -> tuple[t.Tensor, t.Tensor]:
+    """Fill in all blanks, one word per row and call. Returns the words, and the step at which each slot was filled."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    generator = t.Generator(device=words.device).manual_seed(seed)
+    rows = t.arange(len(words), device=words.device)
+    when = t.full_like(words, -1)
+    for step in range(int(words[0].eq(story.MASK).sum())):
+        if rule == "surest":
+            words, slot = reveal_next(model, words)
+        else:
+            guess = model(words).argmax(-1)
+            ticket = t.rand(words.shape, device=words.device, generator=generator)
+            slot = ticket.masked_fill(words != story.MASK, -1.0).argmax(-1)
+            words = words.clone()
+            words[rows, slot] = guess[rows, slot]
+        when[rows, slot] = step
+    return words, when
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_fill_blanks(fill_blanks)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For the random rule, give every slot a lottery ticket. Which tickets have to lose for sure?
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now 200 windows from stories that the model hasn't seen. We keep the first eight words and blank out the other 24.
+
+**Make a prediction first:** the figure shows the average step at which each slot is filled. What does the line look like for a model that writes the important words first, wherever they are? And what will this one look like?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+windows = stories.windows[:200]  # none of these stories was used in training
+
+def average_step(model, windows, place, rule="surest"):
+    # Hide everything outside `place`, let the model write, and average the step at which each slot was filled.
+    _, when = fill_blanks(model, story.keep_only(windows, story.PLACES[place]), rule)
+    return t.where(when[0] < 0, t.nan, when.float().mean(0) + 1)
+
+from_start = average_step(model, windows, "start")
+at_random = average_step(model, windows, "start", rule="random")
+
+fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
+ax.axvspan(-0.5, 7.5, color="#eeeeee", label="known words")
+ax.plot(from_start, "o-", color="#2a6f97", label="the model's order")
+ax.plot(at_random, ".--", color="grey", label="control: random order")
+ax.set(xlabel="slot in the window", ylabel="average step (1 = first)", title="When is each slot filled? 200 stories")
+ax.invert_yaxis()
+ax.legend()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_order_from_start.png" width="700">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+What does the line say, and which of the three ideas are still alive?
+
+<details><summary>Answer</summary>
+
+@@FROM_START@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - three explanations, one experiment (no code)
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+A line that goes from left to right has at least three explanations:
+
+- **Reading direction.** English runs from left to right, and the model has learned to write that way.
+- **Neighbours.** The model writes next to words that it knows, and the known words happen to be on the left.
+- **Built in.** It has nothing to do with language. Neighbouring slots have similar position embeddings, or our rule prefers them.
+
+You may move the eight known words: to the middle of the window, or to its end. You also have a twin of the model. It has the same size and was trained on the same windows, but in every window **the words were shuffled**. It knows which words are common and which occur together, and nothing about their order.
+
+Sketch the line that each explanation predicts, for known words at the start, in the middle and at the end, for the model and for its twin.
+
+<details><summary>Answer</summary>
+
+| explanation | start | middle | end | twin |
+| --- | --- | --- | --- | --- |
+| reading direction | left to right | left to right | left to right | flat |
+| neighbours | left to right | from the middle outwards, both ways | **right to left** | flat |
+| built in | left to right | outwards | right to left | **the same as the model** |
+
+With the words at the start, the first two can't be told apart, and that's the only case we've looked at. Moving them to the end separates the two. The twin separates language from machinery: it has the same position embeddings, the same loss and the same rule.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Move the known words
+
+**Make a prediction first:** the model gets the *last* eight words of a window. Will it write the story backwards?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+twin = stories.model("shuffled")
+orders = {
+    place: {
+        "the model": average_step(model, windows, place),
+        "twin trained on shuffled words": average_step(twin, windows, place),
+        "control: random order": average_step(model, windows, place, rule="random"),
+    }
+    for place in story.PLACES
+}
+
+fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True, layout="constrained")
+styles = {"the model": ("o-", "#2a6f97"), "twin trained on shuffled words": ("x-", "#dd8452"), "control: random order": (".--", "grey")}
+for ax, (place, lines) in zip(axes, orders.items()):
+    slots = story.PLACES[place]
+    ax.axvspan(slots[0] - 0.5, slots[-1] + 0.5, color="#eeeeee", label="known words")
+    for name, line in lines.items():
+        ax.plot(line, styles[name][0], color=styles[name][1], label=name)
+    ax.set(title=f"known words: {place}", xlabel="slot in the window")
+axes[0].set_ylabel("average step (1 = first)")
+axes[0].invert_yaxis()
+axes[1].legend(fontsize=8, loc="lower center")
+fig.suptitle("Where does a diffusion model start to write?")
+plt.show()
+
+for place, lines in orders.items():
+    distance = t.tensor([min(abs(slot - k) for k in story.PLACES[place]) for slot in range(story.SLOTS)])
+    print(place)
+    for name, line in lines.items():
+        near, far = line[distance == 1].mean(), line[distance >= distance.max() - 1].mean()
+        print(f"  {name:<32} step {near:4.1f} next to a known word, {far:4.1f} at the far end")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_writing_order.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORDERS</pre>
+
+</details>
+
+Which explanation survives? Look at the right panel first, then at the twin.
+
+<details><summary>Answer</summary>
+
+@@ORDERS@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - which rule names the next slot?
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+An average over 200 stories can hide a lot. Here is a sharper test. Before every step, each explanation bets on the slot that the model will fill next:
+
+- *leftmost*: the first blank from the left
+- *touching*: any blank right next to a filled slot
+- *common word*: the blank whose best guess is the most common word
+- *any blank*: a control
+
+Several blanks can touch a filled slot, so a rule often has more than one candidate. Then it picks one of them at random. Write `chance_to_name(score, blank, slot)`: the exact probability that a rule names `slot`, if it picks at random among the blanks with the highest score. `score` and `blank` have shape `(batch, slots)`, and `slot` and the result have shape `(batch,)`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def chance_to_name(score: t.Tensor, blank: t.Tensor, slot: t.Tensor) -> t.Tensor:
+    """The probability that a rule names `slot`: it picks at random among the blanks with the highest score."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    score = score.float().masked_fill(~blank, -t.inf)
+    candidates = score == score.max(-1, keepdim=True).values
+    rows = t.arange(len(score), device=score.device)
+    return candidates[rows, slot].float() / candidates.sum(-1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_chance_to_name(chance_to_name)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def bets(model, words):
+    # Before each step every rule bets on the slot that the model fills next. Returns each rule's average hit rate.
+    hits = {name: [] for name in ("leftmost", "touching", "common word", "any blank")}
+    for _ in range(int(words[0].eq(story.MASK).sum())):
+        blank = words == story.MASK
+        filled = F.pad(~blank, (1, 1))  # one extra slot on each side, so that every slot has two neighbours
+        guess = model(words).argmax(-1)
+        next_words, slot = reveal_next(model, words)
+        scores = {
+            "leftmost": -t.arange(words.shape[1]).expand_as(words),
+            "touching": filled[:, :-2] | filled[:, 2:],
+            "common word": stories.counts[guess],
+            "any blank": t.zeros_like(words),
+        }
+        for name, score in scores.items():
+            hits[name].append(chance_to_name(score, blank, slot).mean().item())
+        words = next_words
+    return {name: statistics.mean(values) for name, values in hits.items()}
+
+
+if MAIN:
+    table = pd.DataFrame({
+        f"{name}, known words: {place}": bets(m, story.keep_only(windows, story.PLACES[place]))
+        for name, m in (("model", model), ("twin", twin)) for place in story.PLACES
+    }).T
+    print(table.map("{:.0%}".format).to_string())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BETS</pre>
+
+</details>
+
+100% would mean that a rule names every single slot. Which rule would you keep, and what does it still miss?
+
+<details><summary>Answer</summary>
+
+@@BETS@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the same word, with its neighbours moved away
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+So far we've only watched. Now we change one thing. Take the word in slot 16 of every window and show the model **two** other words of the same window: one `distance` slots to its left and one `distance` slots to its right. All other slots are blank. The word to guess stays the same, its slot stays the same, and the number of visible words stays the same. Only the distance changes.
+
+Write `chance_of_the_word(model, windows, slot, distance)`: the probability that the model gives to the true word at `slot`, with shape `(batch,)`. With `distance=None`, show no words at all.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def chance_of_the_word(model, windows: t.Tensor, slot: int, distance: int | None) -> t.Tensor:
+    """P(true word at `slot`) when only the two words `distance` slots to its left and right are visible."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    visible = [] if distance is None else [slot - distance, slot + distance]
+    probability = model(story.keep_only(windows, visible))[:, slot].softmax(-1)
+    return probability.gather(-1, windows[:, slot, None]).squeeze(-1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_chance_of_the_word(chance_of_the_word)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** some words are easy to guess without any help, because they're everywhere. How much do two neighbours add for a common word like `the`, and how much for a rare one like `needle`?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+true_word = stories.windows[:, 16]
+common = stories.counts[true_word] >= stories.counts.sort(descending=True).values[24]  # one of the 25 most common words
+distances = range(1, 16)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharey=True, layout="constrained")
+for ax, (group, rows) in zip(axes, {"one of the 25 most common words": common, "any other word": ~common}.items()):
+    for name, m, color in (("the model", model, "#2a6f97"), ("twin trained on shuffled words", twin, "#dd8452")):
+        curve = [chance_of_the_word(m, stories.windows[rows], 16, d).mean().item() for d in distances]
+        nothing = chance_of_the_word(m, stories.windows[rows], 16, None).mean().item()
+        ax.plot(distances, curve, "o-", color=color, label=name)
+        ax.axhline(nothing, ls=":", color=color, label=f"{name}, no words visible")
+        print(f"{group:<32} {name:<31} no words {nothing:.3f}   distance 1: {curve[0]:.3f}   2: {curve[1]:.3f}   4: {curve[3]:.3f}   15: {curve[-1]:.3f}")
+    ax.set(title=f"{group} ({int(rows.sum())} windows)", xlabel="distance of the two visible words")
+axes[0].set_ylabel("probability of the true word")
+axes[1].legend(fontsize=8)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_two_neighbours.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NEIGHBOURS</pre>
+
+</details>
+
+What do two words tell the model, and from how far away?
+
+<details><summary>Answer</summary>
+
+@@NEIGHBOURS@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Write your own text and put `__` wherever you like. Can you build a text in which the model starts in the middle, or one with two starting points? What happens to the last blank between two known pieces?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_text = "Tom had a red ball . __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ and they went home happy ."
+
+pieces = my_text.split()
+assert len(pieces) <= story.SLOTS, f"The model has {story.SLOTS} slots, and your text has {len(pieces)} words."
+mine = t.zeros(1, story.SLOTS, dtype=t.long)
+for slot, piece in enumerate(pieces):
+    if piece != "__":
+        mine[0, slot] = stories.encode(piece)[0]
+written, when = fill_blanks(model, mine)
+print(stories.text(written[0]))
+story.draw_story(stories, written[0], when[0], "Your text, in the order in which it was written")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_your_text.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 1️⃣
+
+@@SUMMARY1@@
+
+So far a word that was written stayed. That was our loop's choice. What if a sampler may change its mind?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ When is a token decided?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Words that may be taken back
+
+In Part 1 a word stayed once it was written. Other samplers are less strict. They show a guess for *every* blank, hide the weakest guesses again, and ask once more. With such a sampler a digit can appear, vanish and come back. So when a token is on the page, has the model decided?
+
+To find out, we need a task where we know the right answer. The prefix is two digits `[a, b]`, and the model has to complete `[a, b, a, a, b, b]`. For `[3, 7]` the answer is `[3, 7, 3, 3, 7, 7]`. There are 100 prefixes. We'll train on 80 and test on the other 20.
+
+First we need the way in: how to hide tokens. A **schedule** gives a masking probability for each noise level, from a little to everything.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def linear_mask_schedule(
+    num_steps: int,
+    *,
+    mask_token_id: int,
+    min_mask_prob: float = 0.0,
+    max_mask_prob: float = 1.0,
+) -> DiscreteDiffusionSchedule:
+    if num_steps <= 0:
+        raise ValueError("num_steps must be positive.")
+    if not 0 <= min_mask_prob <= max_mask_prob <= 1:
+        raise ValueError("mask probabilities must satisfy 0 <= min <= max <= 1.")
+    return DiscreteDiffusionSchedule(
+        mask_probs=t.linspace(min_mask_prob, max_mask_prob, num_steps),
+        mask_token_id=mask_token_id,
+    )
+
+
+if MAIN:
+    schedule_preview = linear_mask_schedule(6, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
+    print("masking probability at noise levels 0 to 5:", [round(p, 2) for p in schedule_preview.mask_probs.tolist()])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `apply_forward_noising`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Draw one Bernoulli decision per token. The test includes the exact zero-noise and all-noise endpoints and a seeded mixed case.
-
-Common bug: drawing one random value per sequence produces all-clean or all-masked rows instead of mixed corruption patterns.
-
-<details><summary>Help - reveal a hint</summary>
-
-Broadcast one probability per batch item over the sequence dimension. Do not draw one mask decision for the whole sequence.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_forward_noising_extremes_and_seeded_masks` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def apply_forward_noising(
-    input_ids: t.Tensor,
-    timesteps: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
-    *,
-    generator: t.Generator | None = None,
-) -> NoisingResult:
-    if input_ids.ndim != 2:
-        raise ValueError("input_ids must have shape (batch, seq).")
-    if timesteps.shape != (input_ids.shape[0],):
-        raise ValueError("timesteps must have shape (batch,).")
-    if timesteps.min() < 0 or timesteps.max() >= schedule.num_steps:
-        raise ValueError("timesteps are out of range for schedule.")
-    probs = schedule.mask_probs.to(device=input_ids.device, dtype=t.float32)[timesteps]
-    random_values = t.rand(input_ids.shape, generator=generator, device=input_ids.device)
-    mask = random_values < probs[:, None]
-    noisy = input_ids.clone()
-    noisy[mask] = schedule.mask_token_id
-    return NoisingResult(noisy_tokens=noisy, mask=mask, timesteps=timesteps)
-```
-
-</details>
+`input_ids` has shape `(batch, seq)` and `timesteps` has shape `(batch,)`: one noise level per row, an index into `schedule.mask_probs`. Hide each token with the probability of its row, independently of all other tokens. Return a `NoisingResult` with the noisy tokens, the boolean `mask` (True where a token was hidden) and the timesteps. Leave the input as it was, and draw your random numbers with `generator`.
 '''
 
 # ! CELL TYPE: code
@@ -540,115 +965,42 @@ def apply_forward_noising(
 if MAIN:
     tests.test_forward_noising_extremes_and_seeded_masks(apply_forward_noising, linear_mask_schedule)
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+One random number per row would hide whole rows or nothing. What shape should your random numbers have, and what shape do the probabilities need so that the two can be compared?
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
 if MAIN:
     probe_tokens = t.arange(6).repeat(2000, 1)
-
-if MAIN:
     empirical = []
-
-if MAIN:
     for timestep in range(schedule_preview.num_steps):
         ts = t.full((len(probe_tokens),), timestep)
         gen = t.Generator().manual_seed(100 + timestep)
         empirical.append(apply_forward_noising(probe_tokens, ts, schedule_preview, generator=gen).mask.float().mean().item())
-
-if MAIN:
-    plt.figure(figsize=(6.5, 3.2))
-
-if MAIN:
-    plt.plot(schedule_preview.mask_probs, label="analytic", marker="o", color="#2a6f97")
-
-if MAIN:
-    plt.plot(empirical, label="empirical over 12,000 tokens", marker="x", color="#dd8452")
-
-if MAIN:
-    plt.xlabel("forward timestep")
-
-if MAIN:
-    plt.ylabel("masked fraction")
-
-if MAIN:
-    plt.title("Forward noising matches the analytic schedule")
-
-if MAIN:
-    plt.legend(frameon=False)
-
-if MAIN:
-    plt.grid(alpha=0.2)
-
-if MAIN:
-    plt.show()
+    print("share of 12,000 tokens that you hid:       ", [round(p, 2) for p in empirical])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Why do the two curves agree exactly at the last timestep but differ slightly at intermediate steps?
+Next come the pieces that you've built before in [1.1] and [0.3], so here they are ready-made:
 
-<details><summary>Expected figure</summary>
-
-![Analytic and empirical noising fractions](../../instructions/assets/diffusion_lm_noising_calibration.png)
-
-</details>
-
-<details><summary>Answer</summary>
-
-At step 5 the masking probability is one. All 12,000 tokens must be masked. At lower probabilities the
-observed fraction can fluctuate around the scheduled value because each token gets its own random draw.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - compute masked denoising loss
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Only corrupted positions contribute to the objective. Visible tokens are context; rewarding the model for copying them would inflate performance.
-
-The loss at each masked position is the cross-entropy of the true token under the model's prediction. [0.7 Foundations
-Toolkit, Part
-1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds
-cross-entropy from scratch if you want to go deeper.
-
-<details><summary>Help - reveal a hint</summary>
-
-Boolean-index all three tensors with `mask`, then call cross entropy on the selected logits and targets.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_masked_denoising_loss_uses_only_masked_positions` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def masked_denoising_loss(logits: t.Tensor, target_ids: t.Tensor, mask: t.Tensor) -> t.Tensor:
-    if logits.shape[:-1] != target_ids.shape or target_ids.shape != mask.shape:
-        raise ValueError("logits, target_ids, and mask shapes are incompatible.")
-    if not mask.any():
-        raise ValueError("masked_denoising_loss requires at least one masked token.")
-    return F.cross_entropy(logits[mask.bool()].float(), target_ids[mask.bool()].long())
-```
-
-</details>
+- `masked_denoising_loss`: cross-entropy on the hidden tokens only. Visible tokens don't count, because copying them is no achievement.
+- `copy_pair_dataset` and `conditional_suffix_noising`: all 100 rows, and noise that never touches the prefix.
+- `TinyConditionalDiffusionLM`: two Transformer layers without a causal mask. Unlike the story model it's told the noise level, through a time embedding.
+- `train_tiny_diffusion_model`: AdamW on all rows, with fresh noise at every step.
 '''
 
 # ! CELL TYPE: code
@@ -656,813 +1008,194 @@ def masked_denoising_loss(logits: t.Tensor, target_ids: t.Tensor, mask: t.Tensor
 # ! TAGS: []
 
 def masked_denoising_loss(logits: t.Tensor, target_ids: t.Tensor, mask: t.Tensor) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     if logits.shape[:-1] != target_ids.shape or target_ids.shape != mask.shape:
         raise ValueError("logits, target_ids, and mask shapes are incompatible.")
     if not mask.any():
         raise ValueError("masked_denoising_loss requires at least one masked token.")
     return F.cross_entropy(logits[mask.bool()].float(), target_ids[mask.bool()].long())
-    # END SOLUTION
 
-if MAIN:
-    tests.test_masked_denoising_loss_uses_only_masked_positions(masked_denoising_loss)
+
+def copy_pair_dataset(device: t.device) -> t.Tensor:
+    rows = []
+    for first in range(10):
+        for second in range(10):
+            rows.append([first, second, first, first, second, second])
+    return t.tensor(rows, dtype=t.long, device=device)
+
+def conditional_suffix_noising(
+    clean_tokens: t.Tensor,
+    schedule: DiscreteDiffusionSchedule,
+) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
+    timesteps = t.randint(1, schedule.num_steps, (clean_tokens.shape[0],), device=clean_tokens.device)
+    noising = apply_forward_noising(clean_tokens, timesteps, schedule)
+    noisy = noising.noisy_tokens.clone()
+    mask = noising.mask.clone()
+    noisy[:, :2] = clean_tokens[:, :2]
+    mask[:, :2] = False
+    no_suffix_mask = mask[:, 2:].sum(dim=1).eq(0)
+    if no_suffix_mask.any():
+        row_ids = no_suffix_mask.nonzero().flatten()
+        suffix_cols = t.randint(2, clean_tokens.shape[1], (row_ids.numel(),), device=clean_tokens.device)
+        noisy[row_ids, suffix_cols] = schedule.mask_token_id
+        mask[row_ids, suffix_cols] = True
+    return noisy, mask, timesteps
+
+
+class TinyConditionalDiffusionLM(nn.Module):
+    def __init__(
+        self,
+        *,
+        vocab_size: int = 11,
+        seq_len: int = 6,
+        num_steps: int = 6,
+        d_model: int = 96,
+    ) -> None:
+        super().__init__()
+        self.seq_len = seq_len
+        self.token_embed = nn.Embedding(vocab_size, d_model)
+        self.position_embed = nn.Embedding(seq_len, d_model)
+        self.time_embed = nn.Embedding(num_steps, d_model)
+        layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=4,
+            dim_feedforward=2 * d_model,
+            batch_first=True,
+            activation="gelu",
+        )
+        self.transformer = nn.TransformerEncoder(layer, num_layers=2)
+        self.unembed = nn.Linear(d_model, vocab_size)
+
+    def forward(self, input_ids: t.Tensor, timesteps: t.Tensor) -> t.Tensor:
+        positions = t.arange(self.seq_len, device=input_ids.device)
+        hidden = (
+            self.token_embed(input_ids)
+            + self.position_embed(positions)[None, :, :]
+            + self.time_embed(timesteps)[:, None, :]
+        )
+        return self.unembed(self.transformer(hidden))
+
+
+def train_tiny_diffusion_model(
+    model: TinyConditionalDiffusionLM,
+    train_tokens: t.Tensor,
+    schedule: DiscreteDiffusionSchedule,
+    *,
+    steps: int = 1200,
+    learning_rate: float = 2e-3,
+    seed: int = 5505,
+    record_every: int = 25,
+) -> dict[str, list[float] | list[int]]:
+    t.manual_seed(seed)
+    t.cuda.manual_seed_all(seed)
+    model.train()
+    optimizer = t.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
+    recorded_steps, losses = [], []
+    for step in range(steps):
+        noisy, mask, timesteps = conditional_suffix_noising(train_tokens, schedule)
+        loss = masked_denoising_loss(model(noisy, timesteps), train_tokens, mask)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        if step == 0 or (step + 1) % record_every == 0 or step + 1 == steps:
+            recorded_steps.append(step + 1)
+            losses.append(float(loss.detach().item()))
+    model.eval()
+    return {"steps": recorded_steps, "losses": losses}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - remask low-confidence tokens
+### Exercise - implement `confidence_remask` and `uniform_remask`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-For logits `(batch, length, vocab)`, compute entropy in nats at each position. In the confidence sampler, take
-the most likely token at each position and remask the least confident ones. In the uniform control, remask
-positions in the supplied tokens using the generator. Both mask `round(length * next_mask_fraction)` slots per
-row, using Python's rounding rule. Return a new token tensor and reject fractions outside `[0, 1]`.
-
-<details><summary>Help - reveal a hint</summary>
-
-Use `softmax(...).max(-1)` for confidence and `topk(..., largest=False)` for the positions to remask.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_confidence_remask_entropy_and_uniform_control` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def token_entropy(logits: t.Tensor) -> t.Tensor:
-    log_probs = F.log_softmax(logits.float(), dim=-1)
-    probs = log_probs.exp()
-    return -(probs * log_probs).sum(dim=-1)
-
-
-def confidence_remask(
-    logits: t.Tensor,
-    current_tokens: t.Tensor,
-    *,
-    mask_token_id: int,
-    next_mask_fraction: float,
-) -> t.Tensor:
-    if not 0 <= next_mask_fraction <= 1:
-        raise ValueError("next_mask_fraction must be in [0, 1].")
-    probs = F.softmax(logits.float(), dim=-1)
-    confidence, predictions = probs.max(dim=-1)
-    new_tokens = predictions.to(dtype=current_tokens.dtype)
-    num_to_mask = int(round(next_mask_fraction * current_tokens.shape[1]))
-    if num_to_mask == 0:
-        return new_tokens
-    low_conf = confidence.topk(k=num_to_mask, dim=-1, largest=False).indices
-    new_tokens.scatter_(1, low_conf, mask_token_id)
-    return new_tokens
-
-
-def uniform_remask(
-    tokens: t.Tensor,
-    *,
-    mask_token_id: int,
-    next_mask_fraction: float,
-    generator: t.Generator | None = None,
-) -> t.Tensor:
-    if not 0 <= next_mask_fraction <= 1:
-        raise ValueError("next_mask_fraction must be in [0, 1].")
-    num_to_mask = int(round(next_mask_fraction * tokens.shape[1]))
-    if num_to_mask == 0:
-        return tokens.clone()
-    scores = t.rand(tokens.shape, generator=generator, device=tokens.device)
-    chosen = scores.topk(k=num_to_mask, dim=-1, largest=False).indices
-    remasked = tokens.clone()
-    remasked.scatter_(1, chosen, mask_token_id)
-    return remasked
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def token_entropy(logits: t.Tensor) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    log_probs = F.log_softmax(logits.float(), dim=-1)
-    probs = log_probs.exp()
-    return -(probs * log_probs).sum(dim=-1)
-    # END SOLUTION
-
-def confidence_remask(
-    logits: t.Tensor,
-    current_tokens: t.Tensor,
-    *,
-    mask_token_id: int,
-    next_mask_fraction: float,
-) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if not 0 <= next_mask_fraction <= 1:
-        raise ValueError("next_mask_fraction must be in [0, 1].")
-    probs = F.softmax(logits.float(), dim=-1)
-    confidence, predictions = probs.max(dim=-1)
-    new_tokens = predictions.to(dtype=current_tokens.dtype)
-    num_to_mask = int(round(next_mask_fraction * current_tokens.shape[1]))
-    if num_to_mask == 0:
-        return new_tokens
-    low_conf = confidence.topk(k=num_to_mask, dim=-1, largest=False).indices
-    new_tokens.scatter_(1, low_conf, mask_token_id)
-    return new_tokens
-    # END SOLUTION
-
-def uniform_remask(
-    tokens: t.Tensor,
-    *,
-    mask_token_id: int,
-    next_mask_fraction: float,
-    generator: t.Generator | None = None,
-) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if not 0 <= next_mask_fraction <= 1:
-        raise ValueError("next_mask_fraction must be in [0, 1].")
-    num_to_mask = int(round(next_mask_fraction * tokens.shape[1]))
-    if num_to_mask == 0:
-        return tokens.clone()
-    scores = t.rand(tokens.shape, generator=generator, device=tokens.device)
-    chosen = scores.topk(k=num_to_mask, dim=-1, largest=False).indices
-    remasked = tokens.clone()
-    remasked.scatter_(1, chosen, mask_token_id)
-    return remasked
-    # END SOLUTION
-
-if MAIN:
-    tests.test_confidence_remask_entropy_and_uniform_control(confidence_remask, token_entropy, uniform_remask)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - make an oracle sampler work first
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Before training, use an oracle denoiser with a known target. Start with a batch of MASKs and call
-`model_fn(tokens, step)` for steps `num_steps - 1` down to `0`. At each positive step use the mask fraction
-at index `step - 1`. At step 0 keep the predictions without remasking. Use greedy predictions at temperature
-zero and sample with the supplied generator otherwise. At positive steps `confidence_remask` recomputes the
-highest-probability token from the logits, even if you sampled another token. Uniform remasking keeps the
-sampled proposals it leaves visible.
-
-Return the final tokens and one `DenoisingStepStats` per call, in call order. Record the step, the mask fraction
-after remasking, mean entropy of the unscaled logits and the fraction currently visible (`committed_fraction`).
-
-<details><summary>Help - reveal a hint</summary>
-
-Iterate through the schedule in reverse. At each non-final step, predict all tokens and remask according to the next lower noise fraction.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_oracle_diffusion_sampler_recovers_target` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def diffusion_sampler(
-    model_fn,
-    *,
-    shape: tuple[int, int],
-    schedule: DiscreteDiffusionSchedule,
-    temperature: float = 0.0,
-    remask: str = "confidence",
-    generator: t.Generator | None = None,
-    device: t.device | None = None,
-) -> tuple[t.Tensor, list[DenoisingStepStats]]:
-    if device is None:
-        device = schedule.mask_probs.device
-    tokens = t.full(shape, schedule.mask_token_id, dtype=t.long, device=device)
-    stats = []
-    for step in reversed(range(schedule.num_steps)):
-        logits = model_fn(tokens, step)
-        if temperature == 0.0:
-            predictions = logits.argmax(dim=-1)
-        else:
-            probs = F.softmax(logits.float() / temperature, dim=-1)
-            samples = t.multinomial(probs.reshape(-1, probs.shape[-1]), 1, generator=generator)
-            predictions = samples.reshape(tokens.shape)
-        if step == 0:
-            tokens = predictions.to(dtype=tokens.dtype)
-        else:
-            next_fraction = float(schedule.mask_probs[step - 1].item())
-            if remask == "confidence":
-                tokens = confidence_remask(
-                    logits,
-                    predictions,
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                )
-            elif remask == "uniform":
-                tokens = uniform_remask(
-                    predictions,
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                    generator=generator,
-                )
-            else:
-                raise ValueError("remask must be 'confidence' or 'uniform'.")
-        mask_fraction = tokens.eq(schedule.mask_token_id).float().mean().item()
-        stats.append(DenoisingStepStats(
-            step=step,
-            mask_fraction=mask_fraction,
-            mean_entropy=token_entropy(logits).mean().item(),
-            committed_fraction=1.0 - mask_fraction,
-        ))
-    return tokens, stats
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def diffusion_sampler(
-    model_fn,
-    *,
-    shape: tuple[int, int],
-    schedule: DiscreteDiffusionSchedule,
-    temperature: float = 0.0,
-    remask: str = "confidence",
-    generator: t.Generator | None = None,
-    device: t.device | None = None,
-) -> tuple[t.Tensor, list[DenoisingStepStats]]:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if device is None:
-        device = schedule.mask_probs.device
-    tokens = t.full(shape, schedule.mask_token_id, dtype=t.long, device=device)
-    stats = []
-    for step in reversed(range(schedule.num_steps)):
-        logits = model_fn(tokens, step)
-        if temperature == 0.0:
-            predictions = logits.argmax(dim=-1)
-        else:
-            probs = F.softmax(logits.float() / temperature, dim=-1)
-            samples = t.multinomial(probs.reshape(-1, probs.shape[-1]), 1, generator=generator)
-            predictions = samples.reshape(tokens.shape)
-        if step == 0:
-            tokens = predictions.to(dtype=tokens.dtype)
-        else:
-            next_fraction = float(schedule.mask_probs[step - 1].item())
-            if remask == "confidence":
-                tokens = confidence_remask(
-                    logits,
-                    predictions,
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                )
-            elif remask == "uniform":
-                tokens = uniform_remask(
-                    predictions,
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                    generator=generator,
-                )
-            else:
-                raise ValueError("remask must be 'confidence' or 'uniform'.")
-        mask_fraction = tokens.eq(schedule.mask_token_id).float().mean().item()
-        stats.append(DenoisingStepStats(
-            step=step,
-            mask_fraction=mask_fraction,
-            mean_entropy=token_entropy(logits).mean().item(),
-            committed_fraction=1.0 - mask_fraction,
-        ))
-    return tokens, stats
-    # END SOLUTION
-
-if MAIN:
-    tests.test_oracle_diffusion_sampler_recovers_target(diffusion_sampler, linear_mask_schedule)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - measure stable commitment
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-The first visible guess can later change. Given states `(steps, batch, seq)`, return one zero-based row index
-per token, with `-1` if no such row exists. `commitment_times` asks when the token first becomes visible.
-`stable_commitment_times` asks when it first matches the target and stays visible and correct through the end.
-Also implement edit distance with unit insert, delete and substitute costs. For the activation list, check the
-number of steps and that every tensor starts with dimensions `(batch, seq_len)`.
+The sampler shows a guess in every slot and then hides some of them again. Which ones?
 
-<details><summary>Help - reveal a hint</summary>
+- `confidence_remask(logits, current_tokens, ...)` writes the model's best guess into every slot, then hides the slots where the best guess has the lowest probability.
+- `uniform_remask(tokens, ...)` takes tokens as they are and hides slots at random. It hides the same number, so it's the control for *which* slots get hidden.
 
-Compute correctness at every row, reverse the time axis, take a cumulative AND, then reverse again.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_commitment_edit_distance_and_activation_trajectory` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def commitment_times(tokens_over_steps: t.Tensor, mask_token_id: int) -> t.Tensor:
-    if tokens_over_steps.ndim != 3:
-        raise ValueError("tokens_over_steps must have shape (steps, batch, seq).")
-    unmasked = tokens_over_steps.ne(mask_token_id)
-    any_unmasked = unmasked.any(dim=0)
-    first = unmasked.float().argmax(dim=0).long()
-    return t.where(any_unmasked, first, t.full_like(first, -1))
-
-
-def stable_commitment_times(
-    tokens_over_steps: t.Tensor,
-    target_tokens: t.Tensor,
-    mask_token_id: int,
-) -> t.Tensor:
-    if tokens_over_steps.ndim != 3:
-        raise ValueError("tokens_over_steps must have shape (steps, batch, seq).")
-    if target_tokens.shape != tokens_over_steps.shape[1:]:
-        raise ValueError("target_tokens must have shape (batch, seq).")
-    correct_and_visible = tokens_over_steps.eq(target_tokens.unsqueeze(0)) & tokens_over_steps.ne(mask_token_id)
-    stable = correct_and_visible.flip(0).cumprod(dim=0).bool().flip(0)
-    ever_stable = stable.any(dim=0)
-    first_stable = stable.float().argmax(dim=0).long()
-    return t.where(ever_stable, first_stable, t.full_like(first_stable, -1))
-
-
-def edit_distance(a: list[int], b: list[int]) -> int:
-    prev = list(range(len(b) + 1))
-    for i, token_a in enumerate(a, start=1):
-        cur = [i]
-        for j, token_b in enumerate(b, start=1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + int(token_a != token_b)))
-        prev = cur
-    return prev[-1]
-
-
-def validate_activation_trajectory(
-    activations: list[t.Tensor], *, expected_steps: int, batch: int, seq_len: int
-) -> bool:
-    if len(activations) != expected_steps:
-        return False
-    return all(act.shape[0] == batch and act.shape[1] == seq_len for act in activations)
-```
-
-</details>
+`logits` has shape `(batch, length, vocab)`. Both functions hide exactly `round(length * next_mask_fraction)` slots per row, with Python's `round`, and return new tokens of shape `(batch, length)`. Reject fractions outside `[0, 1]` with a `ValueError`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def commitment_times(tokens_over_steps: t.Tensor, mask_token_id: int) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if tokens_over_steps.ndim != 3:
-        raise ValueError("tokens_over_steps must have shape (steps, batch, seq).")
-    unmasked = tokens_over_steps.ne(mask_token_id)
-    any_unmasked = unmasked.any(dim=0)
-    first = unmasked.float().argmax(dim=0).long()
-    return t.where(any_unmasked, first, t.full_like(first, -1))
-    # END SOLUTION
-
-def stable_commitment_times(
-    tokens_over_steps: t.Tensor,
-    target_tokens: t.Tensor,
+def confidence_remask(
+    logits: t.Tensor,
+    current_tokens: t.Tensor,
+    *,
     mask_token_id: int,
+    next_mask_fraction: float,
 ) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    if tokens_over_steps.ndim != 3:
-        raise ValueError("tokens_over_steps must have shape (steps, batch, seq).")
-    if target_tokens.shape != tokens_over_steps.shape[1:]:
-        raise ValueError("target_tokens must have shape (batch, seq).")
-    correct_and_visible = tokens_over_steps.eq(target_tokens.unsqueeze(0)) & tokens_over_steps.ne(mask_token_id)
-    stable = correct_and_visible.flip(0).cumprod(dim=0).bool().flip(0)
-    ever_stable = stable.any(dim=0)
-    first_stable = stable.float().argmax(dim=0).long()
-    return t.where(ever_stable, first_stable, t.full_like(first_stable, -1))
+    if not 0 <= next_mask_fraction <= 1:
+        raise ValueError("next_mask_fraction must be in [0, 1].")
+    probs = F.softmax(logits.float(), dim=-1)
+    confidence, predictions = probs.max(dim=-1)
+    new_tokens = predictions.to(dtype=current_tokens.dtype)
+    num_to_mask = int(round(next_mask_fraction * current_tokens.shape[1]))
+    if num_to_mask == 0:
+        return new_tokens
+    low_conf = confidence.topk(k=num_to_mask, dim=-1, largest=False).indices
+    new_tokens.scatter_(1, low_conf, mask_token_id)
+    return new_tokens
     # END SOLUTION
 
-def edit_distance(a: list[int], b: list[int]) -> int:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    prev = list(range(len(b) + 1))
-    for i, token_a in enumerate(a, start=1):
-        cur = [i]
-        for j, token_b in enumerate(b, start=1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + int(token_a != token_b)))
-        prev = cur
-    return prev[-1]
-    # END SOLUTION
-
-def validate_activation_trajectory(
-    activations: list[t.Tensor], *, expected_steps: int, batch: int, seq_len: int
-) -> bool:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if len(activations) != expected_steps:
-        return False
-    return all(act.shape[0] == batch and act.shape[1] == seq_len for act in activations)
-    # END SOLUTION
-
-if MAIN:
-    tests.test_commitment_edit_distance_and_activation_trajectory(commitment_times, stable_commitment_times, edit_distance, validate_activation_trajectory)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - construct exact ground truth and protect the condition
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Enumerate all 100 digit pairs in order from `(0, 0)` to `(9, 9)`. Draw a timestep uniformly from 1 through
-`num_steps - 1` for each row and apply forward noising. Always keep the prefix visible. If a row has no masked
-suffix token, choose one suffix slot uniformly to mask. Return the noisy tokens, the boolean suffix mask with
-false entries at the prefix, and the timestep vector.
-
-<details><summary>Help - reveal a hint</summary>
-
-Generate `[a, b, a, a, b, b]` for every `a, b` in `range(10)`. Restore the first two tokens after general noising and clear their loss mask.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_copy_pair_dataset_and_conditional_suffix_noising` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def copy_pair_dataset(device: t.device) -> t.Tensor:
-    rows = []
-    for first in range(10):
-        for second in range(10):
-            rows.append([first, second, first, first, second, second])
-    return t.tensor(rows, dtype=t.long, device=device)
-
-
-def conditional_suffix_noising(
-    clean_tokens: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
-) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
-    timesteps = t.randint(1, schedule.num_steps, (clean_tokens.shape[0],), device=clean_tokens.device)
-    noising = apply_forward_noising(clean_tokens, timesteps, schedule)
-    noisy = noising.noisy_tokens.clone()
-    mask = noising.mask.clone()
-    noisy[:, :2] = clean_tokens[:, :2]
-    mask[:, :2] = False
-    no_suffix_mask = mask[:, 2:].sum(dim=1).eq(0)
-    if no_suffix_mask.any():
-        row_ids = no_suffix_mask.nonzero().flatten()
-        suffix_cols = t.randint(2, clean_tokens.shape[1], (row_ids.numel(),), device=clean_tokens.device)
-        noisy[row_ids, suffix_cols] = schedule.mask_token_id
-        mask[row_ids, suffix_cols] = True
-    return noisy, mask, timesteps
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def copy_pair_dataset(device: t.device) -> t.Tensor:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    rows = []
-    for first in range(10):
-        for second in range(10):
-            rows.append([first, second, first, first, second, second])
-    return t.tensor(rows, dtype=t.long, device=device)
-    # END SOLUTION
-
-def conditional_suffix_noising(
-    clean_tokens: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
-) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    timesteps = t.randint(1, schedule.num_steps, (clean_tokens.shape[0],), device=clean_tokens.device)
-    noising = apply_forward_noising(clean_tokens, timesteps, schedule)
-    noisy = noising.noisy_tokens.clone()
-    mask = noising.mask.clone()
-    noisy[:, :2] = clean_tokens[:, :2]
-    mask[:, :2] = False
-    no_suffix_mask = mask[:, 2:].sum(dim=1).eq(0)
-    if no_suffix_mask.any():
-        row_ids = no_suffix_mask.nonzero().flatten()
-        suffix_cols = t.randint(2, clean_tokens.shape[1], (row_ids.numel(),), device=clean_tokens.device)
-        noisy[row_ids, suffix_cols] = schedule.mask_token_id
-        mask[row_ids, suffix_cols] = True
-    return noisy, mask, timesteps
-    # END SOLUTION
-
-if MAIN:
-    tests.test_copy_pair_dataset_and_conditional_suffix_noising(copy_pair_dataset, conditional_suffix_noising, linear_mask_schedule)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - build the bidirectional denoiser
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Map token IDs `(batch, seq_len)` and timesteps `(batch,)` to logits `(batch, seq_len, vocab_size)`. Keep
-`self.seq_len` and name the three learned embeddings `token_embed`, `position_embed` and `time_embed`. The patching
-exercise needs to call these modules separately.
-
-Add the embeddings and send the full sequence through `transformer`, a two-layer `nn.TransformerEncoder` with
-four heads, feedforward width `2 * d_model`, GELU, `batch_first=True` and the remaining PyTorch defaults.
-Use a linear `unembed` at every position.
-
-<details><summary>Help - reveal a hint</summary>
-
-There is no causal mask. Information hiding comes from `MASK` tokens, while bidirectional attention lets visible context inform every missing position.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_tiny_conditional_diffusion_lm_forward_shape` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-class TinyConditionalDiffusionLM(nn.Module):
-    def __init__(
-        self,
-        *,
-        vocab_size: int = 11,
-        seq_len: int = 6,
-        num_steps: int = 6,
-        d_model: int = 96,
-    ) -> None:
-        super().__init__()
-        self.seq_len = seq_len
-        self.token_embed = nn.Embedding(vocab_size, d_model)
-        self.position_embed = nn.Embedding(seq_len, d_model)
-        self.time_embed = nn.Embedding(num_steps, d_model)
-        layer = nn.TransformerEncoderLayer(
-            d_model=d_model,
-            nhead=4,
-            dim_feedforward=2 * d_model,
-            batch_first=True,
-            activation="gelu",
-        )
-        self.transformer = nn.TransformerEncoder(layer, num_layers=2)
-        self.unembed = nn.Linear(d_model, vocab_size)
-
-    def forward(self, input_ids: t.Tensor, timesteps: t.Tensor) -> t.Tensor:
-        positions = t.arange(self.seq_len, device=input_ids.device)
-        hidden = (
-            self.token_embed(input_ids)
-            + self.position_embed(positions)[None, :, :]
-            + self.time_embed(timesteps)[:, None, :]
-        )
-        return self.unembed(self.transformer(hidden))
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-class TinyConditionalDiffusionLM(nn.Module):
-    # EXERCISE
-    # def __init__(
-    #     self, *, vocab_size: int = 11, seq_len: int = 6, num_steps: int = 6, d_model: int = 96
-    # ) -> None:
-    #     super().__init__()
-    #     raise NotImplementedError()
-
-    # def forward(self, input_ids: t.Tensor, timesteps: t.Tensor) -> t.Tensor:
-    #     raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    def __init__(
-        self,
-        *,
-        vocab_size: int = 11,
-        seq_len: int = 6,
-        num_steps: int = 6,
-        d_model: int = 96,
-    ) -> None:
-        super().__init__()
-        self.seq_len = seq_len
-        self.token_embed = nn.Embedding(vocab_size, d_model)
-        self.position_embed = nn.Embedding(seq_len, d_model)
-        self.time_embed = nn.Embedding(num_steps, d_model)
-        layer = nn.TransformerEncoderLayer(
-            d_model=d_model,
-            nhead=4,
-            dim_feedforward=2 * d_model,
-            batch_first=True,
-            activation="gelu",
-        )
-        self.transformer = nn.TransformerEncoder(layer, num_layers=2)
-        self.unembed = nn.Linear(d_model, vocab_size)
-
-    def forward(self, input_ids: t.Tensor, timesteps: t.Tensor) -> t.Tensor:
-        positions = t.arange(self.seq_len, device=input_ids.device)
-        hidden = (
-            self.token_embed(input_ids)
-            + self.position_embed(positions)[None, :, :]
-            + self.time_embed(timesteps)[:, None, :]
-        )
-        return self.unembed(self.transformer(hidden))
-    # END SOLUTION
-
-if MAIN:
-    tests.test_tiny_conditional_diffusion_lm_forward_shape(TinyConditionalDiffusionLM)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - train the denoiser
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Set the training seed, put the model in training mode and use full-batch AdamW with weight decay `1e-4`,
-suffix-only noising and masked loss. Return a dictionary of parallel lists `steps` and `losses`. Record the
-loss used for update 1, every multiple of `record_every` and the last update, counting each once. Leave the
-model in evaluation mode for sampling.
-
-<details><summary>Help - reveal a hint</summary>
-
-Use a fresh corruption each step, clear gradients before backward, and record detached scalar losses. The 32-example
-test batch should fall below 0.10 loss in 120 steps.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_tiny_training_loop_learns_copy_pair_batch` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def train_tiny_diffusion_model(
-    model: TinyConditionalDiffusionLM,
-    train_tokens: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
+def uniform_remask(
+    tokens: t.Tensor,
     *,
-    steps: int = 1200,
-    learning_rate: float = 2e-3,
-    seed: int = 5505,
-    record_every: int = 25,
-) -> dict[str, list[float] | list[int]]:
-    t.manual_seed(seed)
-    t.cuda.manual_seed_all(seed)
-    model.train()
-    optimizer = t.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
-    recorded_steps, losses = [], []
-    for step in range(steps):
-        noisy, mask, timesteps = conditional_suffix_noising(train_tokens, schedule)
-        loss = masked_denoising_loss(model(noisy, timesteps), train_tokens, mask)
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
-        if step == 0 or (step + 1) % record_every == 0 or step + 1 == steps:
-            recorded_steps.append(step + 1)
-            losses.append(float(loss.detach().item()))
-    model.eval()
-    return {"steps": recorded_steps, "losses": losses}
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def train_tiny_diffusion_model(
-    model: TinyConditionalDiffusionLM,
-    train_tokens: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
-    *,
-    steps: int = 1200,
-    learning_rate: float = 2e-3,
-    seed: int = 5505,
-    record_every: int = 25,
-) -> dict[str, list[float] | list[int]]:
+    mask_token_id: int,
+    next_mask_fraction: float,
+    generator: t.Generator | None = None,
+) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    t.manual_seed(seed)
-    t.cuda.manual_seed_all(seed)
-    model.train()
-    optimizer = t.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
-    recorded_steps, losses = [], []
-    for step in range(steps):
-        noisy, mask, timesteps = conditional_suffix_noising(train_tokens, schedule)
-        loss = masked_denoising_loss(model(noisy, timesteps), train_tokens, mask)
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
-        if step == 0 or (step + 1) % record_every == 0 or step + 1 == steps:
-            recorded_steps.append(step + 1)
-            losses.append(float(loss.detach().item()))
-    model.eval()
-    return {"steps": recorded_steps, "losses": losses}
+    if not 0 <= next_mask_fraction <= 1:
+        raise ValueError("next_mask_fraction must be in [0, 1].")
+    num_to_mask = int(round(next_mask_fraction * tokens.shape[1]))
+    if num_to_mask == 0:
+        return tokens.clone()
+    scores = t.rand(tokens.shape, generator=generator, device=tokens.device)
+    chosen = scores.topk(k=num_to_mask, dim=-1, largest=False).indices
+    remasked = tokens.clone()
+    remasked.scatter_(1, chosen, mask_token_id)
+    return remasked
     # END SOLUTION
 
 if MAIN:
-    tests.test_tiny_training_loop_learns_copy_pair_batch(train_tiny_diffusion_model, TinyConditionalDiffusionLM, copy_pair_dataset, linear_mask_schedule)
+    tests.test_confidence_remask_and_uniform_control(confidence_remask, uniform_remask)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - save the conditional denoising trajectory
+<details>
+<summary>Hint</summary>
+
+How do you get the positions of the `n` smallest numbers in each row, without a loop? For the random version, which numbers could you sort instead of the probabilities?
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `conditional_diffusion_sample`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
@@ -1471,79 +1204,25 @@ r'''
 > You should spend up to 20-25 minutes on this exercise.
 > ```
 
-Keep only the two-token prefix from the supplied rows and start with four MASKs. Predict every suffix
-position greedily on every call, even if it's already visible. Use the same reverse indices and rounded mask
-counts as in the oracle sampler, now with length four. Pass the supplied generator to the uniform control.
+Now the whole sampler. Keep the two-digit prefix and start with four MASKs. Then go through the reverse steps `num_steps - 1`, ..., `1`, `0`. At each step:
 
-Return the final rows `(batch, 6)`, a stack of complete rows `(steps, batch, 6)` **after** each update, a list
-of mean suffix entropies and a list of detached Transformer outputs `(batch, 6, d_model)` before unembedding.
-Keep all three histories in call order. Row 0 is the result of the highest reverse step.
+1. Run the model on the current row, with this step as its timestep.
+2. Take the best guess for **all four** suffix slots, also for those that are visible already.
+3. At step 0, you're done. At every other step, hide `schedule.mask_probs[step - 1]` of the four slots again, with `confidence_remask` or `uniform_remask` (pass the generator on).
 
-<details><summary>Help - reveal a hint</summary>
+You'll need the Transformer's hidden states later. So run the model in pieces: add the three embeddings, call `model.transformer` exactly once per step, and then `model.unembed`.
 
-Build logits explicitly from the model components so you can retain the Transformer output at every reverse step. Replace only the suffix after remasking.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_conditional_diffusion_sample_preserves_prefix_and_records_steps` passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def conditional_diffusion_sample(
-    model: TinyConditionalDiffusionLM,
-    prefixes_and_targets: t.Tensor,
-    schedule: DiscreteDiffusionSchedule,
-    *,
-    remask: str = "confidence",
-    generator: t.Generator | None = None,
-) -> tuple[t.Tensor, t.Tensor, list[float], list[t.Tensor]]:
-    current = t.full_like(prefixes_and_targets, schedule.mask_token_id)
-    current[:, :2] = prefixes_and_targets[:, :2]
-    trajectory, entropy_by_step, activations = [], [], []
-    for step in reversed(range(schedule.num_steps)):
-        timesteps = t.full((current.shape[0],), step, device=current.device, dtype=t.long)
-        hidden = (
-            model.token_embed(current)
-            + model.position_embed(t.arange(model.seq_len, device=current.device))[None, :, :]
-            + model.time_embed(timesteps)[:, None, :]
-        )
-        denoised_hidden = model.transformer(hidden)
-        logits = model.unembed(denoised_hidden)
-        activations.append(denoised_hidden.detach())
-        entropy_by_step.append(token_entropy(logits[:, 2:]).mean().item())
-        predictions = logits.argmax(dim=-1)
-        predictions[:, :2] = prefixes_and_targets[:, :2]
-        if step == 0:
-            current = predictions
-        else:
-            next_fraction = float(schedule.mask_probs[step - 1].item())
-            if remask == "confidence":
-                suffix = confidence_remask(
-                    logits[:, 2:], predictions[:, 2:],
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                )
-            elif remask == "uniform":
-                suffix = uniform_remask(
-                    predictions[:, 2:],
-                    mask_token_id=schedule.mask_token_id,
-                    next_mask_fraction=next_fraction,
-                    generator=generator,
-                )
-            else:
-                raise ValueError("remask must be 'confidence' or 'uniform'.")
-            current = t.cat([prefixes_and_targets[:, :2], suffix], dim=1)
-        trajectory.append(current.clone())
-    return current, t.stack(trajectory), entropy_by_step, activations
-```
-
-</details>
+Return four things: the final rows `(batch, 6)`, the rows **after** each step `(steps, batch, 6)`, a list with the mean entropy of the suffix guesses at each step (use `token_entropy`), and a list with the detached outputs of `model.transformer`. All of them start with the highest reverse step.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def token_entropy(logits: t.Tensor) -> t.Tensor:
+    """How unsure the model is in each slot, in nats: 0 if one token has all the probability."""
+    log_probs = F.log_softmax(logits.float(), dim=-1)
+    return -(log_probs.exp() * log_probs).sum(dim=-1)
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1609,17 +1288,37 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Signature result: learned structure versus shuffled supervision
+<details>
+<summary>Hint</summary>
 
-Train on 80 prefixes and test on the remaining 20. Both models have the same architecture, optimizer and
-training budget, with separate seeds. The control gets a fixed permutation of the 80 training suffixes.
-
-First hide the entire suffix and score the model's four guesses in one pass. Then run all six reverse steps.
-The suffix score counts individual digits out of 80, while exact match requires all four digits on a row.
-
-**Make a prediction first:** if the shuffled model's training loss falls, how many of the 20 unseen prefixes
-will it complete exactly?
+Which slice of the logits do the remasking functions need, so that the prefix can never be hidden? And what do you put back in front of the new suffix?
+</details>
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Does it learn the rule?
+
+We train two models of the same size, for the same number of steps. The second one is a control: its 80 training rows have their suffixes shuffled, so the prefix no longer tells you the suffix. (Each model has its own random seed.)
+
+We score the 20 prefixes that neither has seen. "Suffix digits" counts single digits, and "whole rows" needs all four to be right.
+
+**Make a prediction first:** the training loss of the shuffled model will fall, too. How many of the 20 new rows will it complete?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def stable_commitment_times(tokens_over_steps: t.Tensor, target_tokens: t.Tensor, mask_token_id: int) -> t.Tensor:
+    """The first row of the trajectory from which a token is visible and right, and stays so. -1 if there's none."""
+    right = tokens_over_steps.eq(target_tokens.unsqueeze(0)) & tokens_over_steps.ne(mask_token_id)
+    stable = right.flip(0).cumprod(dim=0).bool().flip(0)
+    first_stable = stable.float().argmax(dim=0).long()
+    return t.where(stable.any(dim=0), first_stable, t.full_like(first_stable, -1))
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1635,7 +1334,7 @@ def evaluate_model(model, heldout_tokens, schedule):
         logits = model(fully_masked, timesteps)
         heldout_loss = masked_denoising_loss(logits, heldout_tokens, suffix_mask).item()
         heldout_accuracy = logits.argmax(-1)[suffix_mask].eq(heldout_tokens[suffix_mask]).float().mean().item()
-        sampled, trajectory, entropy, activations = conditional_diffusion_sample(model, heldout_tokens, schedule)
+        sampled, trajectory, entropy, _ = conditional_diffusion_sample(model, heldout_tokens, schedule)
     return {
         "heldout_loss": heldout_loss,
         "heldout_accuracy": heldout_accuracy,
@@ -1647,16 +1346,11 @@ def evaluate_model(model, heldout_tokens, schedule):
         "suffix_accuracy_by_step": trajectory[:, :, 2:].eq(heldout_tokens[None, :, 2:]).float().mean((1, 2)).tolist(),
         "mask_fraction_by_step": trajectory[:, :, 2:].eq(schedule.mask_token_id).float().mean((1, 2)).tolist(),
         "stable_commitment": stable_commitment_times(trajectory, heldout_tokens, schedule.mask_token_id),
-        "activation_shape_ok": validate_activation_trajectory(
-            activations, expected_steps=schedule.num_steps, batch=heldout_tokens.shape[0], seq_len=6
-        ),
     }
 
 if MAIN:
     if RUN_COPY_WARMUP:
         # Exact split, full-batch training, and fixed seeds make this result reproducible.
-        if device.type == "cuda":
-            t.cuda.reset_peak_memory_stats()
         t.manual_seed(5505)
         t.cuda.manual_seed_all(5505)
         all_tokens = copy_pair_dataset(device)
@@ -1676,22 +1370,16 @@ if MAIN:
 
         main_result = evaluate_model(main_model, heldout_tokens, schedule)
         shuffled_result = evaluate_model(shuffled_model, heldout_tokens, schedule)
-        if device.type == "cuda":
-            t.cuda.synchronize()
-        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3 if device.type == "cuda" else 0.0
 
         assert main_result["exact_match"] >= 0.95
         assert shuffled_result["suffix_accuracy"] <= 0.25
-        assert main_result["activation_shape_ok"] and shuffled_result["activation_shape_ok"]
-        assert peak_vram_gb <= 24.0
 
         metrics = pd.DataFrame({
-            "metric": ["held-out masked accuracy", "sampler suffix accuracy", "sampler exact match"],
-            "trained grammar": [main_result["heldout_accuracy"], main_result["suffix_accuracy"], main_result["exact_match"]],
-            "shuffled-label training": [shuffled_result["heldout_accuracy"], shuffled_result["suffix_accuracy"], shuffled_result["exact_match"]],
+            "metric": ["suffix digits, one call", "suffix digits, six steps", "whole rows, six steps"],
+            "trained on the rule": [main_result["heldout_accuracy"], main_result["suffix_accuracy"], main_result["exact_match"]],
+            "trained on shuffled suffixes": [shuffled_result["heldout_accuracy"], shuffled_result["suffix_accuracy"], shuffled_result["exact_match"]],
         })
-        display(metrics.style.format({"trained grammar": "{:.3f}", "shuffled-label training": "{:.3f}"}))
-        print(f"peak VRAM: {peak_vram_gb:.3f} GB")
+        print(metrics.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1702,22 +1390,22 @@ if MAIN:
         timesteps = list(reversed(range(schedule.num_steps)))
         fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
 
-        axes[0, 0].plot(main_curve["steps"], main_curve["losses"], color="#2a6f97", lw=2.5, label="grammar")
-        axes[0, 0].plot(shuffled_curve["steps"], shuffled_curve["losses"], color="#c44e52", lw=2.5, label="shuffled labels")
+        axes[0, 0].plot(main_curve["steps"], main_curve["losses"], color="#2a6f97", lw=2.5, label="the rule")
+        axes[0, 0].plot(shuffled_curve["steps"], shuffled_curve["losses"], color="#c44e52", lw=2.5, label="shuffled suffixes")
         axes[0, 0].set_yscale("log")
-        axes[0, 0].set(title="Training objective", xlabel="optimizer step", ylabel="masked-token loss")
+        axes[0, 0].set(title="Training loss", xlabel="optimizer step", ylabel="masked-token loss")
         axes[0, 0].legend(frameon=False)
 
         x = np.arange(len(metrics))
-        axes[0, 1].bar(x - 0.18, metrics["trained grammar"], 0.36, color="#55a868", label="grammar")
-        axes[0, 1].bar(x + 0.18, metrics["shuffled-label training"], 0.36, color="#c44e52", label="shuffled labels")
+        axes[0, 1].bar(x - 0.18, metrics["trained on the rule"], 0.36, color="#55a868", label="the rule")
+        axes[0, 1].bar(x + 0.18, metrics["trained on shuffled suffixes"], 0.36, color="#c44e52", label="shuffled suffixes")
         axes[0, 1].set_ylim(0, 1.05)
-        axes[0, 1].set_xticks(x, ["masked", "suffix", "exact"])
-        axes[0, 1].set(title="Held-out behavior", ylabel="accuracy")
+        axes[0, 1].set_xticks(x, ["digits,\none call", "digits,\nsix steps", "whole rows,\nsix steps"])
+        axes[0, 1].set(title="20 new prefixes", ylabel="accuracy")
         axes[0, 1].legend(frameon=False)
 
-        axes[1, 0].plot(timesteps, main_result["entropy"], marker="o", color="#8172b2", label="grammar")
-        axes[1, 0].plot(timesteps, shuffled_result["entropy"], marker="o", color="#dd8452", label="shuffled labels")
+        axes[1, 0].plot(timesteps, main_result["entropy"], marker="o", color="#8172b2", label="the rule")
+        axes[1, 0].plot(timesteps, shuffled_result["entropy"], marker="o", color="#dd8452", label="shuffled suffixes")
         axes[1, 0].invert_xaxis()
         axes[1, 0].set(title="Uncertainty during denoising", xlabel="diffusion timestep", ylabel="mean suffix entropy")
         axes[1, 0].legend(frameon=False)
@@ -1750,53 +1438,25 @@ if MAIN:
 
         example = 0
         fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), constrained_layout=True)
-        trajectory_panel(axes[0], main_result["trajectory"][:, example], heldout_tokens[example], "Learned grammar")
-        trajectory_panel(axes[1], shuffled_result["trajectory"][:, example], heldout_tokens[example], "Shuffled-label control")
+        trajectory_panel(axes[0], main_result["trajectory"][:, example], heldout_tokens[example], "Trained on the rule")
+        trajectory_panel(axes[1], shuffled_result["trajectory"][:, example], heldout_tokens[example], "Trained on shuffled suffixes")
         fig.savefig(assets_dir / "diffusion_copy_trajectory.png", dpi=150)
         plt.show()
 
-        rows = []
-        for row, timestep in enumerate(timesteps):
-            rows.append({
-                "timestep": timestep,
-                "grammar trajectory": ["MASK" if x == 10 else int(x) for x in main_result["trajectory"][row, example].tolist()],
-                "shuffled trajectory": ["MASK" if x == 10 else int(x) for x in shuffled_result["trajectory"][row, example].tolist()],
-            })
-        display(pd.DataFrame(rows))
-        print("target:", heldout_tokens[example].tolist())
+        for name, result in (("the rule", main_result), ("shuffled suffixes", shuffled_result)):
+            print(f"trained on {name}")
+            for timestep, tokens in zip(timesteps, result["trajectory"][:, example].tolist()):
+                print(f"  after step {timestep}:", " ".join("_" if token == 10 else str(token) for token in tokens))
+        print("right answer:  ", " ".join(map(str, heldout_tokens[example].tolist())))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [html]
 
 r'''
-Look at the first heatmap row for the trained model. Gray means MASK, green means correct and red means
-wrong. Follow the first visible suffix digit down the next two rows. Does it stay visible?
-Our CUDA run starts with the prefix `[5, 4]`. A CPU run can draw a different split even with the same seed.
+<img src="media/diffusion_copy_training.png" width="1000">
 
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   timestep           grammar trajectory          shuffled trajectory
-0         5  [5, 4, MASK, 5, MASK, MASK]  [5, 4, MASK, 4, MASK, MASK]
-1         4  [5, 4, MASK, MASK, MASK, 4]  [5, 4, 4, MASK, MASK, MASK]
-2         3     [5, 4, 5, 5, MASK, MASK]     [5, 4, MASK, MASK, 4, 4]
-3         2     [5, 4, MASK, MASK, 4, 4]     [5, 4, MASK, 4, 4, MASK]
-4         1        [5, 4, 5, 5, MASK, 4]        [5, 4, 4, 4, 4, MASK]
-5         0           [5, 4, 5, 5, 4, 4]           [5, 4, 9, 9, 4, 5]
-target: [5, 4, 5, 5, 4, 4]</pre>
-
-| Metric | Trained grammar | Shuffled-label training |
-| --- | ---: | ---: |
-| Held-out masked accuracy | 1.000 | 0.062 |
-| Sampler suffix accuracy | 1.000 | 0.138 |
-| Sampler exact match | 1.000 | 0.000 |
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">peak VRAM: 0.040 GB</pre>
-
-This memory reading covers the copy experiment. You'll find both plots under this experiment in the solutions
-notebook. On your own run, `assets_dir` holds `diffusion_copy_controls.png` and `diffusion_copy_trajectory.png`.
-
-</details>
+<img src="media/diffusion_copy_trajectory.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1804,19 +1464,20 @@ notebook. On your own run, `assets_dir` holds `diffusion_copy_controls.png` and 
 # ! TAGS: []
 
 r'''
-What do the two training curves tell you about performance on unseen prefixes?
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_METRICS</pre>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COPY_TRACE</pre>
+
+On a CPU, the split and the numbers can differ.
+</details>
+
+Follow one digit down the left trajectory (grey is hidden, green is right, red is wrong). Does it stay on the page once it's there? And what does the falling red training curve tell you about new prefixes?
 
 <details><summary>Answer</summary>
 
-At step 5 the trained model shows a `5` at position 3. It masks that position again at step 4, shows `5` at
-step 3, then masks it once more. It stays correct from step 1 onwards. That's trajectory row 4, counting from
-zero. The bottom-right panel averages these row numbers over the 20 examples.
-
-The shuffled model ends with `[5, 4, 9, 9, 4, 5]`. It gets one suffix digit right. The falling red training
-curve is consistent with memorizing individual examples. Shuffling breaks the rule that would tell it which
-suffix belongs to a new prefix. Across the 20 held-out prefixes it gets none exactly right, while the model
-trained on the copy rule gets all 20.
-
+@@COPY@@
 </details>
 '''
 
@@ -1827,28 +1488,16 @@ trained on the copy rule gets all 20.
 r'''
 ## When is a token decided?
 
-The trajectory above shows *when* each token becomes visible. It doesn't show when the model *decides* it. A token
-could be settled at the step it is revealed, or the model could keep re-deriving it from the prefix until the very
-last step, and the picture would look the same.
+The trajectory shows *when* a digit is visible. It can't show when the model *decides* on it. A digit could be settled at the step where it appears. Or the model could work it out from the prefix again and again, until the last step. Both give the same picture.
 
-Try **activation patching across steps**. Run A and run B start with different values for both prefix
-digits. First check that their unpatched final answers differ at the position you want to test. Otherwise A
-already agrees with B there and you can't tell whether the patch changed the answer.
+**Activation patching** can tell the two apart. ([1.4.1] is built on it.) Take a run A and a run B whose prefixes differ in both digits. Run A again, and at one reverse step replace the Transformer's output at one position with the output that run B had there, at the same step. Everything else stays A. Does A's final digit at this position become B's?
 
-Now rerun A. At one reverse step replace the Transformer's output at one position, just before unembedding,
-with B's output at the same position and step. Does A's final token switch to B's?
+At the last step, 0, it has to: there the patched state goes straight into the final answer. So step 0 is our positive control. The question is how much *earlier* a patch works. We'll call the earliest step at which one patch sets the final digit the **decision step**. (That's our name, not a standard term.)
 
-At the last step, $t=0$, the patched logits directly determine the output. How much earlier can a single
-patch change the final answer? We'll call the earliest such step in sampling order the **decision step** for
-this experiment. It measures the effect of this intervention. A later correction could erase an earlier edit,
-even if the model used the edited token along the way.
+Two comparisons come with it:
 
-Check the dashed curves in the plot and the visibility column in the table.
-
-- **another position**: patch a position that copies the *other* prefix digit, and read this one. If the model kept positions separate, this should do nothing.
-- **already visible**: patch at steps after run A had already revealed the token. A sampler that never revisits a
-  revealed token would ignore this patch. Ours predicts every position again. The visibility column covers steps
-  4 through 1, omitting the all-MASK start and the last call where we directly set the output.
+- **another position:** patch a slot that copies the *other* prefix digit. That should do nothing here.
+- **a hand-built copier** with no training. In a hidden slot it copies the prefix, and whatever is visible it copies back. So we know its answer in advance: a token that stays visible is decided.
 '''
 
 # ! CELL TYPE: markdown
@@ -1859,23 +1508,17 @@ r'''
 ### Exercise - implement `patch_across_steps`
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
-Write `patch_across_steps(model, run_a, run_b, schedule, position=..., step=...)`. Sample run B with
-`conditional_diffusion_sample` and keep its per-step hidden states (the fourth return value). Then sample run A again
-with a forward hook on `model.transformer` that replaces the output at `position` with run B's, but only on the
-transformer call for reverse step `step`. Return one boolean per example: does A's final token at `read_position` (by
-default, `position`) equal B's final token there?
+1. Sample run B with `conditional_diffusion_sample`, and keep its hidden states (the fourth return value).
+2. Sample run A again, with a forward hook on `model.transformer`. On the one call that belongs to reverse step `step`, the hook replaces the output at `position` with run B's.
+3. Return one boolean per example: is A's final token at `read_position` the same as B's? (`read_position` is `position`, unless you're told otherwise.)
 
-Use the same generator seed for every sampling call, so uniform remasking picks the same slots in both runs. Remove
-the hook afterwards, even if sampling raises.
-
-The test uses a hand-built copier with no learned weights, whose reveal order we know: patching sets the final token
-exactly from the step at which a position is revealed.
+Give every sampling call a fresh generator with the same `seed`, so that random remasking hides the same slots in both runs. Remove the hook afterwards, even if sampling fails.
 '''
 
 # ! CELL TYPE: code
@@ -1941,9 +1584,7 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-The sampler calls `model.transformer` once per reverse step, from `num_steps - 1` down to 0, so reverse step `step` is
-call number `num_steps - 1 - step`. Count calls in the hook with a `nonlocal` counter, and return a modified *clone*
-of the output from the hook to replace it.
+The sampler calls `model.transformer` once per reverse step and starts with the highest. How can a hook know which call it's in? And what happens to the model's output if a hook returns something?
 </details>
 
 <details><summary>Help - why the transformer's output and not its input?</summary>
@@ -1960,12 +1601,7 @@ same call.
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** look at the first row of your trained model's trajectory. Pick a suffix digit already
-visible there. If you patch its state on the next call (reverse step 4), will its final value follow B?
-
-We'll compare your trained model with the hand-built copier, which copies back every visible digit. The two
-models can produce the same answer using different information. We'll check that each unpatched pair differs
-at every suffix position before counting a match to B as a change.
+**Make a prediction first:** look at your trained model's trajectory again, and pick a digit that's visible after the first step. If you patch it on the next call (reverse step 4), will its final value follow run B?
 '''
 
 # ! CELL TYPE: code
@@ -2047,20 +1683,23 @@ if MAIN:
         patch_table = pd.DataFrame(rows)
         print(patch_table.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
 
-        fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True, constrained_layout=True)
-        colors = ["#4c72b0", "#55a868", "#dd8452", "#c44e52"]
-        for ax, (name, study) in zip(axes, studies.items()):
-            for position, color in zip(range(2, 6), colors):
-                ax.plot(study["steps"], follows_rate(study["flips"], position, study["steps"]),
-                        marker="o", color=color, label=f"position {position}")
-                ax.plot(study["steps"], follows_rate(study["control_flips"], position, study["steps"]),
-                        ls="--", color=color, alpha=0.6)
-            ax.plot([], [], ls="--", color="gray", label="control: other digit patched")
-            ax.invert_xaxis()
-            ax.set(title=f"{name}: one patch sets the final token?", xlabel="reverse step patched (left = earliest)",
-                   ylim=(-0.05, 1.05))
-        axes[0].set_ylabel("fraction of held-out pairs following run B")
-        axes[1].legend(frameon=False, fontsize=8)
+        fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), constrained_layout=True)
+        def rates(study, kind):  # (position, step): how often one patch sets the final digit
+            return np.array([follows_rate(study[kind], position, study["steps"]) for position in range(2, 6)])
+
+        trained = studies["your trained model"]
+        panels = {name: rates(study, "flips") for name, study in studies.items()}
+        panels["control: your model,\nother digit patched"] = rates(trained, "control_flips")
+        for ax, (name, grid) in zip(axes, panels.items()):
+            image = ax.imshow(grid, vmin=0, vmax=1, cmap="Blues", aspect="auto")
+            study = studies.get(name, trained)
+            for row in range(4):
+                column = schedule.num_steps - 1 - study["first_reveal"][:, row].float().mean().item()
+                ax.plot([column, column], [row - 0.4, row + 0.4], color="#dd8452", lw=4, label="first visible (mean)" if row == 0 else None)
+            ax.set(title=name, xlabel="reverse step patched", xticks=range(6), xticklabels=study["steps"], yticks=range(4), yticklabels=[f"slot {p}" for p in range(2, 6)])
+        axes[0].legend(fontsize=8, loc="lower left")
+        fig.colorbar(image, ax=axes, label="final digit follows run B")
+        fig.suptitle("When does one patch set the final digit? (step 0 has to work: it writes the answer)")
         plt.show()
 
 # ! CELL TYPE: markdown
@@ -2078,34 +1717,15 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">             model  position  mean first reveal  mean decision step  follows B, patched while visible  follows B, other digit patched
-your trained model         2               2.90                0.00                              0.00                            0.00
-your trained model         3               3.30                0.00                              0.00                            0.00
-your trained model         4               3.20                0.00                              0.00                            0.00
-your trained model         5               4.00                0.00                              0.00                            0.00
- hand-built copier         2               5.00                5.00                              1.00                            0.00
- hand-built copier         3               3.00                3.00                              1.00                            0.00
- hand-built copier         4               1.00                1.00                               NaN                            0.00
- hand-built copier         5               0.00                0.00                               NaN                            0.00</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PATCH_TABLE</pre>
 
 </details>
 
-How early could you change the trained model's final answer? Compare the solid curves with the dashed controls.
+Each row of a panel is one slot, and time runs from left to right. The orange bar marks when the digit first becomes visible, on average. How early can you change the final digit of your trained model?
 
 <details><summary>Answer</summary>
 
-**In our trained model, only the last patch worked.** The first reveals averaged around reverse steps 3 to 4,
-but the mean decision step was 0 at every position. Even when the input already showed a digit, patching it
-before the last step never made the final token follow B.
-
-**In the hand-built copier, a patch worked as soon as the digit appeared.** It copies back whatever stays
-visible. Positions 2 through 5 first appeared at steps 5, 3, 1 and 0, and those were also their decision steps.
-The two `NaN` entries mean there was no qualifying patch. For positions 4 and 5, none of the calls at steps
-4 through 1 started with that digit visible.
-
-Neither model switched to B when we patched a position that copies the other digit. In training, a visible suffix
-digit always agrees with the prefix. The trained model could recover that digit from the prefix after a patch,
-or use another copy of the digit. One failed patch can't distinguish those explanations.
+@@PATCH@@
 </details>
 '''
 
@@ -2114,11 +1734,9 @@ or use another copy of the digit. One failed patch can't distinguish those expla
 # ! TAGS: []
 
 r'''
-## Try It Yourself
+## Try it yourself
 
-Change the prefix, remasking rule, or seed. Predict which suffix positions will stabilize first, then rerun the cell.
-Uniform remasking has the same mask budget but ignores confidence; treat its result as a baseline and only call it a
-failed control if the measured metrics actually deteriorate.
+Change the prefix, the rule for hiding or the seed. Can you find a run in which a *wrong* digit appears and is put right later?
 '''
 
 # ! CELL TYPE: code
@@ -2127,7 +1745,7 @@ failed control if the measured metrics actually deteriorate.
 
 if MAIN:
     if RUN_COPY_WARMUP:
-        # Try It Yourself: change these values, then rerun this cell.
+        # Change these values, then run the cell again.
         play_a, play_b = 8, 1
         play_remask = "confidence"  # compare with "uniform"
         play_seed = 17
@@ -2141,14 +1759,8 @@ if MAIN:
                 remask=play_remask,
                 generator=play_generator,
             )
-        play_rows = []
-        for row, timestep in enumerate(timesteps):
-            play_rows.append({
-                "timestep": timestep,
-                "tokens": ["MASK" if x == 10 else int(x) for x in play_trajectory[row, 0].tolist()],
-                "mean suffix entropy": play_entropy[row],
-            })
-        display(pd.DataFrame(play_rows).style.format({"mean suffix entropy": "{:.4f}"}))
+        for timestep, tokens in zip(timesteps, play_trajectory[:, 0].tolist()):
+            print(f"after step {timestep}:", " ".join("_" if token == 10 else str(token) for token in tokens))
         print("target:", play_target[0].tolist())
         print("output:", play_output[0].tolist())
 
@@ -2159,30 +1771,13 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">target: [8, 1, 8, 8, 1, 1]
-output: [8, 1, 8, 8, 1, 1]</pre>
-
-At the default settings the `8` at position 3 is already visible at step 5, disappears at step 4 and
-becomes stably correct at step 1.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_COPY</pre>
 
 </details>
 
-<details><summary>Bonus: anomaly hunting</summary>
+## Summary of 2️⃣
 
-- Search all 100 prefixes for the latest stable commitment time.
-- Compare confidence and uniform remasking over ten seeds with the same mask budget.
-- Compare prefix pairs where the two digits are equal with pairs where they differ. Does either group
-  stabilize earlier on average?
-- Find prefixes where a token becomes correct, is remasked, and later recommits.
-- Replace stable commitment with first-visible time and quantify how often the simpler metric lies.
-
-</details>
-
-## Summary of 1️⃣
-
-The training curves both fell, yet only one model copied new prefixes reliably. A digit could appear early
-without an early patch setting its final value. With the hand-built copier the first reveal and the first
-effective patch coincided. What would change if the sampler itself kept every revealed token fixed?
+@@SUMMARY2@@
 '''
 
 # ! CELL TYPE: markdown
@@ -2190,7 +1785,7 @@ effective patch coincided. What would change if the sampler itself kept every re
 # ! TAGS: []
 
 r'''
-# 2️⃣ Finite text diffusion
+# 3️⃣ Build a text diffusion model
 '''
 
 # ! CELL TYPE: markdown
@@ -2198,25 +1793,15 @@ r'''
 # ! TAGS: []
 
 r'''
-## Part B — absorbing diffusion on real token strings
+## From one word per call to many
 
-The copy model supplied a timestep embedding and used an iterative remasking
-heuristic. Now derive a finite absorbing process. Each clean target token stays
-unchanged or becomes MASK; a forward trajectory never returns from MASK.
-At level $k$, its masking probability is $p_k=k/T$. The conditioning prefix is
-never eligible for corruption.
+The story model needed 24 calls for 24 blanks. A left-to-right model with a cache needs 24 calls, too, and each of its calls is cheaper. If diffusion is to be of any use for speed, it has to fill in several blanks per call. Can it?
 
-Every sequence has 40 context slots and 24 target slots. The context contains
-BOS, the question, padding and SEP. All 24 target slots are eligible and valid
-attention keys, including EOS and any clean PAD fill. At generation time all
-24 start as MASK. We never hand the model the answer length through an attention
-mask. During training some clean fill tokens can be revealed by noising; that
-is part of this declared conditional distribution.
+For that we need the theory behind the game of hiding and guessing. It's called **absorbing diffusion**: a token stays as it is or becomes MASK, and what's hidden stays hidden. With $T$ noise levels, a token is hidden at level $k$ with probability $p_k = k/T$.
 
-Our second model is a time-independent denoiser: it observes the masked
-configuration but receives no timestep embedding. The training bound below is
-valid for this choice. You could test an explicit time embedding in a separate experiment.
-The tokenizer and data I/O are supplied. You implement the model and method.
+Writing goes the other way, from level $t$ to a lower level $s$. A token that's visible stays. A token that's hidden at level $t$ was already hidden at level $s$ with probability $p_s/p_t$. (Of the tokens hidden at level $t$, that share was hidden earlier.) So it stays hidden with that probability. Otherwise it's revealed, and the model says what it is.
+
+From here on `mask_id` can be any number, and `eligible` marks the slots that the model has to fill. Everything else is given.
 '''
 
 # ! CELL TYPE: code
@@ -2226,289 +1811,37 @@ The tokenizer and data I/O are supplied. You implement the model and method.
 from tokenizers import Tokenizer
 
 from part8_diffusion_language_models import text_data
-
 from part8_diffusion_language_models import text_diffusion_tests as diffusion_checks
-
 from part8_diffusion_language_models import text_model_tests as model_checks
-
 from part8_diffusion_language_models import text_training_tests as training_checks
+from part8_diffusion_language_models.text_data import CONTEXT_SLOTS, EOS_ID, MASK_ID, PAD_ID, TARGET_SLOTS
+from part8_diffusion_language_models.tensor_plumbing import prepare_text_tensors
 
-from part8_diffusion_language_models import text_evaluation_tests as evaluation_checks
-
-from part8_diffusion_language_models.text_data import CONTEXT_SLOTS, TARGET_SLOTS, PAD_ID, MASK_ID, BOS_ID, SEP_ID, EOS_ID
-
-from part8_diffusion_language_models.tensor_plumbing import tensor_digest, prepare_text_tensors
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - mask targets without revealing the answer length
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return `(corrupted, selected)` for integer tokens `(B,L)`, boolean eligibility
-`(B,L)` and one probability `(B,)` per example. Draw independent Bernoulli masks
-on the token device using the supplied generator. Validate shape, range and
-clean-target assumptions. Neither context nor the caller's input may change.
-
-<details><summary>Help — work through the shapes</summary>
-
-Broadcast probabilities along positions. Intersect the random draw with
-eligibility before calling `masked_fill`; counting PAD is not an eligibility rule.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Conditioning identity, empirical noising and seed checks passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def mask_targets(tokens: t.Tensor, eligible: t.Tensor, probability: t.Tensor,
-                 mask_id: int, *, generator: t.Generator | None = None):
-    """Corrupt eligible positions only, without using target length as a mask."""
-    if tokens.ndim != 2 or eligible.shape != tokens.shape or eligible.dtype != t.bool:
-        raise ValueError("tokens and boolean eligibility must have shape (batch, positions)")
-    if probability.shape != (tokens.shape[0],) or not ((0 <= probability) & (probability <= 1)).all():
-        raise ValueError("one probability in [0,1] per example is required")
-    if tokens[eligible].eq(mask_id).any():
-        raise ValueError("clean targets cannot contain MASK")
-    selected = eligible & (t.rand(tokens.shape, device=tokens.device, generator=generator) < probability[:, None])
-    return tokens.masked_fill(selected, mask_id), selected
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def mask_targets(tokens: t.Tensor, eligible: t.Tensor, probability: t.Tensor,
-                 mask_id: int, *, generator: t.Generator | None = None):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Corrupt eligible positions only, without using target length as a mask."""
-    if tokens.ndim != 2 or eligible.shape != tokens.shape or eligible.dtype != t.bool:
-        raise ValueError("tokens and boolean eligibility must have shape (batch, positions)")
-    if probability.shape != (tokens.shape[0],) or not ((0 <= probability) & (probability <= 1)).all():
-        raise ValueError("one probability in [0,1] per example is required")
-    if tokens[eligible].eq(mask_id).any():
-        raise ValueError("clean targets cannot contain MASK")
-    selected = eligible & (t.rand(tokens.shape, device=tokens.device, generator=generator) < probability[:, None])
-    return tokens.masked_fill(selected, mask_id), selected
-    # END SOLUTION
-
-if MAIN:
-    diffusion_checks.test_target_masking(mask_targets)
+# Ready-made: hide eligible slots, draw one token per slot, and the entropy of each slot's distribution.
+from part8_diffusion_language_models.text_diffusion_methods import categorical_tokens, entropy_from_probs, mask_targets
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - derive the finite variational objective
+### Exercise - implement the reverse step
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 25-35 minutes on this exercise.
+> You should spend up to 15-20 minutes on this exercise.
 > ```
 
-For a masked token at step $k$, the exact posterior reveals its clean value
-at step $k-1$ with probability $1/k$. Its conditional KL is therefore clean-token
-cross entropy divided by $k$. Sampling $k$ uniformly multiplies this by $T$:
+`clean_prediction_probs(logits, mask_id, temperature)` turns scores into probabilities for real words. MASK isn't a word, so its probability is exactly 0. At temperature 0, the best word gets probability 1. Don't change the logits that you were given.
 
-$$\widehat{\mathcal L}=\frac1B\sum_b\frac{1}{|E_b|}\sum_{i\in E_b}
-\mathbf1[x_{k,i}=\mathrm{MASK}]\frac{T}{k_b}
-[-\log f_\theta(x_k)_{i,x_{0,i}}].$$
+`absorbing_reverse_probs(clean_probs, current, p_t, p_s, mask_id)` returns the distribution of every token at the lower noise level $s$, with shape `(batch, length, vocab)`:
 
-At $k=1$ this is the reconstruction term; at $k=T$ the all-mask prior matches
-exactly. Visible-token KL is zero because the reverse kernel copies them.
-Exclude MASK from the clean vocabulary and normalize by **all eligible slots**,
-even on a sampled row with no masked tokens. A zero-mask row contributes a
-finite zero loss and zero gradient. This is a finite-step bound, not a claim
-that its number is directly comparable with AR perplexity.
+- A visible token keeps its value with probability 1.
+- A hidden token stays hidden with probability $p_s/p_t$. The rest of the probability is shared out as in `clean_probs`.
 
-<details><summary>Help — work through the shapes</summary>
-
-Set the MASK logit to negative infinity on a copy, then compute clean NLL.
-Use `where(masked, nll, 0)` before weighting. Dividing by the random mask count
-would change the estimator. The tiny exhaustive oracle enumerates the forward
-chain and checks both the scalar bound and every logit derivative.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Enumerated forward-chain bound and exact gradient agree!
-Zero-mask gradients and all-target normalization passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def finite_diffusion_loss(logits: t.Tensor, clean: t.Tensor, corrupted: t.Tensor,
-                          eligible: t.Tensor, steps: t.Tensor, total_steps: int,
-                          mask_id: int):
-    """Unbiased single-time estimator of the finite absorbing variational bound.
-
-    At masked x_k, q(x_{k-1}|x_k,x_0) reveals x_0 with probability 1/k.
-    Unmasked states are copied exactly and incur zero KL. Averaging uniformly
-    sampled k multiplies the conditional KL by T. The k=1 term is reconstruction;
-    the all-mask prior at k=T matches exactly. Never divide by sampled mask count.
-    """
-    if logits.shape[:-1] != clean.shape or corrupted.shape != clean.shape or eligible.shape != clean.shape:
-        raise ValueError("token, logit and eligibility shapes disagree")
-    if eligible.dtype != t.bool or not eligible.any(dim=-1).all():
-        raise ValueError("each example needs a nonempty boolean target region")
-    if total_steps < 1 or steps.shape != (clean.shape[0],) or steps.dtype != t.long:
-        raise ValueError("steps must be an integer per-example vector")
-    if not ((steps >= 1) & (steps <= total_steps)).all():
-        raise ValueError("sample k uniformly from 1..T")
-    if clean[eligible].eq(mask_id).any() or not t.equal(clean[~eligible], corrupted[~eligible]):
-        raise ValueError("clean targets exclude MASK and conditioning must be unchanged")
-    if ((corrupted != clean) & (corrupted != mask_id)).any():
-        raise ValueError("this objective assumes absorbing MASK corruption")
-    clean_logits = logits.clone()
-    clean_logits[..., mask_id] = -t.inf
-    # Non-target context may itself use MASK as a literal conditioning symbol.
-    safe_targets = clean.masked_fill(~eligible, 0)
-    safe_targets = safe_targets.masked_fill(~eligible & safe_targets.eq(mask_id), (mask_id + 1) % logits.shape[-1])
-    nll = -clean_logits.log_softmax(-1).gather(-1, safe_targets[..., None]).squeeze(-1)
-    masked = eligible & corrupted.eq(mask_id)
-    weighted = t.where(masked, nll, 0.) * (total_steps / steps.to(logits.dtype))[:, None]
-    return (weighted.sum(-1) / eligible.sum(-1)).mean()
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def finite_diffusion_loss(logits: t.Tensor, clean: t.Tensor, corrupted: t.Tensor,
-                          eligible: t.Tensor, steps: t.Tensor, total_steps: int,
-                          mask_id: int):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Unbiased single-time estimator of the finite absorbing variational bound.
-
-    At masked x_k, q(x_{k-1}|x_k,x_0) reveals x_0 with probability 1/k.
-    Unmasked states are copied exactly and incur zero KL. Averaging uniformly
-    sampled k multiplies the conditional KL by T. The k=1 term is reconstruction;
-    the all-mask prior at k=T matches exactly. Never divide by sampled mask count.
-    """
-    if logits.shape[:-1] != clean.shape or corrupted.shape != clean.shape or eligible.shape != clean.shape:
-        raise ValueError("token, logit and eligibility shapes disagree")
-    if eligible.dtype != t.bool or not eligible.any(dim=-1).all():
-        raise ValueError("each example needs a nonempty boolean target region")
-    if total_steps < 1 or steps.shape != (clean.shape[0],) or steps.dtype != t.long:
-        raise ValueError("steps must be an integer per-example vector")
-    if not ((steps >= 1) & (steps <= total_steps)).all():
-        raise ValueError("sample k uniformly from 1..T")
-    if clean[eligible].eq(mask_id).any() or not t.equal(clean[~eligible], corrupted[~eligible]):
-        raise ValueError("clean targets exclude MASK and conditioning must be unchanged")
-    if ((corrupted != clean) & (corrupted != mask_id)).any():
-        raise ValueError("this objective assumes absorbing MASK corruption")
-    clean_logits = logits.clone()
-    clean_logits[..., mask_id] = -t.inf
-    # Non-target context may itself use MASK as a literal conditioning symbol.
-    safe_targets = clean.masked_fill(~eligible, 0)
-    safe_targets = safe_targets.masked_fill(~eligible & safe_targets.eq(mask_id), (mask_id + 1) % logits.shape[-1])
-    nll = -clean_logits.log_softmax(-1).gather(-1, safe_targets[..., None]).squeeze(-1)
-    masked = eligible & corrupted.eq(mask_id)
-    weighted = t.where(masked, nll, 0.) * (total_steps / steps.to(logits.dtype))[:, None]
-    return (weighted.sum(-1) / eligible.sum(-1)).mean()
-    # END SOLUTION
-
-if MAIN:
-    diffusion_checks.test_finite_loss_exact_bound_and_gradient(finite_diffusion_loss)
-
-if MAIN:
-    diffusion_checks.test_finite_loss_zero_masks_and_denominator(finite_diffusion_loss)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - predict clean tokens and normalize the reverse kernel
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-25 minutes on this exercise.
-> ```
-
-`clean_prediction_probs` removes MASK, then returns a softmax at temperature
-$\tau>0$ or a greedy point mass at $\tau=0$. For a current MASK and noise levels
-$0\le p_s\le p_t\le 1$ with $p_t>0$, assign clean mass $(1-p_s/p_t)f_\theta$ and MASK mass
-$p_s/p_t$. A visible token receives a point mass at its existing value.
-Return `(B,L,V)` normalized probabilities; do not mutate the input logits.
-
-<details><summary>Help — work through the shapes</summary>
-
-Write the two cases separately, then select by `current == mask_id`.
-The probability of staying MASK is a property of the schedule, not a prediction
-from the network. Check $p_s=0$ and $p_s=p_t$ before a general case.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">MASK exclusion, temperature and greedy prediction passed!
-Bayes reverse kernel, normalization and carry-over passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def clean_prediction_probs(logits: t.Tensor, mask_id: int, temperature: float):
-    """Exclude MASK from the clean distribution; temperature zero is greedy."""
-    if temperature < 0 or not 0 <= mask_id < logits.shape[-1]:
-        raise ValueError("temperature must be nonnegative and MASK must be in the vocabulary")
-    clean_logits = logits.clone()
-    clean_logits[..., mask_id] = -t.inf
-    if temperature == 0:
-        return F.one_hot(clean_logits.argmax(-1), logits.shape[-1]).to(logits.dtype)
-    return (clean_logits / temperature).softmax(-1)
-
-
-def absorbing_reverse_probs(clean_probs: t.Tensor, current: t.Tensor,
-                            p_t: float, p_s: float, mask_id: int):
-    """Exact normalized reverse kernel: clean mass 1-p_s/p_t, MASK mass p_s/p_t."""
-    if not 0 <= p_s <= p_t <= 1 or p_t == 0:
-        raise ValueError("require 0 <= p_s <= p_t <= 1 and p_t > 0")
-    if clean_probs.shape[:-1] != current.shape:
-        raise ValueError("probability and token shapes disagree")
-    reverse = clean_probs * (1 - p_s/p_t)
-    reverse = reverse.clone()
-    reverse[..., mask_id] = p_s/p_t
-    point_mass = F.one_hot(current, clean_probs.shape[-1]).to(clean_probs.dtype)
-    return t.where(current.eq(mask_id)[..., None], reverse, point_mass)
-```
-
-</details>
+Raise a `ValueError` for a negative temperature, and unless $0 \le p_s \le p_t \le 1$ and $p_t > 0$.
 '''
 
 # ! CELL TYPE: code
@@ -2548,303 +1881,54 @@ def absorbing_reverse_probs(clean_probs: t.Tensor, current: t.Tensor,
     return t.where(current.eq(mask_id)[..., None], reverse, point_mass)
     # END SOLUTION
 
+# HIDE
 if MAIN:
     diffusion_checks.test_clean_distribution(clean_prediction_probs)
 
 if MAIN:
     diffusion_checks.test_reverse_kernel_matches_bayes(absorbing_reverse_probs)
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def categorical_tokens(probs: t.Tensor, *, generator: t.Generator | None = None):
-    return t.multinomial(probs.flatten(0, -2), 1, generator=generator).reshape(probs.shape[:-1])
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - measure uncertainty, commitment and string errors
+<details>
+<summary>Hint</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-25 minutes on this exercise.
-> ```
-
-Implement Shannon entropy in nats with `0 log 0 = 0`; stable commitment from
-states `(K,B,L)`; unit-cost insert/delete/substitute edit distance; and a strict
-parenthesis grammar checker. Commitment is the first permanent match to the
-**final token**, not the first reveal and not evidence that the token is correct.
-A final MASK has commitment `-1`. Grammar validity rejects empty strings,
-non-parenthesis characters and any prefix with more closes than opens.
-
-**Edit distance** counts the fewest single-unit insertions, deletions and substitutions that turn one
-sequence into another. `kitten` → `sitting` takes 3: substitute k→s, substitute e→i, insert g. Here the
-units are characters or tokens, and a 0 means an exact match.
-
-<details><summary>Help — work through the shapes</summary>
-
-Find the last state differing from the final state, then add one. A dynamic
-program needs only the previous edit-distance row. For parentheses, update a
-running balance and fail at its first negative value.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Zero-probability entropy, edit distance and strict grammar checks passed!
-Stable commitment distinguishes initial reveals from later revisions!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def entropy_from_probs(probs: t.Tensor):
-    """0 log 0 = 0, including the excluded MASK entry and greedy distributions."""
-    return -t.special.xlogy(probs, probs).sum(-1)
-
-
-def stable_token_commitment(states: t.Tensor, mask_id: int):
-    """First state equal to the final token with no later revision; -1 if final MASK."""
-    if states.ndim != 3 or not states.shape[0]:
-        raise ValueError("states must have shape (steps, batch, positions)")
-    different = states.ne(states[-1:])
-    index = t.arange(states.shape[0], device=states.device)[:, None, None]
-    last_difference = t.where(different, index, -1).amax(0)
-    return t.where(states[-1].eq(mask_id), -1, last_difference+1)
-
-
-def levenshtein_distance(left, right):
-    """Unit insert/delete/substitute cost on the declared character or token units."""
-    previous = list(range(len(right)+1))
-    for i, a in enumerate(left, 1):
-        current = [i]
-        for j, b in enumerate(right, 1):
-            current.append(min(current[-1]+1, previous[j]+1, previous[j-1]+(a != b)))
-        previous = current
-    return previous[-1]
-
-
-def balanced_parentheses(text: str):
-    """Strict grammar score; non-parenthesis characters and early closing fail."""
-    balance = 0
-    if not text:
-        return False
-    for char in text:
-        if char not in "()":
-            return False
-        balance += 1 if char == "(" else -1
-        if balance < 0:
-            return False
-    return balance == 0
-```
-
+What should the result be for $p_s = 0$, and for $p_s = p_t$? Work out both by hand before you write the general case. And which value can you give a score so that softmax turns it into exactly 0?
 </details>
 '''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def entropy_from_probs(probs: t.Tensor):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """0 log 0 = 0, including the excluded MASK entry and greedy distributions."""
-    return -t.special.xlogy(probs, probs).sum(-1)
-    # END SOLUTION
-
-def stable_token_commitment(states: t.Tensor, mask_id: int):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """First state equal to the final token with no later revision; -1 if final MASK."""
-    if states.ndim != 3 or not states.shape[0]:
-        raise ValueError("states must have shape (steps, batch, positions)")
-    different = states.ne(states[-1:])
-    index = t.arange(states.shape[0], device=states.device)[:, None, None]
-    last_difference = t.where(different, index, -1).amax(0)
-    return t.where(states[-1].eq(mask_id), -1, last_difference+1)
-    # END SOLUTION
-
-def levenshtein_distance(left, right):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Unit insert/delete/substitute cost on the declared character or token units."""
-    previous = list(range(len(right)+1))
-    for i, a in enumerate(left, 1):
-        current = [i]
-        for j, b in enumerate(right, 1):
-            current.append(min(current[-1]+1, previous[j]+1, previous[j-1]+(a != b)))
-        previous = current
-    return previous[-1]
-    # END SOLUTION
-
-def balanced_parentheses(text: str):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Strict grammar score; non-parenthesis characters and early closing fail."""
-    balance = 0
-    if not text:
-        return False
-    for char in text:
-        if char not in "()":
-            return False
-        balance += 1 if char == "(" else -1
-        if balance < 0:
-            return False
-    return balance == 0
-    # END SOLUTION
-
-if MAIN:
-    diffusion_checks.test_entropy_and_text_metrics(entropy_from_probs, levenshtein_distance, balanced_parentheses)
-
-if MAIN:
-    diffusion_checks.test_stable_commitment_revisions(stable_token_commitment)
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement three samplers with temperature and blocks
+### Exercise - implement `sample_text_diffusion`
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 30-45 minutes on this exercise.
+> You should spend up to 30-40 minutes on this exercise.
 > ```
 
-Start every eligible slot at MASK. For each block, run the declared number
-of reverse steps while fixing earlier completed blocks and keeping future
-blocks masked. Ancestral sampling draws from your reverse probabilities.
-Uniform and confidence reveal rules instead propose values for currently
-masked slots and remask a fixed count `floor(block_width * p_s)` of those proposals.
-All three carry visible tokens forward unchanged.
+Start with every eligible slot at MASK, then count `k` down from `steps` to 1. At each step call `model_fn(tokens, p_t)` on all tokens, with `p_t = k / steps` and `p_s = (k - 1) / steps`. Three rules decide what happens to the hidden slots:
 
-For confidence, retain proposals with the largest **untempered model probability**.
-Sampling temperature controls which token is drawn. It must not turn every
-confidence into one at greedy temperature zero. Record predictive entropy from
-temperature-one probabilities, the pre-step mask and the actual input-token work.
+- **ancestral:** draw every slot from your `absorbing_reverse_probs`. How many get revealed is a matter of chance.
+- **confidence:** draw a word for each hidden slot, then hide the ones with the lowest probability again, until `floor(w * p_s)` of the `w` slots are hidden.
+- **uniform:** the same number, but chosen at random. It's the control for confidence.
 
-For each block count `k` down from `steps` to 1. Call `model_fn(tokens, p_t)` on the full `(B, L)` batch with
-`p_t = k / steps` and use `p_s = (k - 1) / steps` for the next state. Interpolate temperature linearly between
-the two endpoints, using the first for a single call. Return `(tokens, states, records)`.
+A word that's visible is never changed. (The loss doesn't train the model's scores for visible slots, so they can be anything.) For the confidence rule, use the probability at temperature **1**, whatever temperature you draw words with. Otherwise greedy drawing makes every word look certain.
 
-- `tokens` includes the context. With `C` calls, `states` has shape `(C + 1, B, L)`, starting with all targets masked.
-- Each call records `block` (zero-based), `p_t`, `p_s`, `temperature`, `model_calls` (running count starting at 1)
-  and `input_tokens` (this call only, including context).
-- For a block of width `w`, the trace adds `active_positions` of shape `(w,)` and `entropy` and `masked_before`
-  of shape `(B, w)`. With `record_trace=False` omit these three fields and return `None` for `states`. The tokens
-  and workload must stay the same.
+Two more options:
 
-<details><summary>Help — work through the shapes</summary>
+- `temperatures=(first, last)`: move from one to the other in equal steps.
+- `block_size`: finish the first `block_size` slots with all `steps`, then the next ones, while later blocks stay MASK. `None` means one block.
 
-Give already visible positions infinite retention priority, so they cannot
-be chosen for remasking. Their output logits were never supervised by the
-masked-only loss. `argsort(stable=True)` makes confidence ties reproducible.
-The adversarial oracle deliberately makes those visible-position logits wrong;
-another puts the most confident token on the right so a left-to-right fallback fails.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Live sampler context, completed-block identity and ancestral monotonicity passed!
-Actual temperature schedule and same-seed state parity passed!
-Adversarial visible-position predictions cannot rewrite any committed token!
-Greedy sampling preserves model confidence ordering and predictive entropy!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-@t.no_grad()
-def sample_text_diffusion(model_fn: Callable, conditioning: t.Tensor, eligible: t.Tensor,
-                          mask_id: int, *, steps: int, sampler: str = "ancestral",
-                          temperatures: tuple[float, float] = (1., 1.),
-                          block_size: int | None = None, generator: t.Generator | None = None,
-                          record_trace: bool = True):
-    """Generate actual states; fixed earlier blocks and context are never rewritten.
-
-    model_fn(tokens, noise_fraction) returns logits. The model is trained on
-    arbitrary masked subsets. Block generation treats completed earlier blocks
-    as conditioning; future blocks remain MASK. Confidence/uniform remasking
-    fills masked positions and remasks a fixed count of the newly proposed
-    tokens. Previously revealed tokens carry over: their prediction logits are
-    not supervised by the masked-only objective. The fixed-count rules differ
-    from the independent ancestral reverse probabilities.
-
-    Confidence and recorded entropy use the model distribution at temperature
-    one. Sampling temperature controls token draws, not the confidence scale;
-    otherwise greedy sampling makes every selected probability one and destroys
-    the confidence ordering as well as the uncertainty trace.
-    """
-    if steps < 1 or sampler not in {"ancestral", "confidence", "uniform"}:
-        raise ValueError("choose positive steps and an explicit sampler")
-    if eligible.shape != conditioning.shape or eligible.dtype != t.bool or conditioning.ndim != 2:
-        raise ValueError("conditioning and boolean eligibility must be two-dimensional")
-    if not t.equal(eligible, eligible[:1].expand_as(eligible)):
-        raise ValueError("this teaching sampler uses the same fixed target slots for every row")
-    positions = eligible[0].nonzero().flatten()
-    if not len(positions) or min(temperatures) < 0:
-        raise ValueError("need target slots and nonnegative temperatures")
-    block_size = len(positions) if block_size is None else block_size
-    if block_size < 1:
-        raise ValueError("block size must be positive")
-    tokens = conditioning.masked_fill(eligible, mask_id)
-    states = [tokens.detach().clone()] if record_trace else []
-    records = []
-    for block, active in enumerate(positions.split(block_size)):
-        for step in range(steps, 0, -1):
-            p_t, p_s = step/steps, (step-1)/steps
-            progress = (steps-step)/max(steps-1, 1)
-            temperature = temperatures[0] + progress*(temperatures[1]-temperatures[0])
-            logits = model_fn(tokens, p_t)
-            probabilities = clean_prediction_probs(logits[:, active], mask_id, temperature)
-            model_probabilities = clean_prediction_probs(logits[:, active], mask_id, 1.) if (sampler == "confidence" or record_trace) else None
-            previous = tokens[:, active].clone()
-            if sampler == "ancestral":
-                reverse = absorbing_reverse_probs(probabilities, previous, p_t, p_s, mask_id)
-                updated = categorical_tokens(reverse, generator=generator)
-            else:
-                proposed = categorical_tokens(probabilities, generator=generator)
-                was_masked = previous.eq(mask_id)
-                updated = t.where(was_masked, proposed, previous)
-                if sampler == "confidence":
-                    priority = model_probabilities.gather(-1, proposed[..., None]).squeeze(-1)
-                else:
-                    priority = t.rand(updated.shape, device=tokens.device, generator=generator)
-                priority = priority.masked_fill(~was_masked, t.inf)
-                count = int(len(active)*p_s)
-                remasked = priority.argsort(dim=-1, stable=True)[:, :count]
-                updated.scatter_(1, remasked, mask_id)
-            tokens[:, active] = updated
-            record = {"block": block, "p_t": p_t, "p_s": p_s, "temperature": temperature,
-                      "model_calls": len(records)+1, "input_tokens": tokens.numel()}
-            if record_trace:
-                record.update(active_positions=active.detach().clone(),
-                    entropy=entropy_from_probs(model_probabilities).detach().clone(),
-                    masked_before=previous.eq(mask_id).detach().clone())
-                states.append(tokens.detach().clone())
-            records.append(record)
-    return tokens, t.stack(states) if record_trace else None, records
-```
-
-</details>
+Return `(tokens, states, records)`. `states` has shape `(calls + 1, batch, length)` and starts with everything hidden. `records` has a dictionary per call with `block`, `p_t`, `p_s`, `temperature`, `model_calls` (1, 2, 3, ...) and `input_tokens` (how many tokens the model read in this call), and for the active slots `active_positions` `(w,)`, `entropy` and `masked_before`, both `(batch, w)`. With `record_trace=False`, leave out those three and return `None` for `states`.
 '''
 
 # ! CELL TYPE: code
@@ -2861,21 +1945,7 @@ def sample_text_diffusion(model_fn: Callable, conditioning: t.Tensor, eligible: 
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    """Generate actual states; fixed earlier blocks and context are never rewritten.
-
-    model_fn(tokens, noise_fraction) returns logits. The model is trained on
-    arbitrary masked subsets. Block generation treats completed earlier blocks
-    as conditioning; future blocks remain MASK. Confidence/uniform remasking
-    fills masked positions and remasks a fixed count of the newly proposed
-    tokens. Previously revealed tokens carry over: their prediction logits are
-    not supervised by the masked-only objective. The fixed-count rules differ
-    from the independent ancestral reverse probabilities.
-
-    Confidence and recorded entropy use the model distribution at temperature
-    one. Sampling temperature controls token draws, not the confidence scale;
-    otherwise greedy sampling makes every selected probability one and destroys
-    the confidence ordering as well as the uncertainty trace.
-    """
+    """Fill in all eligible slots in `steps` calls per block. model_fn(tokens, noise level) returns logits."""
     if steps < 1 or sampler not in {"ancestral", "confidence", "uniform"}:
         raise ValueError("choose positive steps and an explicit sampler")
     if eligible.shape != conditioning.shape or eligible.dtype != t.bool or conditioning.ndim != 2:
@@ -2927,6 +1997,7 @@ def sample_text_diffusion(model_fn: Callable, conditioning: t.Tensor, eligible: 
     return tokens, t.stack(states) if record_trace else None, records
     # END SOLUTION
 
+# HIDE
 if MAIN:
     diffusion_checks.test_diffusion_sampler_context_and_block_semantics(sample_text_diffusion)
 
@@ -2938,19 +2009,24 @@ if MAIN:
 
 if MAIN:
     diffusion_checks.test_confidence_and_entropy_survive_greedy_sampling(sample_text_diffusion)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Read the schedules before training
+<details>
+<summary>Hint</summary>
 
-In these three text samplers a reveal is irreversible. Extra steps change which partial answers the model sees
-before a reveal. They can't repair an earlier error. At a given step, confidence and uniform decoding keep
-the same number of slots masked but can choose different slots. Ancestral sampling draws independently at each
-masked position, so even the count can vary. At temperature zero the clean token is a greedy choice, while its
-reveal time can still be random. The entropy we record describes the model's distribution at temperature one.
+Visible slots must never be hidden again. If you sort the slots by how much you trust them, which value puts a visible slot safely at the end?
+</details>
+
+<details>
+<summary>Help - the confidence test fails, although my order looks right</summary>
+
+At temperature 0 the drawing probabilities are 0 and 1. Do you use them for the order as well?
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2958,73 +2034,100 @@ reveal time can still be random. The entropy we record describes the model's dis
 # ! TAGS: []
 
 r'''
-### Exercise - build attention that supports both experiments
+## How many calls does a story need?
+
+Your sampler works with the story model as it is. With 24 steps and the confidence rule it does what your loop from Part 1 did. With one step it fills in all 24 blanks at the same time, and no blank knows what the others will say.
+
+**Make a prediction first:** what goes wrong with the text if all the blanks are filled in at once? And is that a problem for `add 17 + 24 =`, too?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def write_stories(windows, steps, sampler):
+    # The first eight words of each window are given. Returns the finished windows.
+    eligible = t.ones_like(windows, dtype=t.bool)
+    eligible[:, :8] = False
+    generator = t.Generator().manual_seed(0)
+    words, _, records = sample_text_diffusion(lambda words, noise: model(words), windows, eligible, story.MASK, steps=steps,
+        sampler=sampler, temperatures=(0.0, 0.0), generator=generator, record_trace=False)
+    assert len(records) == steps
+    return words
+
+
+def same_word_twice(words):
+    # Of the 24 written slots, the share that repeats the word just before it.
+    return (words[:, 8:] == words[:, 7:-1]).float().mean().item()
+
+
+for steps in (1, 2, 4, 24):
+    print(f"{steps:>2} calls:", stories.text(write_stories(opening, steps, "confidence")[0]), "\n")
+
+call_counts = (1, 2, 4, 8, 12, 24)
+fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
+for sampler, style, color in (("confidence", "o-", "#2a6f97"), ("uniform", "x--", "#dd8452")):
+    repeats = [same_word_twice(write_stories(windows, steps, sampler)) for steps in call_counts]
+    ax.plot(call_counts, repeats, style, color=color, label=sampler)
+    print(f"{sampler:<11}", "  ".join(f"{steps} calls: {share:.1%}" for steps, share in zip(call_counts, repeats)))
+print(f"real stories {same_word_twice(windows):.1%}")
+ax.axhline(same_word_twice(windows), ls=":", color="black", label="real stories")
+ax.set(xlabel="calls for 24 blanks", ylabel="share of words that repeat\nthe word before", title="What fewer calls cost: 200 stories")
+ax.legend()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_calls_per_story.png" width="700">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALLS</pre>
+
+</details>
+
+What's missing when the blanks are filled in at the same time?
+
+<details><summary>Answer</summary>
+
+@@CALLS@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The model itself
+
+The same Transformer can do both jobs. For diffusion, each slot looks in both directions. For left-to-right writing, each slot looks only at itself and at earlier slots. That's one line in the attention mask, and no weight changes shape. So we can compare the two at exactly the same size.
+
+### Exercise - implement `TextAttention`
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 25-35 minutes on this exercise.
+> You should spend up to 25-30 minutes on this exercise.
 > ```
 
-Implement QKV projections, head reshaping and the full key-validity mask.
-Bidirectional attention uses every valid key. Causal attention also requires
-`key_position <= query_position`. A cache concatenates old K,V along the key
-sequence and offsets current query positions by its length. Reject a cached
-bidirectional pass: newly revealed future tokens invalidate earlier keys/values.
-Return `(output, (keys, values))` with projected output `(B,L,D)`.
-Use attributes `heads`, `qkv` and `output`. The two linear layers have biases. With `P` cached positions,
-`valid` is boolean with shape `(B, P + L)` and each returned cache tensor has shape `(B, H, P + L, D/H)`.
-Require a whole number of features per head and at least one valid key per example.
+`hidden` has shape `(batch, L, width)`. Use two linear layers with biases: `self.qkv`, from `width` to `3 * width` (queries, keys and values, in this order), and `self.output`. Split each of q, k and v into `heads` parts.
 
-<details><summary>Help — work through the shapes</summary>
+- `valid` is boolean and says which keys may be looked at. Padding in the question may not.
+- With `causal=True`, a query also looks only at keys at its own position or before it.
+- `cache` holds the keys and values of the `P` earlier positions, or is `None`. Put them in front of the new ones. Then `valid` has shape `(batch, P + L)`, and the new queries sit at positions `P`, `P + 1`, ...
 
-QKV can be reshaped to `(B,L,3,H,D/H)` and permuted to `(3,B,H,L,D/H)`.
-`scaled_dot_product_attention` accepts a boolean mask whose True entries are
-allowed. During cached decoding, validity describes all old and new keys.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Explicit head-by-head attention values and gradients agree!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-class TextAttention(nn.Module):
-    def __init__(self, width: int, heads: int):
-        super().__init__()
-        if width % heads:
-            raise ValueError('width must be divisible by heads')
-        self.heads = heads
-        self.qkv = nn.Linear(width, 3*width)
-        self.output = nn.Linear(width, width)
-
-    def forward(self, hidden, valid, *, causal: bool, cache=None):
-        batch, length, width = hidden.shape
-        q, k, v = self.qkv(hidden).reshape(batch,length,3,self.heads,width//self.heads).permute(2,0,3,1,4)
-        past = 0 if cache is None else cache[0].shape[-2]
-        if cache is not None:
-            if not causal:
-                raise ValueError('a bidirectional pass cannot append to a stale KV cache')
-            k = t.cat((cache[0],k),dim=-2)
-            v = t.cat((cache[1],v),dim=-2)
-        if valid.dtype != t.bool or valid.shape != (batch,past+length) or not valid.any(-1).all():
-            raise ValueError('valid must describe every existing and current key')
-        mask = valid[:,None,None,:]
-        if causal:
-            query_position = past+t.arange(length,device=hidden.device)
-            key_position = t.arange(past+length,device=hidden.device)
-            mask = mask & (key_position[None,:] <= query_position[:,None])[None,None]
-        attended = F.scaled_dot_product_attention(q,k,v,attn_mask=mask,dropout_p=0.)
-        out = attended.transpose(1,2).reshape(batch,length,width)
-        return self.output(out), (k,v)
-```
-
-</details>
+Return the output and the pair `(keys, values)`, each `(batch, heads, P + L, width / heads)`. Raise a `ValueError` for a cache without `causal=True`. (In diffusion, a word that appears on the right changes what the slots on its left compute. So old keys and values would be out of date.) Also raise one if `width` isn't divisible by `heads`, if `valid` has the wrong shape or type, or if a row has no valid key.
 '''
 
 # ! CELL TYPE: code
@@ -3070,55 +2173,35 @@ class TextAttention(nn.Module):
         return self.output(out), (k,v)
     # END SOLUTION
 
+# HIDE
 if MAIN:
     model_checks.test_attention_value_and_gradient(TextAttention)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - assemble a parameter-matched Transformer
+<details>
+<summary>Hint</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-25 minutes on this exercise.
-> ```
-
-Build a pre-LayerNorm attention residual and GELU MLP residual with expansion
-factor four. Add learned token and absolute-position embeddings, a final
-LayerNorm and an untied vocabulary projection. Pass one cache entry per block;
-offset positions during cached decoding. The `causal` argument changes the
-attention mask while keeping all parameters fixed.
-
-Use these names so you can reload the same checkpoints later.
-
-- `TextBlock` has `norm_attention`, `attention`, `norm_mlp`, `up` and `down`. Return the updated hidden states
-  and this layer's key/value pair. Use the default linear biases.
-- `TextTransformer` has `token_embedding`, `position_embedding`, `blocks`, `final_norm` and `unembed`.
-  For token IDs `(B, L)`, return logits `(B, L, vocabulary)` and either a list of cache entries in layer order
-  (causal) or `None` (bidirectional). Reject an incomplete or noncausal cache and lengths exceeding `max_length`,
-  counting any cached positions.
-
-<details><summary>Help — work through the shapes</summary>
-
-The cache contains attention keys/values, not earlier residual streams.
-Create `blocks` as a ModuleList so optimizer parameters are registered. The
-test splits one sequence into chunks of unequal length and compares all logits.
-
+`F.scaled_dot_product_attention` takes a boolean mask in which True means "may look". Which shape does it need, so that it fits all heads and all queries? And at which position is the first new query, if the cache holds `P` keys?
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Ragged context masking, multi-token cache parity and future isolation passed!</pre>
+r'''
+Around your attention goes the usual Transformer: layer norm, attention, layer norm, MLP, each added to the stream. You built it in [1.1], so here it is.
+'''
 
-</details>
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
-<details><summary>Worked formulation</summary>
-
-```python
 class TextBlock(nn.Module):
     def __init__(self, width: int, heads: int):
         super().__init__()
@@ -3133,7 +2216,6 @@ class TextBlock(nn.Module):
         hidden = hidden+attention
         hidden = hidden+self.down(F.gelu(self.up(self.norm_mlp(hidden))))
         return hidden,new_cache
-
 
 class TextTransformer(nn.Module):
     def __init__(self, vocabulary: int, *, width: int = 96, heads: int = 4,
@@ -3158,1075 +2240,144 @@ class TextTransformer(nn.Module):
             hidden,entry = block(hidden,valid,causal=causal,cache=None if cache is None else cache[i])
             new_cache.append(entry)
         return self.unembed(self.final_norm(hidden)), new_cache if causal else None
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-class TextBlock(nn.Module):
-    # EXERCISE
-    # def __init__(self, width: int, heads: int):
-    #     super().__init__()
-    #     raise NotImplementedError()
-
-    # def forward(self, hidden, valid, *, causal: bool, cache=None):
-    #     raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    def __init__(self, width: int, heads: int):
-        super().__init__()
-        self.norm_attention = nn.LayerNorm(width)
-        self.attention = TextAttention(width,heads)
-        self.norm_mlp = nn.LayerNorm(width)
-        self.up = nn.Linear(width,4*width)
-        self.down = nn.Linear(4*width,width)
-
-    def forward(self, hidden, valid, *, causal: bool, cache=None):
-        attention, new_cache = self.attention(self.norm_attention(hidden),valid,causal=causal,cache=cache)
-        hidden = hidden+attention
-        hidden = hidden+self.down(F.gelu(self.up(self.norm_mlp(hidden))))
-        return hidden,new_cache
-    # END SOLUTION
-
-class TextTransformer(nn.Module):
-    # EXERCISE
-    # def __init__(
-    #     self, vocabulary: int, *, width: int = 96, heads: int = 4, layers: int = 3, max_length: int = 64
-    # ):
-    #     super().__init__()
-    #     raise NotImplementedError()
-
-    # def forward(self, tokens, valid, *, causal: bool, cache=None):
-    #     raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    def __init__(self, vocabulary: int, *, width: int = 96, heads: int = 4,
-                 layers: int = 3, max_length: int = 64):
-        super().__init__()
-        self.token_embedding = nn.Embedding(vocabulary,width)
-        self.position_embedding = nn.Embedding(max_length,width)
-        self.blocks = nn.ModuleList([TextBlock(width,heads) for _ in range(layers)])
-        self.final_norm = nn.LayerNorm(width)
-        self.unembed = nn.Linear(width,vocabulary)
-
-    def forward(self, tokens, valid, *, causal: bool, cache=None):
-        if cache is not None and (not causal or len(cache) != len(self.blocks)):
-            raise ValueError('only a complete causal cache can be extended')
-        past = 0 if cache is None else cache[0][0].shape[-2]
-        if past+tokens.shape[1] > self.position_embedding.num_embeddings:
-            raise ValueError('context exceeds the declared positional budget')
-        positions = t.arange(past,past+tokens.shape[1],device=tokens.device)
-        hidden = self.token_embedding(tokens)+self.position_embedding(positions)
-        new_cache = []
-        for i,block in enumerate(self.blocks):
-            hidden,entry = block(hidden,valid,causal=causal,cache=None if cache is None else cache[i])
-            new_cache.append(entry)
-        return self.unembed(self.final_norm(hidden)), new_cache if causal else None
-    # END SOLUTION
-
-if MAIN:
-    model_checks.test_transformer_cache_and_causal_mask(TextTransformer)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - write the shifted autoregressive loss
+The names of the layers match those of the story model from Part 1. So its weights fit into *your* Transformer. If your attention is right, it writes the same story. If there's a causal mask where there shouldn't be one, it won't.
+'''
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-A logit at position `j-1` predicts target token `j`. Exclude MASK from the
-output vocabulary and average NLL over each example's fixed eligible targets,
-including EOS/PAD fill. Context positions do not contribute to the objective.
-The final input-position logits have no next target in this tensor.
+yours = TextTransformer(len(stories.vocabulary), width=128, heads=4, layers=4, max_length=story.SLOTS)
+yours.load_state_dict({key: value.float() for key, value in stories.weights["seed 0"].items()})
+yours.eval()
 
-<details><summary>Help — work through the shapes</summary>
+def through_your_transformer(words, causal=False):
+    return yours(words, t.ones_like(words, dtype=t.bool), causal=causal)[0]
 
-Align `logits[:, :-1]`, `sequence[:, 1:]` and `eligible[:, 1:]`. Keep the
-per-example denominator before averaging across examples. Verify gradients,
-not just a single scalar value.
+with t.no_grad():
+    difference = (through_your_transformer(windows) - model(windows)).abs().max().item()
+print(f"largest difference between the scores of the two models: {difference:.5f}\n")
+print("your Transformer:        ", stories.text(fill_blanks(through_your_transformer, opening)[0][0]))
+print("\nthe same, but left to right:", stories.text(fill_blanks(lambda words: through_your_transformer(words, causal=True), opening)[0][0]))
 
-</details>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
+r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Shifted target-only loss and exact gradient passed!</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_YOURS</pre>
 
 </details>
 
-<details><summary>Worked formulation</summary>
-
-```python
-def autoregressive_target_loss(logits, sequence, eligible, mask_id: int):
-    """Predict token j from logits at j-1 and average only the fixed target slots."""
-    if logits.shape[:-1] != sequence.shape or eligible.shape != sequence.shape or eligible.dtype != t.bool:
-        raise ValueError('logits, sequence and boolean target mask shapes disagree')
-    if eligible[:,0].any() or not eligible.any(-1).all():
-        raise ValueError('each example needs predicted targets after a context token')
-    prediction = logits[:,:-1].clone()
-    prediction[...,mask_id] = -t.inf
-    selected = eligible[:,1:]
-    targets = sequence[:,1:].masked_fill(~selected,(mask_id+1) % logits.shape[-1])
-    loss = -prediction.log_softmax(-1).gather(-1,targets[...,None]).squeeze(-1)
-    return (t.where(selected,loss,0.).sum(-1)/selected.sum(-1)).mean()
-```
-
-</details>
+The second text comes from the same weights with a causal mask. They were trained to look both ways, so it's no surprise that they fail. For left-to-right writing we have to train a model of its own.
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def autoregressive_target_loss(logits, sequence, eligible, mask_id: int):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Predict token j from logits at j-1 and average only the fixed target slots."""
-    if logits.shape[:-1] != sequence.shape or eligible.shape != sequence.shape or eligible.dtype != t.bool:
-        raise ValueError('logits, sequence and boolean target mask shapes disagree')
-    if eligible[:,0].any() or not eligible.any(-1).all():
-        raise ValueError('each example needs predicted targets after a context token')
-    prediction = logits[:,:-1].clone()
-    prediction[...,mask_id] = -t.inf
-    selected = eligible[:,1:]
-    targets = sequence[:,1:].masked_fill(~selected,(mask_id+1) % logits.shape[-1])
-    loss = -prediction.log_softmax(-1).gather(-1,targets[...,None]).squeeze(-1)
-    return (t.where(selected,loss,0.).sum(-1)/selected.sum(-1)).mean()
-    # END SOLUTION
-
-if MAIN:
-    model_checks.test_ar_loss_shift_and_gradient(autoregressive_target_loss)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - generate causally with per-example EOS and a cache
+## The loss
+
+### Exercise - derive and implement `finite_diffusion_loss`
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
 > You should spend up to 25-35 minutes on this exercise.
 > ```
 
-Run a full context prefill and then one input token per cached step. Also
-support an uncached path for parity checks. Every row stops at its own EOS;
-fill its remaining output with PAD, while other rows may continue. Count the
-actual batch forward calls and input tokens.
-As for diffusion, recorded entropy is predictive uncertainty at temperature one,
-even when token draws are greedy. Use evaluation mode while generating and restore the original mode even on error.
+How bad is a model at undoing the noise? As in a VAE ([0.5.1]), we bound $-\log p(x)$ by a sum over the steps, and each step costs one KL divergence: true reverse step against the model's. ([0.7] Part 1️⃣ builds KL from scratch.)
 
-Return `(generated, lengths, records)`. The `(B, output_length)` tensor excludes the prompt. Each length counts
-the first EOS if present, or equals `output_length` otherwise. Each forward call records `model_calls` (running
-count starting at 1) and `input_tokens` (tokens passed on this call). With tracing enabled, include `entropy` and
-`active`, both shape `(B,)`, with active rows marked **before** sampling. Omit both fields for timing.
+Do the derivation on paper first. Take one token $x_0$ that is hidden at level $k$, and go to level $k-1$.
 
-<details><summary>Help — work through the shapes</summary>
+1. The true reverse step knows $x_0$. It reveals it with probability $1 - p_{k-1}/p_k$. What is that, with $p_k = k/T$?
+2. The model's reverse step stays hidden with the same probability, but it reveals word $w$ with probability $f_\theta(w)$. Write down the KL divergence. What's left of it?
+3. What does a visible token cost?
+4. We don't add up all $T$ steps. We draw one level $k$ at random. What do we have to multiply by, so that the average is right?
 
-Track a boolean `finished` vector and record its pre-update value. Stop the
-loop only when all rows are finished. Validity grows by one column each step;
-the causal cache avoids recomputing earlier positions, not the new-token work.
+<details>
+<summary>Answer</summary>
 
+1. $1 - \frac{k-1}{k} = \frac1k$.
+2. Both stay hidden with probability $\frac{k-1}{k}$, so that term is $\log 1 = 0$. What's left is $\frac1k \log \frac{1/k}{f_\theta(x_0)/k} = \frac1k\,[-\log f_\theta(x_0)]$. That's plain cross-entropy, divided by $k$.
+3. Nothing. Both copy it.
+4. By $T$. So a hidden token weighs $T/k$. If only a few tokens are hidden, each of them counts more.
+
+For a batch, with $E_b$ the eligible slots of row $b$:
+
+$$\hat{\mathcal L}=\frac1B\sum_b\frac{1}{|E_b|}\sum_{i\in E_b}
+\mathbf 1[x_{k,i}=\mathrm{MASK}]\;\frac{T}{k_b}\;
+[-\log f_\theta(x_k)_{i,x_{0,i}}]$$
 </details>
 
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Actual cached/uncached generated tokens agree, with input work counted!
-Per-example EOS and actual early-stop call counts passed!
-Greedy AR reports predictive uncertainty rather than point-mass sampling entropy!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-@t.no_grad()
-def sample_autoregressive(model, context, valid, *, output_length: int,
-                          mask_id: int, eos_id: int, pad_id: int, temperature: float = 1.,
-                          use_cache: bool = True, generator: t.Generator | None = None,
-                          record_trace: bool = True):
-    """Cached/uncached generation with individual EOS, retaining actual cost and tokens."""
-    if output_length < 1 or context.shape != valid.shape:
-        raise ValueError('need positive output length and context validity')
-    tokens = context.clone()
-    keys_valid = valid.clone()
-    generated = t.full((len(tokens),output_length),pad_id,device=tokens.device,dtype=tokens.dtype)
-    finished = t.zeros(len(tokens),device=tokens.device,dtype=t.bool)
-    lengths = t.full((len(tokens),),output_length,device=tokens.device,dtype=t.long)
-    cache = None
-    records = []
-    was_training = model.training
-    model.eval()
-    try:
-        for step in range(output_length):
-            current = tokens[:,-1:] if use_cache and cache is not None else tokens
-            logits,new_cache = model(current,keys_valid,causal=True,cache=cache if use_cache else None)
-            if use_cache:
-                cache = new_cache
-            probabilities = clean_prediction_probs(logits[:,-1],mask_id,temperature)
-            sampled = categorical_tokens(probabilities,generator=generator)
-            sampled = t.where(finished,pad_id,sampled)
-            generated[:,step] = sampled
-            newly_finished = ~finished & sampled.eq(eos_id)
-            lengths[newly_finished] = step+1
-            record = {'model_calls':step+1,'input_tokens':current.numel()}
-            if record_trace:
-                record.update(entropy=entropy_from_probs(clean_prediction_probs(logits[:,-1],mask_id,1.)).detach(),active=(~finished).clone())
-            records.append(record)
-            finished |= newly_finished
-            tokens = t.cat((tokens,sampled[:,None]),dim=1)
-            keys_valid = t.cat((keys_valid,t.ones_like(sampled[:,None],dtype=t.bool)),dim=1)
-            if finished.all():
-                break
-    finally:
-        model.train(was_training)
-    return generated,lengths,records
-```
-
-</details>
+Now write it. `logits` has shape `(batch, length, vocab)`, `clean`, `corrupted` and `eligible` have shape `(batch, length)`, and `steps` holds one $k$ per row, from 1 to `total_steps`. MASK isn't a word, so it gets no probability. Divide by the number of **eligible** slots, not by the number of hidden ones. A row in which nothing is hidden contributes 0, and its gradient is 0, too. Raise a `ValueError` if something outside the eligible slots has changed, or if a level lies outside 1 to `total_steps`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-@t.no_grad()
-def sample_autoregressive(model, context, valid, *, output_length: int,
-                          mask_id: int, eos_id: int, pad_id: int, temperature: float = 1.,
-                          use_cache: bool = True, generator: t.Generator | None = None,
-                          record_trace: bool = True):
+def finite_diffusion_loss(logits: t.Tensor, clean: t.Tensor, corrupted: t.Tensor,
+                          eligible: t.Tensor, steps: t.Tensor, total_steps: int,
+                          mask_id: int):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    """Cached/uncached generation with individual EOS, retaining actual cost and tokens."""
-    if output_length < 1 or context.shape != valid.shape:
-        raise ValueError('need positive output length and context validity')
-    tokens = context.clone()
-    keys_valid = valid.clone()
-    generated = t.full((len(tokens),output_length),pad_id,device=tokens.device,dtype=tokens.dtype)
-    finished = t.zeros(len(tokens),device=tokens.device,dtype=t.bool)
-    lengths = t.full((len(tokens),),output_length,device=tokens.device,dtype=t.long)
-    cache = None
-    records = []
-    was_training = model.training
-    model.eval()
-    try:
-        for step in range(output_length):
-            current = tokens[:,-1:] if use_cache and cache is not None else tokens
-            logits,new_cache = model(current,keys_valid,causal=True,cache=cache if use_cache else None)
-            if use_cache:
-                cache = new_cache
-            probabilities = clean_prediction_probs(logits[:,-1],mask_id,temperature)
-            sampled = categorical_tokens(probabilities,generator=generator)
-            sampled = t.where(finished,pad_id,sampled)
-            generated[:,step] = sampled
-            newly_finished = ~finished & sampled.eq(eos_id)
-            lengths[newly_finished] = step+1
-            record = {'model_calls':step+1,'input_tokens':current.numel()}
-            if record_trace:
-                record.update(entropy=entropy_from_probs(clean_prediction_probs(logits[:,-1],mask_id,1.)).detach(),active=(~finished).clone())
-            records.append(record)
-            finished |= newly_finished
-            tokens = t.cat((tokens,sampled[:,None]),dim=1)
-            keys_valid = t.cat((keys_valid,t.ones_like(sampled[:,None],dtype=t.bool)),dim=1)
-            if finished.all():
-                break
-    finally:
-        model.train(was_training)
-    return generated,lengths,records
+    """Cross-entropy on the hidden slots, weighted by T/k and averaged over all eligible slots."""
+    if logits.shape[:-1] != clean.shape or corrupted.shape != clean.shape or eligible.shape != clean.shape:
+        raise ValueError("token, logit and eligibility shapes disagree")
+    if eligible.dtype != t.bool or not eligible.any(dim=-1).all():
+        raise ValueError("each example needs a nonempty boolean target region")
+    if total_steps < 1 or steps.shape != (clean.shape[0],) or steps.dtype != t.long:
+        raise ValueError("steps must be an integer per-example vector")
+    if not ((steps >= 1) & (steps <= total_steps)).all():
+        raise ValueError("sample k uniformly from 1..T")
+    if clean[eligible].eq(mask_id).any() or not t.equal(clean[~eligible], corrupted[~eligible]):
+        raise ValueError("clean targets exclude MASK and conditioning must be unchanged")
+    if ((corrupted != clean) & (corrupted != mask_id)).any():
+        raise ValueError("this objective assumes absorbing MASK corruption")
+    clean_logits = logits.clone()
+    clean_logits[..., mask_id] = -t.inf
+    # Non-target context may itself use MASK as a literal conditioning symbol.
+    safe_targets = clean.masked_fill(~eligible, 0)
+    safe_targets = safe_targets.masked_fill(~eligible & safe_targets.eq(mask_id), (mask_id + 1) % logits.shape[-1])
+    nll = -clean_logits.log_softmax(-1).gather(-1, safe_targets[..., None]).squeeze(-1)
+    masked = eligible & corrupted.eq(mask_id)
+    weighted = t.where(masked, nll, 0.) * (total_steps / steps.to(logits.dtype))[:, None]
+    return (weighted.sum(-1) / eligible.sum(-1)).mean()
     # END SOLUTION
 
+# HIDE
 if MAIN:
-    model_checks.test_ar_cached_uncached_generations(sample_autoregressive)
+    diffusion_checks.test_finite_loss_exact_bound_and_gradient(finite_diffusion_loss)
 
 if MAIN:
-    model_checks.test_ar_individual_eos(sample_autoregressive)
-
-if MAIN:
-    model_checks.test_greedy_ar_records_model_entropy(sample_autoregressive)
+    diffusion_checks.test_finite_loss_zero_masks_and_denominator(finite_diffusion_loss)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - construct matched controls and fixed development noise
+<details>
+<summary>Hint</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-25 minutes on this exercise.
-> ```
-
-Shuffle complete target strings with one full permutation inside each task.
-Keep all fixed points; rejecting them would change the declared control.
-Contexts stay attached to their original rows. For development, repeat every
-example three times, sample discrete noise times and masks with an independent
-generator seeded 1729, and reuse these draws across checkpoints and seeds.
-
-Return `(shuffled_sequence, permutation)` where `permutation[i]` is the source row for target `i`. Require
-identical eligible slots in every row. Visit task IDs in increasing order and draw one `torch.randperm` per
-task from the supplied generator, indexing its rows in their original order.
-
-For `fixed_development_noise` repeat the whole batch `repeats` times, draw all `steps` uniformly from 1 through
-`total_steps`, then call `mask_targets` with the same generator. Return a dictionary containing the repeated
-`sequence`, `eligible` and `valid`, the corrupted batch `noisy` and the timestep vector `steps`.
-
-<details><summary>Help — work through the shapes</summary>
-
-Use a separate generator for each source of randomness. A shared global
-generator can accidentally give the AR and diffusion models different training
-batches because only diffusion consumes noising draws.
-
+If you divide by the number of hidden slots instead, what does a row with one hidden slot weigh, compared with a row with twenty?
 </details>
 
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Within-task permutations preserve contexts and the complete target multiset!
-Fixed development masks match an independent RNG oracle without touching training randomness!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def permute_targets_within_task(sequence, eligible, task_ids, *, generator):
-    """One full permutation per task, retaining every draw and any fixed points."""
-    if not t.equal(eligible,eligible[:1].expand_as(eligible)):
-        raise ValueError('matched controls require identical fixed target slots')
-    permutation = t.arange(len(sequence),device=sequence.device)
-    for task in task_ids.unique(sorted=True):
-        indices = task_ids.eq(task).nonzero().flatten()
-        permutation[indices] = indices[t.randperm(len(indices),device=sequence.device,generator=generator)]
-    result = t.where(eligible,sequence[permutation],sequence)
-    return result,permutation
-
-
-def fixed_development_noise(development, *, total_steps: int, mask_id: int, repeats: int = 3):
-    """Common deterministic Monte Carlo times/masks, independent of training seeds."""
-    sequence = development['sequence'].repeat(repeats,1)
-    eligible = development['eligible'].repeat(repeats,1)
-    generator = t.Generator(device=sequence.device).manual_seed(1729)
-    steps = t.randint(1,total_steps+1,(len(sequence),),device=sequence.device,generator=generator)
-    noisy,_ = mask_targets(sequence,eligible,steps/total_steps,mask_id,generator=generator)
-    return {'sequence':sequence,'eligible':eligible,'valid':development['valid'].repeat(repeats,1),
-            'noisy':noisy,'steps':steps}
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def permute_targets_within_task(sequence, eligible, task_ids, *, generator):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """One full permutation per task, retaining every draw and any fixed points."""
-    if not t.equal(eligible,eligible[:1].expand_as(eligible)):
-        raise ValueError('matched controls require identical fixed target slots')
-    permutation = t.arange(len(sequence),device=sequence.device)
-    for task in task_ids.unique(sorted=True):
-        indices = task_ids.eq(task).nonzero().flatten()
-        permutation[indices] = indices[t.randperm(len(indices),device=sequence.device,generator=generator)]
-    result = t.where(eligible,sequence[permutation],sequence)
-    return result,permutation
-    # END SOLUTION
-
-def fixed_development_noise(development, *, total_steps: int, mask_id: int, repeats: int = 3):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Common deterministic Monte Carlo times/masks, independent of training seeds."""
-    sequence = development['sequence'].repeat(repeats,1)
-    eligible = development['eligible'].repeat(repeats,1)
-    generator = t.Generator(device=sequence.device).manual_seed(1729)
-    steps = t.randint(1,total_steps+1,(len(sequence),),device=sequence.device,generator=generator)
-    noisy,_ = mask_targets(sequence,eligible,steps/total_steps,mask_id,generator=generator)
-    return {'sequence':sequence,'eligible':eligible,'valid':development['valid'].repeat(repeats,1),
-            'noisy':noisy,'steps':steps}
-    # END SOLUTION
-
-if MAIN:
-    training_checks.test_shuffle_preserves_context_and_task_marginals(permute_targets_within_task)
-
-if MAIN:
-    training_checks.test_fixed_noise_is_independent_of_training_rng(fixed_development_noise)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Evaluate a checkpoint without changing the model
-
-This supplied loop applies your two losses to all development rows. It switches
-to evaluation mode, uses no gradients, weights the last short batch correctly
-and restores the prior mode. Its role is to compare checkpoints **within** one
-objective. The two numerical scales are not a cross-model quality ranking.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def development_objective(model, development, noise, *, kind: str, total_steps: int,
-                          mask_id: int, batch_size: int = 64):
-    """Compare checkpoints within one objective; diffusion bound is not AR NLL."""
-    source = development if kind=='autoregressive' else noise
-    was_training = model.training; model.eval()
-    values = []
-    try:
-        with t.no_grad():
-            for start in range(0,len(source['sequence']),batch_size):
-                sl = slice(start,start+batch_size)
-                if kind=='autoregressive':
-                    logits,_ = model(source['sequence'][sl],source['valid'][sl],causal=True)
-                    loss = autoregressive_target_loss(logits,source['sequence'][sl],source['eligible'][sl],mask_id)
-                else:
-                    logits,_ = model(source['noisy'][sl],source['valid'][sl],causal=False)
-                    loss = finite_diffusion_loss(logits,source['sequence'][sl],source['noisy'][sl],
-                        source['eligible'][sl],source['steps'][sl],total_steps,mask_id)
-                values.append((float(loss),len(source['sequence'][sl])))
-    finally:
-        model.train(was_training)
-    return sum(value*count for value,count in values)/sum(count for _,count in values)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - train all four conditions from matched starts
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 35-50 minutes on this exercise.
-> ```
-
-Implement equal-per-task minibatches, AdamW, norm clipping at 1 and checkpoint
-evaluation at every declared interval. Separate initialization, batch, noise
-and target-shuffle RNG streams. Save the earliest checkpoint attaining the
-smallest fixed development objective for this model kind, while retaining the
-entire history and passing every checkpoint to a saving callback.
-
-Accept train and development bundles only; reject final rows and overlapping
-IDs. The returned record must include initialization/batch/noise hashes,
-permutation, first two sampled batches, every update loss and checkpoint score.
-These let you check that the comparisons use matched starts. Sample with replacement in task-ID order.
-Evaluate after each `development_every` updates and on the last one. Call `checkpoint_callback(step, model, entry)`
-if supplied, before restoring the selected weights. Return the selected model in evaluation mode and a record
-that can be saved as JSON. The tests and plots read these fields.
-
-- `kind`, `shuffled`, `seed` and `target_permutation` (the identity list for unshuffled runs).
-- `initial_parameters_sha256` and `development_noisy_sha256` from `tensor_digest` on the concatenated flattened
-  starting parameters and the fixed noisy development batch, respectively. For `batch_indices_sha256`, update
-  one SHA-256 hash with each index tensor's contiguous CPU bytes in order.
-- `preview_batches` holds the first two batches as lists of `indices`, `noisy` tokens and `steps` (for AR use
-  clean tokens and `None` for steps). Each `history` entry has one-based `step`, `training_loss` and
-  `gradient_norm` before clipping. At checkpoints add `development_objective` to the same entry.
-- `selected_step` and `selected_development_objective` identify the earliest minimum.
-
-<details><summary>Help — work through the shapes</summary>
-
-Initialize the factory inside `fork_rng`; seed the private batch generator
-with `seed+100`, noise with `seed+200` and shuffle with `seed+300`. Clone best
-weights to CPU rather than saving references to live parameters. The two-update
-oracle independently derives AdamW moments and clipping for both objectives.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Both objectives match two independently derived clipped AdamW updates!
-Four matched conditions share weights, batches, fixed dev noise and within-task permutations!
-The checkpoint-selection API rejects final-evaluation rows!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
-                   seed: int, mask_id: int, total_steps: int = 16, updates: int = 1500,
-                   batch_size: int = 32, learning_rate: float = .002, weight_decay: float = .01,
-                   development_every: int = 300, checkpoint_callback=None):
-    """Matched batches/initial weights, separate RNG streams and earliest best dev loss.
-
-    No final data is accepted by this API. Every tested checkpoint is retained
-    in history; a callback can save each weight snapshot outside the notebook.
-    Each task contributes equally to each batch, regardless of corpus size.
-    """
-    if kind not in {'diffusion','autoregressive'} or updates < 1 or development_every < 1:
-        raise ValueError('choose a model objective and positive training budgets')
-    if set(training['row_ids']) & set(development['row_ids']):
-        raise ValueError('training and development IDs must be disjoint')
-    if training['split'] != 'train' or development['split'] != 'development':
-        raise ValueError('fitting accepts train and development splits only')
-    task_count = len(training['tasks'])
-    if batch_size % task_count:
-        raise ValueError('batch size must permit equal task contributions')
-    device = training['sequence'].device
-    gpu_devices = [device.index or 0] if device.type=='cuda' else []
-    with t.random.fork_rng(devices=gpu_devices):
-        t.manual_seed(seed)
-        model = factory().to(device)
-    initial_digest = tensor_digest(t.cat([value.detach().flatten() for value in model.parameters()]))
-    batch_rng = t.Generator(device=device).manual_seed(seed+100)
-    noise_rng = t.Generator(device=device).manual_seed(seed+200)
-    shuffle_rng = t.Generator(device=device).manual_seed(seed+300)
-    sequence = training['sequence']
-    if shuffled:
-        sequence,permutation = permute_targets_within_task(sequence,training['eligible'],training['task_ids'],generator=shuffle_rng)
-    else:
-        permutation = t.arange(len(sequence),device=device)
-    groups = [training['task_ids'].eq(index).nonzero().flatten() for index in range(task_count)]
-    optimizer = t.optim.AdamW(model.parameters(),lr=learning_rate,weight_decay=weight_decay)
-    noise = fixed_development_noise(development,total_steps=total_steps,mask_id=mask_id)
-    histories = []; preview = []; batch_hash = hashlib.sha256()
-    best_score = float('inf'); best_state = None; best_step = None
-    started = time.perf_counter()
-    for update in range(1,updates+1):
-        model.train()
-        indices = t.cat([group[t.randint(len(group),(batch_size//task_count,),device=device,generator=batch_rng)] for group in groups])
-        batch_hash.update(indices.detach().cpu().numpy().tobytes())
-        clean = sequence[indices]; eligible = training['eligible'][indices]; valid = training['valid'][indices]
-        if kind=='diffusion':
-            steps = t.randint(1,total_steps+1,(batch_size,),device=device,generator=noise_rng)
-            noisy,_ = mask_targets(clean,eligible,steps/total_steps,mask_id,generator=noise_rng)
-            logits,_ = model(noisy,valid,causal=False)
-            loss = finite_diffusion_loss(logits,clean,noisy,eligible,steps,total_steps,mask_id)
-        else:
-            steps = None; noisy = clean
-            logits,_ = model(clean,valid,causal=True)
-            loss = autoregressive_target_loss(logits,clean,eligible,mask_id)
-        if not t.isfinite(loss):
-            raise ValueError('nonfinite training loss; retain the failed run')
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        norm = t.nn.utils.clip_grad_norm_(model.parameters(),1.)
-        optimizer.step()
-        if update <= 2:
-            preview.append({'indices':indices.detach().cpu().tolist(),'noisy':noisy.detach().cpu().tolist(),
-                'steps':None if steps is None else steps.detach().cpu().tolist()})
-        histories.append({'step':update,'training_loss':float(loss.detach()),'gradient_norm':float(norm)})
-        if update % development_every==0 or update==updates:
-            score = development_objective(model,development,noise,kind=kind,total_steps=total_steps,mask_id=mask_id)
-            histories[-1]['development_objective'] = score
-            if score < best_score:
-                best_score = score; best_step = update
-                best_state = {name:value.detach().cpu().clone() for name,value in model.state_dict().items()}
-            if checkpoint_callback is not None:
-                checkpoint_callback(update,model,histories[-1])
-    model.load_state_dict(best_state); model.eval()
-    record = {'kind':kind,'shuffled':shuffled,'seed':seed,'updates':updates,'batch_size':batch_size,
-        'learning_rate':learning_rate,'weight_decay':weight_decay,'gradient_clip':1.,'total_diffusion_steps':total_steps,
-        'development_every':development_every,'development_noise_seed':1729,'development_noise_repeats':3,
-        'development_steps_sha256':tensor_digest(noise['steps']),'development_noisy_sha256':tensor_digest(noise['noisy']),
-        'initial_parameters_sha256':initial_digest,'batch_indices_sha256':batch_hash.hexdigest(),
-        'target_permutation':permutation.detach().cpu().tolist(),'preview_batches':preview,'history':histories,
-        'selected_step':best_step,'selected_development_objective':best_score,
-        'selection_rule':'earliest minimum of the fixed development objective within this model kind',
-        'parameter_count':sum(value.numel() for value in model.parameters()),'elapsed_seconds':time.perf_counter()-started}
-    return model,record
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def fit_text_model(factory, training, development, *, kind: str, shuffled: bool,
-                   seed: int, mask_id: int, total_steps: int = 16, updates: int = 1500,
-                   batch_size: int = 32, learning_rate: float = .002, weight_decay: float = .01,
-                   development_every: int = 300, checkpoint_callback=None):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Matched batches/initial weights, separate RNG streams and earliest best dev loss.
-
-    No final data is accepted by this API. Every tested checkpoint is retained
-    in history; a callback can save each weight snapshot outside the notebook.
-    Each task contributes equally to each batch, regardless of corpus size.
-    """
-    if kind not in {'diffusion','autoregressive'} or updates < 1 or development_every < 1:
-        raise ValueError('choose a model objective and positive training budgets')
-    if set(training['row_ids']) & set(development['row_ids']):
-        raise ValueError('training and development IDs must be disjoint')
-    if training['split'] != 'train' or development['split'] != 'development':
-        raise ValueError('fitting accepts train and development splits only')
-    task_count = len(training['tasks'])
-    if batch_size % task_count:
-        raise ValueError('batch size must permit equal task contributions')
-    device = training['sequence'].device
-    gpu_devices = [device.index or 0] if device.type=='cuda' else []
-    with t.random.fork_rng(devices=gpu_devices):
-        t.manual_seed(seed)
-        model = factory().to(device)
-    initial_digest = tensor_digest(t.cat([value.detach().flatten() for value in model.parameters()]))
-    batch_rng = t.Generator(device=device).manual_seed(seed+100)
-    noise_rng = t.Generator(device=device).manual_seed(seed+200)
-    shuffle_rng = t.Generator(device=device).manual_seed(seed+300)
-    sequence = training['sequence']
-    if shuffled:
-        sequence,permutation = permute_targets_within_task(sequence,training['eligible'],training['task_ids'],generator=shuffle_rng)
-    else:
-        permutation = t.arange(len(sequence),device=device)
-    groups = [training['task_ids'].eq(index).nonzero().flatten() for index in range(task_count)]
-    optimizer = t.optim.AdamW(model.parameters(),lr=learning_rate,weight_decay=weight_decay)
-    noise = fixed_development_noise(development,total_steps=total_steps,mask_id=mask_id)
-    histories = []; preview = []; batch_hash = hashlib.sha256()
-    best_score = float('inf'); best_state = None; best_step = None
-    started = time.perf_counter()
-    for update in range(1,updates+1):
-        model.train()
-        indices = t.cat([group[t.randint(len(group),(batch_size//task_count,),device=device,generator=batch_rng)] for group in groups])
-        batch_hash.update(indices.detach().cpu().numpy().tobytes())
-        clean = sequence[indices]; eligible = training['eligible'][indices]; valid = training['valid'][indices]
-        if kind=='diffusion':
-            steps = t.randint(1,total_steps+1,(batch_size,),device=device,generator=noise_rng)
-            noisy,_ = mask_targets(clean,eligible,steps/total_steps,mask_id,generator=noise_rng)
-            logits,_ = model(noisy,valid,causal=False)
-            loss = finite_diffusion_loss(logits,clean,noisy,eligible,steps,total_steps,mask_id)
-        else:
-            steps = None; noisy = clean
-            logits,_ = model(clean,valid,causal=True)
-            loss = autoregressive_target_loss(logits,clean,eligible,mask_id)
-        if not t.isfinite(loss):
-            raise ValueError('nonfinite training loss; retain the failed run')
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        norm = t.nn.utils.clip_grad_norm_(model.parameters(),1.)
-        optimizer.step()
-        if update <= 2:
-            preview.append({'indices':indices.detach().cpu().tolist(),'noisy':noisy.detach().cpu().tolist(),
-                'steps':None if steps is None else steps.detach().cpu().tolist()})
-        histories.append({'step':update,'training_loss':float(loss.detach()),'gradient_norm':float(norm)})
-        if update % development_every==0 or update==updates:
-            score = development_objective(model,development,noise,kind=kind,total_steps=total_steps,mask_id=mask_id)
-            histories[-1]['development_objective'] = score
-            if score < best_score:
-                best_score = score; best_step = update
-                best_state = {name:value.detach().cpu().clone() for name,value in model.state_dict().items()}
-            if checkpoint_callback is not None:
-                checkpoint_callback(update,model,histories[-1])
-    model.load_state_dict(best_state); model.eval()
-    record = {'kind':kind,'shuffled':shuffled,'seed':seed,'updates':updates,'batch_size':batch_size,
-        'learning_rate':learning_rate,'weight_decay':weight_decay,'gradient_clip':1.,'total_diffusion_steps':total_steps,
-        'development_every':development_every,'development_noise_seed':1729,'development_noise_repeats':3,
-        'development_steps_sha256':tensor_digest(noise['steps']),'development_noisy_sha256':tensor_digest(noise['noisy']),
-        'initial_parameters_sha256':initial_digest,'batch_indices_sha256':batch_hash.hexdigest(),
-        'target_permutation':permutation.detach().cpu().tolist(),'preview_batches':preview,'history':histories,
-        'selected_step':best_step,'selected_development_objective':best_score,
-        'selection_rule':'earliest minimum of the fixed development objective within this model kind',
-        'parameter_count':sum(value.numel() for value in model.parameters()),'elapsed_seconds':time.perf_counter()-started}
-    return model,record
-    # END SOLUTION
-
-if MAIN:
-    training_checks.test_training_matches_two_explicit_adamw_updates(fit_text_model)
-
-if MAIN:
-    training_checks.test_matched_initialization_batches_and_shuffle(fit_text_model)
-
-if MAIN:
-    training_checks.test_final_data_cannot_select_checkpoints(fit_text_model)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - score words without deleting the model’s mistakes
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-25 minutes on this exercise.
-> ```
-
-Decode tokens before the first generated EOS, keeping any special-token
-mistakes that precede it. Arithmetic and QA require the exact answer plus EOS.
-Parentheses additionally have a grammar score: a different valid completion can
-be correct. Report token edit distance to the reference separately.
-TinyStories has no single correct continuation; do not call reference-token
-matching story accuracy. Every prespecified example contributes exactly once.
-
-- Keep `id`, `task`, the full `generated_ids`, decoded `text`, `eos_seen` and `generated_length` (including the first
-  EOS if present). Compute `reference_token_edit_distance` and `exact_reference_tokens` on content before EOS.
-  A closed-task match also requires EOS. Add `exact_answer` for every closed task and `grammar_valid` for
-  parentheses, checking the combined prefix and completion against the required length.
-- Return a summary keyed by task with `n`, `eos_rate`, `mean_reference_token_edit_distance` and
-  `reference_token_match_rate`. Include `exact_answer_rate` for closed tasks and `valid_grammar_rate` for
-  parentheses. Reject duplicate, missing, unexpected or mislabeled results.
-
-<details><summary>Help — work through the shapes</summary>
-
-Do not call `decode(..., skip_special_tokens=True)` on malformed outputs.
-A PAD before EOS is an error to inspect, not a token to erase. Check IDs and
-tasks before aggregating rates so duplicated or missing failures cannot improve them.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Valid alternate strings stay distinct from reference-token matching!
-EOS termination and visible special-token mistakes passed!
-Complete denominators and bounded open-ended text metrics passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def score_generated_text(row, generated_ids, tokenizer):
-    """Keep special-token mistakes visible and require EOS on closed-answer tasks."""
-    tokens = list(generated_ids)
-    ended = EOS_ID in tokens
-    end = tokens.index(EOS_ID) if ended else len(tokens)
-    content = tokens[:end]
-    # Do not erase invalid PAD, MASK, BOS or SEP predictions before EOS.
-    decoded = tokenizer.decode(content,skip_special_tokens=False)
-    reference = row['target_ids']
-    reference_end = reference.index(EOS_ID) if EOS_ID in reference else len(reference)
-    reference_content = reference[:reference_end]
-    out = {'id':row['id'],'task':row['task'],'generated_ids':tokens,'text':decoded,
-        'eos_seen':ended,'generated_length':end+int(ended),
-        'reference_token_edit_distance':levenshtein_distance(content,reference_content),
-        'exact_reference_tokens':content==reference_content and (ended or row['task']=='story')}
-    if row['task'] in {'qa','arithmetic'}:
-        out['exact_answer'] = ended and decoded==row['answer']
-    elif row['task']=='parentheses':
-        combined = row['parenthesis_prefix']+decoded
-        out['grammar_valid'] = ended and len(combined)==2*row['pairs'] and balanced_parentheses(combined)
-        out['exact_answer'] = ended and decoded==row['answer']
-    return out
-
-
-def summarize_generated_rows(measured, source_rows):
-    """Every prespecified example contributes once; no success-only denominator."""
-    expected = {row['id']:row['task'] for row in source_rows}
-    if len(measured)!=len(expected) or {row['id'] for row in measured}!=set(expected):
-        raise ValueError('retain every generation example exactly once')
-    if any(row['task']!=expected[row['id']] for row in measured):
-        raise ValueError('score by the task attached to the input ID')
-    result = {}
-    for task in sorted(set(expected.values())):
-        rows = [row for row in measured if row['task']==task]
-        values = {'n':len(rows),'eos_rate':sum(row['eos_seen'] for row in rows)/len(rows),
-            'mean_reference_token_edit_distance':sum(row['reference_token_edit_distance'] for row in rows)/len(rows),
-            'reference_token_match_rate':sum(row['exact_reference_tokens'] for row in rows)/len(rows)}
-        if task!='story':
-            values['exact_answer_rate'] = sum(row['exact_answer'] for row in rows)/len(rows)
-        if task=='parentheses':
-            values['valid_grammar_rate'] = sum(row['grammar_valid'] for row in rows)/len(rows)
-        result[task] = values
-    return result
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def score_generated_text(row, generated_ids, tokenizer):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Keep special-token mistakes visible and require EOS on closed-answer tasks."""
-    tokens = list(generated_ids)
-    ended = EOS_ID in tokens
-    end = tokens.index(EOS_ID) if ended else len(tokens)
-    content = tokens[:end]
-    # Do not erase invalid PAD, MASK, BOS or SEP predictions before EOS.
-    decoded = tokenizer.decode(content,skip_special_tokens=False)
-    reference = row['target_ids']
-    reference_end = reference.index(EOS_ID) if EOS_ID in reference else len(reference)
-    reference_content = reference[:reference_end]
-    out = {'id':row['id'],'task':row['task'],'generated_ids':tokens,'text':decoded,
-        'eos_seen':ended,'generated_length':end+int(ended),
-        'reference_token_edit_distance':levenshtein_distance(content,reference_content),
-        'exact_reference_tokens':content==reference_content and (ended or row['task']=='story')}
-    if row['task'] in {'qa','arithmetic'}:
-        out['exact_answer'] = ended and decoded==row['answer']
-    elif row['task']=='parentheses':
-        combined = row['parenthesis_prefix']+decoded
-        out['grammar_valid'] = ended and len(combined)==2*row['pairs'] and balanced_parentheses(combined)
-        out['exact_answer'] = ended and decoded==row['answer']
-    return out
-    # END SOLUTION
-
-def summarize_generated_rows(measured, source_rows):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Every prespecified example contributes once; no success-only denominator."""
-    expected = {row['id']:row['task'] for row in source_rows}
-    if len(measured)!=len(expected) or {row['id'] for row in measured}!=set(expected):
-        raise ValueError('retain every generation example exactly once')
-    if any(row['task']!=expected[row['id']] for row in measured):
-        raise ValueError('score by the task attached to the input ID')
-    result = {}
-    for task in sorted(set(expected.values())):
-        rows = [row for row in measured if row['task']==task]
-        values = {'n':len(rows),'eos_rate':sum(row['eos_seen'] for row in rows)/len(rows),
-            'mean_reference_token_edit_distance':sum(row['reference_token_edit_distance'] for row in rows)/len(rows),
-            'reference_token_match_rate':sum(row['exact_reference_tokens'] for row in rows)/len(rows)}
-        if task!='story':
-            values['exact_answer_rate'] = sum(row['exact_answer'] for row in rows)/len(rows)
-        if task=='parentheses':
-            values['valid_grammar_rate'] = sum(row['grammar_valid'] for row in rows)/len(rows)
-        result[task] = values
-    return result
-    # END SOLUTION
-
-if MAIN:
-    evaluation_checks.test_valid_alternate_grammar_is_not_reference_match(score_generated_text)
-
-if MAIN:
-    evaluation_checks.test_closed_answers_require_eos_and_keep_special_errors(score_generated_text)
-
-if MAIN:
-    evaluation_checks.test_scoring_requires_all_examples_and_no_story_correctness(summarize_generated_rows)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Generate from the input alone
-
-The input construction below cannot inspect the answer: all target slots begin
-masked. The small batching loop calls your samplers and your scorers, records
-every generated example, and captures the prespecified trajectory examples.
-Read it once, then change a source row's answer in the counterexample test.
-The actual model input must remain identical.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def model_inputs_from_context(rows, device):
-    context = t.tensor([row['context_ids'] for row in rows],device=device)
-    valid = t.tensor([row['valid'] for row in rows],device=device,dtype=t.bool)
-    eligible = t.tensor([row['eligible'] for row in rows],device=device,dtype=t.bool)
-    if context.shape[1]!=CONTEXT_SLOTS or not valid[:,CONTEXT_SLOTS:].all():
-        raise ValueError('generation uses fixed context and fully valid target slots')
-    if eligible[:,:CONTEXT_SLOTS].any() or not eligible[:,CONTEXT_SLOTS:].all():
-        raise ValueError('only the fixed target region can be generated')
-    conditioning = t.cat((context,t.full((len(rows),TARGET_SLOTS),MASK_ID,device=device,dtype=t.long)),dim=1)
-    return context,conditioning,valid,eligible
-
-@t.no_grad()
-def generate_text_examples(model, rows, tokenizer, *, kind, seed: int = 0,
-                           sampler='confidence', steps: int = 16, temperatures=(0.,0.),
-                           block_size=None, batch_size: int = 32, trace_ids=()):
-    """Generate from questions alone and score the actual decoded output afterwards."""
-    device = next(model.parameters()).device
-    generator = t.Generator(device=device).manual_seed(seed)
-    measured = []; traces = []; calls = 0
-    was_training = model.training;model.eval()
-    try:
-        for start in range(0,len(rows),batch_size):
-            batch = rows[start:start+batch_size]
-            context,conditioning,valid,eligible = model_inputs_from_context(batch,device)
-            capture = any(row['id'] in trace_ids for row in batch)
-            if kind=='autoregressive':
-                generated,lengths,records = sample_autoregressive(model,context,valid[:,:CONTEXT_SLOTS],
-                    output_length=TARGET_SLOTS,mask_id=MASK_ID,eos_id=EOS_ID,pad_id=PAD_ID,
-                    temperature=temperatures[0],generator=generator,record_trace=capture)
-                states = None
-            elif kind=='diffusion':
-                def model_fn(tokens,p_t):return model(tokens,valid,causal=False)[0]
-                full,states,records = sample_text_diffusion(model_fn,conditioning,eligible,MASK_ID,
-                    steps=steps,sampler=sampler,temperatures=temperatures,block_size=block_size,
-                    generator=generator,record_trace=capture)
-                generated = full[:,CONTEXT_SLOTS:]
-            else:
-                raise ValueError('choose autoregressive or diffusion')
-            calls += len(records)
-            for index,row in enumerate(batch):
-                outcome = score_generated_text(row,generated[index].tolist(),tokenizer)
-                measured.append(outcome)
-                if row['id'] in trace_ids:
-                    trace = {'id':row['id'],'kind':kind,'outcome':outcome,'prompt':row['prompt']}
-                    if states is not None:
-                        trace['states'] = states[:,index,CONTEXT_SLOTS:].tolist()
-                        trace['stable_commitment'] = stable_token_commitment(states,MASK_ID)[index,CONTEXT_SLOTS:].tolist()
-                    trace['steps'] = [{key:(value[index].tolist() if key in {'entropy','masked_before','active'}
-                        else value.tolist() if isinstance(value,t.Tensor) else value)
-                        for key,value in record.items()} for record in records]
-                    traces.append(trace)
-    finally:
-        model.train(was_training)
-    return {'rows':measured,'summary':summarize_generated_rows(measured,rows),'traces':traces,
-            'total_batch_forward_calls':calls,'batch_size':batch_size,'seed':seed,'kind':kind,
-            'sampler':sampler if kind=='diffusion' else 'cached AR','steps':steps if kind=='diffusion' else None,
-            'temperatures':list(temperatures),'block_size':block_size}
-
-if MAIN:
-    evaluation_checks.test_generation_inputs_ignore_answers_and_target_padding(model_inputs_from_context)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - measure generation cost fairly
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Time the same fixed batch after two warmups and keep five repetitions.
-Synchronize CUDA immediately before and after each measured call. Require
-identical seeded output tokens and workload on every repetition. Exclude model
-loading, training, string decoding and trajectory/entropy storage. Return
-latencies alongside actual forward calls, input tokens, batch size and output
-slots. AR uses the tested KV cache and diffusion recomputes its bidirectional context.
-
-`generate_fn()` returns the output tensor and one minimal record per forward call. Return a dictionary with
-`seconds` (all measured durations), `median_seconds`, `warmups`, `repeats`, `forward_calls`, `input_tokens`,
-`batch_size`, `output_slots` per example, `cuda_synchronized` and `trajectory_storage`. Report work per batch,
-excluding warmups and without multiplying it by the repeat count.
-
-<details><summary>Help — work through the shapes</summary>
-
-A zero-argument generation closure should recreate its seeded generator
-on every call. Compare its output tensor and minimal records. Parallel token
-updates alone do not establish a latency advantage over cached AR.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Fixed-output timing, workload counts and trace-overhead rejection passed!</pre>
-
-</details>
-
-<details><summary>Worked formulation</summary>
-
-```python
-def measure_generation_latency(generate_fn, *, device, repeats: int = 5, warmups: int = 2):
-    """Time identical fixed batches with GPU synchronization and trace storage off.
-
-    The supplied zero-argument function must recreate its seeded generator for
-    every call. It returns (generated_tokens, minimal_records). Model loading,
-    training and decoding to strings are outside this timer. Actual forward
-    calls and input-token counts accompany latency; parallel token generation
-    alone is not a speed claim.
-    """
-    device = t.device(device)
-    if repeats < 1 or warmups < 1:
-        raise ValueError('at least one warm-up and one measured repeat are required')
-    def sync():
-        if device.type=='cuda':t.cuda.synchronize(device)
-    reference = None; timings=[]; counts=[]
-    for iteration in range(warmups+repeats):
-        sync();started=time.perf_counter()
-        tokens,records = generate_fn()
-        sync();elapsed=time.perf_counter()-started
-        if reference is None:reference=tokens.detach().clone()
-        elif not t.equal(tokens,reference):raise ValueError('timing repeats changed generated tokens or RNG state')
-        if any({'entropy','masked_before','active'} & row.keys() for row in records):
-            raise ValueError('disable trajectory/entropy storage in both timing paths')
-        if iteration>=warmups:
-            timings.append(elapsed)
-            counts.append({'forward_calls':len(records),'input_tokens':sum(row['input_tokens'] for row in records)})
-    if any(row!=counts[0] for row in counts):
-        raise ValueError('timing repeats must perform the same workload')
-    return {'seconds':timings,'median_seconds':statistics.median(timings),'warmups':warmups,
-            'repeats':repeats,**counts[0],'batch_size':len(reference),'output_slots':reference.shape[-1],
-            'cuda_synchronized':device.type=='cuda','trajectory_storage':False}
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def measure_generation_latency(generate_fn, *, device, repeats: int = 5, warmups: int = 2):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    """Time identical fixed batches with GPU synchronization and trace storage off.
-
-    The supplied zero-argument function must recreate its seeded generator for
-    every call. It returns (generated_tokens, minimal_records). Model loading,
-    training and decoding to strings are outside this timer. Actual forward
-    calls and input-token counts accompany latency; parallel token generation
-    alone is not a speed claim.
-    """
-    device = t.device(device)
-    if repeats < 1 or warmups < 1:
-        raise ValueError('at least one warm-up and one measured repeat are required')
-    def sync():
-        if device.type=='cuda':t.cuda.synchronize(device)
-    reference = None; timings=[]; counts=[]
-    for iteration in range(warmups+repeats):
-        sync();started=time.perf_counter()
-        tokens,records = generate_fn()
-        sync();elapsed=time.perf_counter()-started
-        if reference is None:reference=tokens.detach().clone()
-        elif not t.equal(tokens,reference):raise ValueError('timing repeats changed generated tokens or RNG state')
-        if any({'entropy','masked_before','active'} & row.keys() for row in records):
-            raise ValueError('disable trajectory/entropy storage in both timing paths')
-        if iteration>=warmups:
-            timings.append(elapsed)
-            counts.append({'forward_calls':len(records),'input_tokens':sum(row['input_tokens'] for row in records)})
-    if any(row!=counts[0] for row in counts):
-        raise ValueError('timing repeats must perform the same workload')
-    return {'seconds':timings,'median_seconds':statistics.median(timings),'warmups':warmups,
-            'repeats':repeats,**counts[0],'batch_size':len(reference),'output_slots':reference.shape[-1],
-            'cuda_synchronized':device.type=='cuda','trajectory_storage':False}
-    # END SOLUTION
-
-if MAIN:
-    evaluation_checks.test_latency_repeats_same_tokens_and_rejects_trace_overhead(measure_generation_latency)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 3️⃣ Matched models and measurements
+The test goes through every way of hiding two tokens at three noise levels, adds up the exact KL terms, and compares value and gradient with yours. This is also the loss that the story model of Part 1 was trained with, at $T = 32$.
 '''
 
 # ! CELL TYPE: markdown
@@ -4234,26 +2385,36 @@ r'''
 # ! TAGS: []
 
 r'''
-## Part C — matched models, with checkpoints chosen on development data
+## Summary of 3️⃣
 
-In Part 2 you built a denoiser that keeps every revealed token and an autoregressive (AR) model that caches
-its prefix. Both must write into the same 24 slots. Which one makes better use of the question?
+@@SUMMARY3@@
+'''
 
-We'll train four conditions per seed, for three seeds. Diffusion and AR each have 203,264 parameters and each
-gets a **shuffled supervision** control. For the controls we randomly permute complete answers within each
-task. Some answers can stay with their original questions. All twelve fits run 12,000 updates from matched
-starting weights and minibatches, saving a checkpoint every 1,000 updates.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-**Why choose checkpoints on development data only.** Each model keeps the checkpoint with the lowest loss on a
-*development* split: a fixed set of examples, with fixed noise, that the final evaluation never uses. If we picked the
-checkpoint that answered the final questions best instead, the final score would partly measure our choice and not the
-model. Here it matters more than usual, because the two objectives behave differently: development loss can choose an
-early AR checkpoint while diffusion is still improving. So we also report the last-update checkpoints next to the
-selected ones, and we decide both rules before looking at any final answer.
+r'''
+# 4️⃣ Diffusion against left-to-right
+'''
 
-We generate the three short-answer tasks and take the stories from a pinned TinyStories revision. The tokenizer
-sees training text only. Each tokenized prompt occurs in just one split. Inspect a training row from each task
-before starting the fits. Where do you see EOS and padding, and where does the continuation fill all 24 slots?
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Four short tasks
+
+Now we train both kinds of model from scratch, at the same size: 203,264 parameters each. The diffusion model uses your loss and your sampler. The left-to-right model (we'll call it AR, for autoregressive) predicts the next token and writes with a key-value cache.
+
+Both get a question of up to 40 tokens and then 24 slots for the answer. They have to say themselves where the answer ends, with `[EOS]`, and fill the rest with `[PAD]`:
+
+- **addition:** `add 17 + 24 =`
+- **brackets:** `balance ()()(((` has to be closed properly
+- **questions:** *Fay has blue. Dara has black. Ben has white. What color does Fay have?*
+- **stories:** 30 tokens of a story, to be continued
+
+The tokens are pieces of words this time, 768 of them, learned from the training texts. We make the first three tasks ourselves, and the stories come from TinyStories. No question appears in two splits, and neither does the same sum with the numbers swapped.
 '''
 
 # ! CELL TYPE: code
@@ -4276,15 +2437,15 @@ if MAIN:
         tokenizer = Tokenizer.from_file(str(data_directory / "tokenizer.json"))
         train_rows = read_split(data_directory, "train")
         development_rows = read_split(data_directory, "development")
-        # The final rows stay on disk until the checkpoints are chosen.
+        # The final questions stay on disk until the checkpoints are chosen.
         training = prepare_text_tensors(train_rows, device=device)
         development = prepare_text_tensors(development_rows, device=device)
-        display(pd.DataFrame([{"task":task,"training":sum(r["task"]==task for r in train_rows),
-            "development":sum(r["task"]==task for r in development_rows),"final":128}
-            for task in ("parentheses","arithmetic","qa","story")]))
-        for task in ("parentheses","arithmetic","qa","story"):
-            row = next(r for r in train_rows if r["task"]==task)
-            print(task, "INPUT:", row["prompt"], "TARGET:", tokenizer.decode(row["target_ids"], skip_special_tokens=False))
+        print("training questions per task:", {task: sum(r["task"] == task for r in train_rows) for task in ("parentheses", "arithmetic", "qa", "story")})
+        for task in ("parentheses", "arithmetic", "qa", "story"):
+            row = next(r for r in train_rows if r["task"] == task)
+            pieces = [tokenizer.id_to_token(i).replace("Ġ", "·") for i in row["target_ids"]]
+            end = pieces.index("[PAD]") + 1 if "[PAD]" in pieces else 24
+            print(f"\n{task}\n  question: {row['prompt']}\n  answer:   {' | '.join(pieces[:end])}{' ...' if end < 24 else ''}")
 
         diffusion_configs = [dict(name=f"{sampler}-{steps}-greedy", sampler=sampler, steps=steps,
             temperatures=[0.,0.], block_size=None)
@@ -4305,9 +2466,7 @@ if MAIN:
             "modes":["diffusion","diffusion-shuffled","autoregressive","autoregressive-shuffled"],
             "untrained_baselines":["diffusion","autoregressive"],
             "final_examples_per_task":128,"trace_selection":"first two final IDs in source order per task",
-            "generation_seed":1000,"timing_seed":990,"timing_batch":"first eight final inputs per task",
-            "timing_warmups":2,"timing_repeats":5,"generation_batch_size":32,
-            "predictive_entropy_temperature":1.,"confidence_temperature":1.}
+            "generation_seed":1000,"timing_seed":990}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -4316,32 +2475,98 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">          task  training  development  final
-0  parentheses       512          128    128
-1   arithmetic       512          128    128
-2           qa       512          128    128
-3        story      4096          128    128
-parentheses INPUT: balance ()()()((() TARGET: ))(()(()))[EOS][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD]
-arithmetic INPUT: add 9 + 43 = TARGET: 52[EOS][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD]
-qa INPUT: Fay has blue. Dara has black. Ben has white. What color does Fay have? TARGET: blue[EOS][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD][PAD]
-story INPUT: One day, a little girl named Lily found a needle in her room. She knew it was difficult to TARGET:  play with it because it was sharp. Lily wanted to share the needle with her mom</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DATA</pre>
 
 </details>
+'''
 
-### Train, keep every checkpoint, and choose on development data
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-These calls run your training loop. Each seed starts the four conditions from identical weights and minibatch indices;
-the shuffled controls change only which target goes with which question. Each model keeps its earliest development
-minimum. The figure has separate axes for the diffusion bound and the causal loss, because the two are on different
-scales.
+r'''
+### Exercise - implement `permute_targets_within_task`
 
-**Make a prediction first:** shuffling breaks the systematic link between questions and answers. Will the shuffled
-diffusion model's final development objective be higher or lower than the real diffusion model's?
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+A model could score well without reading the question, just by knowing which answers are common. So every model gets a control that can learn everything about the answers and nothing about their link to the questions.
+
+Shuffle the answers among the questions **of the same task**. The questions stay where they are, and each answer moves as a whole: all its eligible slots together.
+
+`sequence` and `eligible` have shape `(rows, length)`, and `task_ids` has shape `(rows,)`. All rows have the same eligible slots. Go through the task numbers in increasing order and draw one `torch.randperm` per task from `generator`. Return `(shuffled_sequence, permutation)`, where `permutation[i]` is the row that the answer of row `i` came from. By chance, a few answers land on their own question. Leave them there.
+
+Why within a task, and not across all rows? What could the model tell from the question if you mixed all four tasks?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
+
+def permute_targets_within_task(sequence, eligible, task_ids, *, generator):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    """Shuffle whole answers among the questions of the same task."""
+    if not t.equal(eligible,eligible[:1].expand_as(eligible)):
+        raise ValueError('matched controls require identical fixed target slots')
+    permutation = t.arange(len(sequence),device=sequence.device)
+    for task in task_ids.unique(sorted=True):
+        indices = task_ids.eq(task).nonzero().flatten()
+        permutation[indices] = indices[t.randperm(len(indices),device=sequence.device,generator=generator)]
+    result = t.where(eligible,sequence[permutation],sequence)
+    return result,permutation
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    training_checks.test_shuffle_preserves_context_and_task_marginals(permute_targets_within_task)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`randperm(n)` gives numbers from 0 to `n - 1`. How do you turn them into row numbers of one task?
+</details>
+
+<details>
+<summary>Answer to the question</summary>
+
+With all tasks mixed, a sum could get a color as its answer. The model would lose the kind of answer as well, and you'd compare with something far too weak. Within a task, the control still learns that sums end in digits, and which sums are common.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Training
+
+We train four models per seed, for three seeds: diffusion and AR, each with its shuffled control. The four models of one seed start from the same weights and see the same questions in the same order. Each trains for 12,000 updates, and we save it every 1,000.
+
+Which of the 12 checkpoints do we keep? The one with the lowest loss on a separate **development** set, with the noise held fixed. If we took the one that does best on the final questions, our score would partly measure our choice. Because this rule may treat the two kinds of model differently, we'll also look at the last checkpoint of each.
+
+**Make a prediction first:** will the diffusion model trained on shuffled answers end with a higher development loss than the real one?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+from part8_diffusion_language_models.text_model import autoregressive_target_loss, sample_autoregressive
+from part8_diffusion_language_models.text_training import fit_text_model  # AdamW, 8 questions of each task per batch
 
 def make_text_model():
     return TextTransformer(768, width=64, heads=4, layers=2, max_length=64)
@@ -4356,12 +2581,13 @@ if MAIN:
                 label = kind + ("-shuffled" if shuffled else "")
                 fit_directory = output_dir / "weights" / f"seed{training_seed}-{label}"
                 fit_directory.mkdir(parents=True, exist_ok=False)
+                print(f"seed {training_seed}: training {label}", flush=True)
                 def save_checkpoint(step, current_model, history):
                     t.save(current_model.state_dict(), fit_directory / f"checkpoint-{step}.pt")
-                    print(training_seed, label, step, "development objective", round(history["development_objective"],5), flush=True)
                 trained_model, fit = fit_text_model(make_text_model, training, development,
                     kind=kind, shuffled=shuffled, seed=training_seed, mask_id=MASK_ID,
-                    total_steps=16, updates=study["updates"], batch_size=32, learning_rate=.002,
+                    total_steps=16, diffusion_loss=finite_diffusion_loss, permute=permute_targets_within_task,
+                    updates=study["updates"], batch_size=32, learning_rate=.002,
                     weight_decay=.01, development_every=1000, checkpoint_callback=save_checkpoint)
                 selected_path = fit_directory / "selected.pt"
                 t.save(trained_model.state_dict(), selected_path)
@@ -4375,13 +2601,21 @@ if MAIN:
             assert len({f["batch_indices_sha256"] for f in same_seed}) == 1
         text_plotting.plot_training(text_fits, assets_dir)
         selection_summary = pd.DataFrame([
-            {"condition": label,
-             "selected update (seeds 0, 1, 2)": [f["selected_step"] for f in text_fits if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label],
-             "final development objective (mean)": statistics.mean(
+            {"model": label,
+             "checkpoint kept (seeds 0, 1, 2)": [f["selected_step"] for f in text_fits if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label],
+             "development loss at the end (mean)": statistics.mean(
                  f["history"][-1]["development_objective"] for f in text_fits
                  if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label)}
             for label in study["modes"]])
         print(selection_summary.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_text_training.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -4390,28 +2624,15 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">              condition selected update (seeds 0, 1, 2)  final development objective (mean)
-              diffusion           [12000, 12000, 12000]                               1.258
-     diffusion-shuffled           [12000, 12000, 12000]                               1.179
-         autoregressive              [2000, 3000, 2000]                               1.144
-autoregressive-shuffled              [2000, 1000, 2000]                               1.452</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FITS</pre>
 
 </details>
 
-Which checkpoints do the crosses pick out? Would a lower final development loss tell you which diffusion model
-answers questions better?
+The two losses are on different scales, so compare only within a panel. Which checkpoints do the crosses mark? And would a lower loss tell you which diffusion model is better at sums?
 
 <details><summary>Answer</summary>
 
-All six diffusion fits reach their lowest measured development objective at update 12,000. The shuffled diffusion
-model ends **lower** on average (1.179) than the one trained on matched answers (1.258). Both see many predictable
-tokens, including EOS and padding. The loss covers all tasks and target slots, so these curves alone can't tell
-us which tokens explain the gap or which model gets more sums right.
-
-The AR models trained on matched answers reach their minima at updates 2,000, 3,000 and 2,000. The shuffled AR
-models reach theirs at 2,000, 1,000 and 2,000. All six finish with higher development loss. Keep an eye on how
-their generated answers change between the selected and final checkpoints.
-
+@@FITS@@
 </details>
 '''
 
@@ -4420,28 +2641,27 @@ their generated answers change between the selected and final checkpoints.
 # ! TAGS: []
 
 r'''
-## Signature result: accuracy by task and condition
+## Who can add, and who can close brackets?
 
-Now load the final rows and generate from every condition. We keep each example's token IDs, decoded words, EOS status
-and score, including the malformed ones. The headline table uses the selected checkpoints and greedy token choices.
-Diffusion uses 16 ancestral steps, so reveal times can still vary. The figures show all three seeds, the final
-checkpoints and the untrained baselines. Compare the diffusion samplers at 1, 4, 8 and 16 steps with their shuffled
-controls on the same axes.
+All twelve models now answer the same 128 final questions of each task, with greedy choices. Diffusion uses 16 ancestral steps. For a sum or a color we ask for exactly the right answer, followed by `[EOS]`. For brackets, any correct completion counts.
 
-**Make a prediction first:** which model will win addition, which will win balanced parentheses, and will either beat
-its shuffled control on the color questions?
+One baseline needs no model at all: for a color question, name one of the three colors in the question at random. That's right in one of three cases.
 
-Some things to keep in mind as you read the results. Addition has one answer. Parentheses can have several valid
-completions, so we score grammar, not a match to one reference. QA asks for the queried person's color, so repeating a
-common color isn't enough. Confidence or low entropy alone can't make a wrong answer right.
-
-The first table gives the mean and the three seed scores. The second shows **naive pooled intervals for
-illustration**. While you read it, count how many distinct questions contributed to each set of 384 scores.
+**Make a prediction first:** which model is better at sums, and which at brackets? And will either of them beat the random color?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
+
+from part8_diffusion_language_models import text_evaluation
+from part8_diffusion_language_models.text_evaluation import measure_generation_latency, model_inputs_from_context
+
+
+def generate_text_examples(model, rows, tokenizer, **options):
+    # The questions go in without their answers. Your sampler writes, and every answer is scored, malformed ones too.
+    return text_evaluation.generate_text_examples(model, rows, tokenizer, diffusion_sampler=sample_text_diffusion, **options)
+
 
 def load_own_text_weights(seed, label, checkpoint):
     kind = label.removesuffix("-shuffled")
@@ -4456,7 +2676,7 @@ def load_own_text_weights(seed, label, checkpoint):
 
 if MAIN:
     if RUN_TEXT_STUDY:
-        # Only now, with every checkpoint chosen, do we read the final rows.
+        # Only now, with every checkpoint chosen, do we read the final questions.
         final_rows = read_split(data_directory, "final")
         assert not ({r["id"] for r in final_rows} & {r["id"] for r in train_rows+development_rows}), "Final IDs must be disjoint."
         trace_ids = [row["id"] for task in ("parentheses","arithmetic","qa","story")
@@ -4481,7 +2701,6 @@ if MAIN:
                             "checkpoint":checkpoint,"config":config,"result":result}
                         text_results.append(record)
                         (generation_directory / f"{seed}-{label}-{checkpoint}-{config['name']}.json").write_text(json.dumps(record)+"\n")
-                        print("Final generation",seed,label,checkpoint,config["name"],flush=True)
                     del model
             for kind in study["untrained_baselines"]:
                 model = load_own_text_weights(seed,kind,"untrained")
@@ -4493,7 +2712,6 @@ if MAIN:
                 text_results.append(record)
                 (generation_directory / f"{seed}-{kind}-untrained-{config['name']}.json").write_text(json.dumps(record)+"\n")
                 del model
-        assert len(text_results)==126, "Keep all 42 generation conditions per seed."
         text_plotting.plot_task_quality(text_results,assets_dir)
         text_plotting.plot_budget_quality(text_results,assets_dir)
         text_plotting.plot_temperature_blocks(text_results,assets_dir)
@@ -4516,141 +2734,76 @@ if MAIN:
             cells = [f"{statistics.mean(v):.1%} " + "(" + ", ".join(f"{x:.0%}" for x in v) + ")" for v in by_label.values()]
             print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
 
-        # 95% bootstrap intervals: resample each condition's 3 x 128 final examples with replacement.
-        def example_successes(rows, task):
-            field = "grammar_valid" if task == "parentheses" else "exact_answer"
-            return [float(row[field]) for r in rows for row in r["result"]["rows"] if row["task"] == task]
+        first_color = statistics.fmean(next(iter(row["facts"].values())) == row["answer"] for row in final_rows if row["task"] == "qa")
+        print(f"\nqa without a model: one of the three colors at random {1/3:.1%}, always the first color {first_color:.1%}")
 
-        boot_rng = random.Random(0)
-        print(f"\n{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        # Diffusion minus AR on the same questions: average over the three seeds first, then resample the 128 questions.
+        def right(label, task):
+            field = "grammar_valid" if task == "parentheses" else "exact_answer"
+            runs = [{row["id"]: float(row[field]) for row in r["result"]["rows"] if row["task"] == task} for r in headline_rows if r["label"] == label]
+            return np.array([[run[row["id"]] for row in final_rows if row["task"] == task] for run in runs]).mean(0)
+
+        print("\ndiffusion minus AR, in percentage points, with a 95% interval over questions")
+        draw = np.random.default_rng(0).integers(0, 128, (10_000, 128))
         for task in text_plotting.TASKS:
-            cells = []
-            for label in headline[task]:
-                successes = example_successes([r for r in headline_rows if r["label"] == label], task)
-                means = sorted(
-                    statistics.fmean(boot_rng.choices(successes, k=len(successes))) for _ in range(2000)
-                )
-                cells.append(f"[{means[50]:.1%}, {means[1949]:.1%}]")
-            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
+            gap = 100 * (right("diffusion", task) - right("autoregressive", task))
+            low, high = np.percentile(gap[draw].mean(1), [2.5, 97.5])
+            print(f"{task:<12}{gap.mean():+6.1f}   [{low:+.1f}, {high:+.1f}]")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_text_task_controls.png" width="1000">
+
+<img src="media/diffusion_text_budget_quality.png" width="1000">
+
+<img src="media/diffusion_text_temperature_blocks.png" width="1000">
+
+<img src="media/diffusion_text_arithmetic_gallery.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Interpret the whole task matrix
-
-Look at the first and third additions in the gallery. Can one correct answer tell you which model used the
-operands? Now compare each model with its shuffled control on all 128 questions per task.
-
 <details><summary>Expected output</summary>
 
-The first table gives each mean and the scores for seeds 0, 1 and 2. The second shows what happens if you
-pool all 384 scores as though they were independent.
+Each cell has the mean, then seeds 0, 1 and 2.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">task                         diffusion        diffusion-shuffled            autoregressive   autoregressive-shuffled
-arithmetic       68.5% (84%, 56%, 66%)         1.8% (2%, 2%, 2%)       13.8% (9%, 25%, 7%)         2.9% (2%, 2%, 5%)
-parentheses      17.4% (14%, 19%, 20%)         3.6% (8%, 0%, 3%)     47.4% (54%, 43%, 45%)         4.7% (4%, 9%, 2%)
-qa               26.0% (29%, 28%, 21%)      10.9% (12%, 12%, 9%)     29.2% (32%, 29%, 27%)       10.9% (9%, 9%, 15%)
-
-task                         diffusion        diffusion-shuffled            autoregressive   autoregressive-shuffled
-arithmetic              [64.1%, 72.9%]              [0.8%, 3.1%]            [10.7%, 17.4%]              [1.3%, 4.7%]
-parentheses             [13.8%, 21.1%]              [1.8%, 5.5%]            [42.4%, 52.3%]              [2.6%, 6.8%]
-qa                      [21.6%, 30.5%]             [7.8%, 14.3%]            [24.5%, 33.9%]             [7.8%, 14.1%]</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADLINE</pre>
 
 </details>
+
+Compare each model with its control, and the color questions with the random color. What can the two models do, and what can't they do?
 
 <details><summary>Answer</summary>
 
-For `add 6 + 45 =` only diffusion gets `51`. For `add 20 + 33 =` both diffusion models get `53`, including the
-shuffled control. All four miss `add 24 + 5 =`. These are three examples from seed 0.
-
-Across all questions and seeds, diffusion gets **68.5%** on addition, against **1.8%** with shuffled supervision.
-AR gets **13.8%** against **2.9%**. The order reverses on parentheses. AR produces valid completions **47.4%** of
-the time and diffusion **17.4%**, with both shuffled controls below 5%. On color questions both beat their controls
-(10.9% each), with diffusion at **26.0%** and AR at **29.2%**.
-
+@@HEADLINE@@
 </details>
 
-Why might you hesitate to draw a conclusion about that last gap from the second table?
+### Does the free order explain it?
 
-<details><summary>Answer</summary>
+At the beginning we asked if the freedom to write the last digit first helps with a sum. Look at the second figure, at addition with **one** call. All slots are filled at the same moment there, so there's no order at all.
 
-For each condition we pool 384 scores, draw 384 with replacement 2,000 times and take the middle 95% of the
-means. Each of the 128 questions appears three times, once per seed, and both methods see the same questions.
-Pooling ignores that structure. Overlap between two separate intervals can't establish a tie.
+<details><summary>What does that tell you?</summary>
 
-To estimate uncertainty over questions for these fitted models, take the difference between methods on each
-question, average over seeds and draw 128 question IDs with replacement for each bootstrap mean. A claim of
-equivalence would also need a margin chosen in advance. Keep the seed results in view too. Diffusion's addition
-scores range from 56% to 84%.
-
+@@ORDER_SUMS@@
 </details>
+'''
 
-<details><summary>Try it yourself - a paired interval for the QA difference</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-After Part 3, run this on your generated answers. Each draw keeps both methods and all three seeds together.
-A positive difference favors diffusion. The interval describes variation over questions with these fits held fixed.
+r'''
+## Watch one question
 
-```python
-qa = {
-    (run["label"], run["seed"], row["id"]): int(row["exact_answer"])
-    for run in headline_rows
-    for row in run["result"]["rows"] if row["task"] == "qa"
-}
-gaps = [
-    statistics.fmean(qa["diffusion", seed, row["id"]] - qa["autoregressive", seed, row["id"]]
-                     for seed in study["seeds"])
-    for row in final_rows if row["task"] == "qa"
-]
-rng = random.Random(0)
-means = sorted(statistics.fmean(rng.choices(gaps, k=len(gaps))) for _ in range(2000))
-print(f"Diffusion minus AR {statistics.fmean(gaps):+.2%}, paired 95% interval [{means[50]:+.2%}, {means[1949]:+.2%}]")
-```
+Two diffusion models from seed 0 answer the first color question: the real one and its shuffled control. Row 0 is the start, with everything hidden. Grey is hidden, and blue means "same as at the end", right or wrong. The curve on the left shows the entropy of the slots that are still hidden.
 
-On these generations the difference is −3.12 percentage points. The paired interval runs from −9.11 to +2.86
-points. Either model could have the advantage on new questions drawn the same way.
-
-</details>
-
-<details><summary>Go deeper</summary>
-
-[0.7 Foundations Toolkit, Part
-5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds
-the bootstrap step by step.
-</details>
-
-### What changed when we gave the models more calls or more training?
-
-<details><summary>Answer</summary>
-
-With greedy token choices, all three samplers start at 66.7% addition accuracy with one call. The ancestral
-sampler reaches 68.5% with 16 calls. Uniform decoding gets 68.0% with four calls and 67.7% with 16. The gain
-from extra calls depends on the task. For parentheses, confidence decoding rises from 7.3% to 22.4% between
-one and 16 calls.
-
-Check the labels on the block panel. With four steps per block, width four costs 24 full-sequence calls
-and width eight costs 12. Changing the width also changes the amount of work.
-
-Now compare the solid and pale AR bars. At update 12,000, mean addition accuracy reaches 36.2%, up from 13.8%
-at the selected checkpoints, even though development loss rose for every seed. Diffusion's selected and final
-checkpoints coincide. The size of the gap depends on the checkpoint rule, even at matched model size.
-
-</details>
-
-### Watch one fixed question all the way through
-
-Here we compare two diffusion models from seed 0, one trained on matched answers and one on shuffled
-answers. We use the first final QA example in source order regardless of how they score.
-Every target slot remains in the diagram. The initial all-MASK row
-is state zero. The entropy curve averages **only still-masked slots** before
-each call, using the untempered predictive distribution. The commitment panel
-does not use the reference answer: even a confidently wrong token commits.
-Gray trajectory cells are MASK; blue cells match the final emitted token,
-including wrong answers.
-
-**Make a prediction first:** if the entropy curve gets close to zero by the end, does that mean the model got
-Cleo's color right?
+**Make a prediction first:** a revealed token can't be changed here. By which row will each model have fixed the first letter of its answer?
 '''
 
 # ! CELL TYPE: code
@@ -4674,42 +2827,47 @@ if MAIN:
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_text_trajectory.png" width="1000">
+
+<img src="media/diffusion_text_entropy_commitment.png" width="1000">
+
+<img src="media/diffusion_text_story_gallery.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
 r'''
-When does each model commit to a wrong first letter? Read the first slot of each trajectory, then check
-what the entropy curve averages.
+<details><summary>Expected output</summary>
 
-<details><summary>Answer</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Input: Fay has gold. Dara has white. Cleo has yellow. What color does Cleo have?
-Reference: yellow</pre>
-
-Cleo has yellow. The model trained on matched answers emits `gold`, Fay's color, and the shuffled control emits
-`pink`. By state 4 the first model has already fixed `g` in slot 0. The control fixes `p` in state 1. Neither
-sampler can revise that slot. Falling entropy over the remaining masks tells us little about the correctness of
-a digit or letter that has already left the average.
-
-Look at the first story below the curves, too. The model can produce familiar words while repeating `a big`.
-The gallery shows examples of continuations, with no score for matching a single reference story.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRACE</pre>
 
 </details>
 
-### Measure actual cost on the same batch
+Is an answer with low entropy at the end more likely to be right?
 
-Use the first eight final examples of each task, a batch of 32 with the same
-24 output slots. Stories generally use all slots; early EOS is still retained
-for individual closed-task rows. AR may finish a batch early only if every row
-has ended. Diffusion recomputes the full 64-position input at every call;
-cached AR pays for one context prefill and then one new token at a time.
+<details><summary>Answer</summary>
 
-The timer excludes string decoding and figure storage for both methods. It records five synchronized repetitions
-after two warmups. Each point pairs the median time for that mixed batch with accuracy on all 128 final additions
-for the same model and sampler.
+@@TRACE@@
+</details>
+'''
 
-**Make a prediction first:** look only at the models trained on matched answers. Will the slowest
-16-call diffusion median beat the fastest cached AR median on this batch? Write down your guess.
-The crosses in the figure are shuffled controls. Leave them out of this comparison.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What does it cost?
+
+We time both kinds of model on the same batch of 32 questions, eight of each task. A diffusion call reads all 64 positions. An AR call reads the question once, and then one new token at a time. It stops when every row has ended, and the stories use all 24 slots.
+
+Each time is the median of five runs, after two warm-up runs. We wait for the GPU to finish before we read the clock.
+
+**Make a prediction first:** look only at the models trained on real answers. Will the slowest 16-call diffusion run be faster than the fastest AR run with its 24 calls? In the figure, the crosses are the shuffled controls. Leave them out.
 '''
 
 # ! CELL TYPE: code
@@ -4745,7 +2903,6 @@ if MAIN:
                     measurement = measure_generation_latency(generate_for_timing,device=device,warmups=2,repeats=5)
                     text_timings.append({"seed":seed,"label":label,"config":config["name"],"measurement":measurement})
                 del model
-        assert len(text_timings)==78, "Keep all three seeds, both supervision conditions, twelve diffusion budgets and cached AR."
         ar_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
                  if r["label"] == "autoregressive"]
         diffusion_ms = [1000 * r["measurement"]["median_seconds"] for r in text_timings
@@ -4755,6 +2912,14 @@ if MAIN:
         print(f"Slowest 16-call diffusion median: {max(diffusion_ms):.2f} ms.")
         print("Did every 16-call median beat every cached AR median?", max(diffusion_ms) < min(ar_ms))
         text_plotting.plot_cost_quality(text_results,text_timings,assets_dir)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_text_cost_quality.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -4775,14 +2940,16 @@ call reads just one new token per sequence. Shorten every answer and even the AR
 Before predicting what happens on a new GPU or batch, which measurement would you repeat?
 
 </details>
+'''
 
-## Try It Yourself — change Ada's color
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-Change `play_color` and rerun. The prompt itself changes while other facts and
-the queried person remain fixed. Compare the trained diffusion model with its
-shuffled-supervision control and causal baseline. A changed output alone is
-not success: both members should answer their own input correctly. This
-two-example play is a microscope, not an additional held-out performance estimate.
+r'''
+## Try it yourself: change one fact
+
+Change `play_color` and run the cell again. Only Ada's color changes in the question. A model that reads the question has to get **both** versions right. A changed answer alone proves nothing.
 '''
 
 # ! CELL TYPE: code
@@ -4808,41 +2975,23 @@ if MAIN:
                 temperatures=(0.,0.),trace_ids=[r["id"] for r in encoded_play])
             play_results.append({"play":"fact edit","label":label,"result":result})
             del model
-        display(pd.DataFrame([{"model":r["label"],"input":encoded_play[i]["prompt"],"expected":encoded_play[i]["answer"],
-            "generated":outcome["text"],"correct":outcome["exact_answer"]}
-            for r in play_results for i,outcome in enumerate(r["result"]["rows"])]))
+        for r in play_results:
+            print(f"{r['label']:<20}", "  ".join(f"Ada has {encoded_play[i]['answer']}: {outcome['text']!r}" for i, outcome in enumerate(r["result"]["rows"])))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Which models followed Ada's color through both prompts?
-
-<details><summary>Answer</summary>
-
-At the default settings all three say `red` on the original prompt. After the change, diffusion answers `green`,
-its shuffled control answers `black` and AR answers `blue`. Only AR gets both right for this pair.
-
-</details>
-
-## Try It Yourself — change the reveal schedule on fixed weights
-
-Choose a step count, temperature pair and block width. The number of calls is
-`steps × ceil(24 / block_width)` when block generation is enabled, so fewer
-steps per block need not mean less work. Compare against the matched shuffled
-model and inspect both actual strings and token decisions. Previously completed
-blocks stay fixed. How many calls remain after the first block has already settled both digits?
-
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">diffusion input add 21 + 18 = output 49 correct False calls 12
-diffusion-shuffled input add 21 + 18 = output 52 correct False calls 12</pre>
-
-The answer is `39`. With the default width of eight, both samplers have fixed their two digits by call 4.
-The next eight calls can fill the rest of the window, but they can't change either answer.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_FACT</pre>
 
 </details>
+
+## Try it yourself: other ways to reveal
+
+Choose the steps, the temperatures and the block width. With blocks, the number of calls is `steps × ceil(24 / block_width)`. The first block holds the digits. What are all the later calls for?
 '''
 
 # ! CELL TYPE: code
@@ -4868,6 +3017,42 @@ if MAIN:
             del model
         text_plotting.plot_trajectory_pair(schedule_results[0]["traces"][0],schedule_results[1]["traces"][0],
             tokenizer,assets_dir,name="diffusion_text_schedule_play.png")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_text_schedule_play.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY_SCHEDULE</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 4️⃣
+
+@@SUMMARY4@@
+
+### What supports what
+
+| We say | because we measured |
+| --- | --- |
+@@CLAIMS@@
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -5474,4 +3659,3 @@ r'''
   weights, or a new checkpoint rule. Write down a prediction and what would count as failure first, and keep the
   original run so the comparison stays fair.
 '''
-

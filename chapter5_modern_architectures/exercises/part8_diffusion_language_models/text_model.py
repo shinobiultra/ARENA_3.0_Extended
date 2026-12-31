@@ -1,8 +1,4 @@
-"""Same inspectable Transformer for bidirectional denoising and causal prediction.
-
-These classes are being prepared as student implementations. No pretrained
-weights or model implementation are hidden behind the training comparison.
-"""
+"""The Transformer of [5.8] Part 3, for reference: one set of layers for both directions and for left to right."""
 from __future__ import annotations
 
 import torch as t

@@ -1,8 +1,4 @@
-"""Pinned I/O and deterministic data recipes for the selected text progression.
-
-Dataset I/O is plumbing. Model, noising, training, sampling and scoring remain
-student-visible methods. These candidate data are not yet published evidence.
-"""
+"""The four tasks of [5.8] Part 4: sums, brackets and color questions that we make up, and stories from TinyStories."""
 from __future__ import annotations
 
 import hashlib
@@ -14,8 +10,6 @@ from pathlib import Path
 DATASET_ID = 'roneneldan/TinyStories'
 DATASET_REVISION = 'f54c09fd23315a6f9c86f9dc80f725de7d8f9c64'
 SOURCE_FILES = {
-    'train': ('data/train-00000-of-00004-2d5a1467fff1081b.parquet',
-              '77cf780cebe52b6e83e3a2ac84bc56d8059363113e41d17a023f1d8b2ed0fc0b'),
     'validation': ('data/validation-00000-of-00001-869c898b519ad725.parquet',
                    '33406a6206554cfc279c29c11f4df51528af487aa1a602b075566fc83c49dcab'),
 }
@@ -37,7 +31,7 @@ def text_sha256(text):
 
 
 def _parentheses(rng):
-    # A constrained random walk, explicitly not uniform over Catalan strings.
+    # A random walk that ends balanced. Not every balanced string is equally likely.
     pairs = rng.randrange(6,13)
     chars = []; opened = closed = 0
     while closed < pairs:
@@ -82,9 +76,11 @@ def synthetic_examples(counts=None):
                 if attempts > 1000000:
                     raise ValueError('requested too many unique synthetic contexts')
                 row = maker(rng)
-                if row['prompt'] in seen:
+                # 17 + 24 and 24 + 17 are the same sum: never put them in two splits.
+                key = tuple(sorted(row['operands'])) if task == 'arithmetic' else row['prompt']
+                if key in seen:
                     continue
-                seen.add(row['prompt'])
+                seen.add(key)
                 row['id'] = f'{task}-{text_sha256(row["prompt"])[:20]}'
                 row['split'] = split
                 result[split].append(row)
@@ -92,18 +88,16 @@ def synthetic_examples(counts=None):
 
 
 def load_story_subset(counts=None):
-    """Use source-order unique stories of >=512 normalized characters.
+    """Different stories of at least 512 characters, in the order of the file: first training, then development, then final.
 
-    Training uses only the first pinned training shard. Development and final
-    use successive disjoint records in the pinned validation shard. The first
-    30 tokens condition one fixed 24-token continuation; this is not a complete
-    evaluation of TinyStories or a claim of reference-continuation correctness.
+    All three come from the small validation file of TinyStories (10 MB). Our models start from random weights, so
+    it doesn't matter that the file is called "validation". The model gets the first 30 tokens and writes 24 more.
     """
     from huggingface_hub import hf_hub_download
     import pyarrow.parquet as pq
     counts = STORY_COUNTS if counts is None else counts
     seen = set(); results = {key: [] for key in counts}
-    for source_split, partitions in [('train',['train']),('validation',['development','final'])]:
+    for source_split, partitions in [('validation',['train','development','final'])]:
         filename, digest = SOURCE_FILES[source_split]
         source = Path(hf_hub_download(DATASET_ID,repo_type='dataset',revision=DATASET_REVISION,filename=filename))
         with source.open('rb') as handle:
@@ -218,8 +212,8 @@ def build_text_data(output_directory):
         'source_url':f'https://huggingface.co/datasets/{DATASET_ID}/tree/{DATASET_REVISION}',
         'source_license':'cdla-sharing-1.0','license_url':'https://cdla.dev/sharing-1-0/',
         'story_selection':'source-order unique NFKC/whitespace-normalized stories, at least 512 characters',
-        'story_split_policy':'first training shard; disjoint successive development/final rows from validation',
-        'synthetic_split_policy':'one seeded stream per task, globally unique questions, train/development/final order',
+        'story_split_policy':'successive disjoint stories of the validation file: train, development, final',
+        'synthetic_split_policy':'one seeded stream per task, no question (and no swapped sum) twice, train/development/final order',
         'tokenizer_fit_split':'training candidate pool only','story_candidate_pool_counts':pool_counts,
         'tokenizer_training_stories':[{'id':row['id'],'normalized_sha256':row['normalized_sha256']} for row in stories['train']],
         'duplicate_context_rejections':selection_log,

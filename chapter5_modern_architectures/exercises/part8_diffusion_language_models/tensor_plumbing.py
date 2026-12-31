@@ -1,4 +1,4 @@
-"""Import-inert row/tensor plumbing; no method, data reads or model imports."""
+"""Turn rows of token numbers into tensors for [5.8] Part 4."""
 import hashlib
 import torch as t
 

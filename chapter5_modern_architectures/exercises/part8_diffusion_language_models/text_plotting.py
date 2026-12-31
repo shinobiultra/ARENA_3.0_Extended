@@ -1,4 +1,4 @@
-"""Figure layout only: inputs are the notebook's actual fits and generated rows."""
+"""Figures for [5.8] Part 4. They draw what the notebook measured."""
 from __future__ import annotations
 
 import textwrap
@@ -12,7 +12,7 @@ COLORS = {'diffusion':'#2166ac','autoregressive':'#b35806',
           'diffusion-shuffled':'#7b3294','autoregressive-shuffled':'#777777',
           'ancestral':'#1b9e77','uniform':'#7570b3','confidence':'#d95f02'}
 TASKS = ('arithmetic','parentheses','qa')
-LABELS = {'arithmetic':'Exact addition + EOS','parentheses':'Valid completed grammar + EOS','qa':'Exact context answer + EOS'}
+LABELS = {'arithmetic':'Addition: exactly right','parentheses':'Brackets: properly closed','qa':'Color question: exactly right'}
 
 
 def metric(result,task):
@@ -37,10 +37,10 @@ def plot_training(fits,directory):
             axis.plot(x,y,color=COLORS[name],alpha=.65,linestyle='--' if fit['shuffled'] else '-',
                       label=f"{name}, seed {fit['seed']}")
             axis.scatter([fit['selected_step']],[fit['selected_development_objective']],color=COLORS[name],marker='x',s=70)
-        axis.set(title=f'{kind}: every development checkpoint',xlabel='Optimizer updates',
-                 ylabel='Finite diffusion bound / target slot' if kind=='diffusion' else 'Causal NLL / target slot')
+        axis.set(title=f'{kind}: loss on development questions',xlabel='Optimizer updates',
+                 ylabel='diffusion loss per slot' if kind=='diffusion' else 'next-token loss per slot')
         axis.legend(fontsize=7,frameon=False)
-    fig.suptitle('Within-objective checkpoint selection — crosses mark the earliest minimum; scales differ')
+    fig.suptitle('Crosses mark the checkpoints we keep. The two panels have different scales')
     return save_figure(fig,directory,'diffusion_text_training.png')
 
 
@@ -59,9 +59,12 @@ def plot_task_quality(results,directory):
             color=COLORS[label]
             ax.bar(i,np.mean(values),color=color,alpha=.4 if checkpoint!='selected' else .85)
             ax.scatter(np.full(len(values),i)+np.linspace(-.12,.12,len(values)),values,color='black',s=15,zorder=3)
-        ax.set(ylim=(0,1.03),title=LABELS[task],ylabel='Fraction of all 128 final examples')
+        if task=='qa':
+            ax.axhline(1/3,color='black',linestyle=':',label='one of the three colors at random')
+            ax.legend(frameon=False,fontsize=8,loc='upper right')
+        ax.set(ylim=(0,1.03),title=LABELS[task],ylabel='Fraction of the 128 final questions')
         ax.set_xticks(range(len(order)),[f'{label}\n{checkpoint}' for checkpoint,label in order],rotation=65,ha='right',fontsize=7)
-    fig.suptitle('Actual final generations — three seeds, shuffled supervision, late checkpoints and untrained models')
+    fig.suptitle('Who gets it right? Bars: mean of three seeds, dots: single seeds. Pale: last checkpoint, and models without training')
     return save_figure(fig,directory,'diffusion_text_task_controls.png')
 
 
@@ -80,10 +83,11 @@ def plot_budget_quality(results,directory):
                         label=sampler+(' shuffled' if shuffled else ''))
                 ax.fill_between(x,[min(v) for v in values],[max(v) for v in values],color=COLORS[sampler],alpha=.07)
         ar=[metric(r['result'],task) for r in baseline_rows(results) if r['label']=='autoregressive']
-        ax.axhline(np.mean(ar),color=COLORS['autoregressive'],linestyle=':',label='Cached AR, selected')
-        ax.set(title=LABELS[task],xlabel='Full-window denoising calls',ylabel='Fraction correct',ylim=(0,1.03),xticks=[1,4,8,16])
+        ax.axhline(np.mean(ar),color=COLORS['autoregressive'],linestyle=':',label='AR (24 calls)')
+        if task=='qa':ax.axhline(1/3,color='black',linestyle=':',label='one of the three colors at random')
+        ax.set(title=LABELS[task],xlabel='Calls for all 24 slots',ylabel='Fraction correct',ylim=(0,1.03),xticks=[1,4,8,16])
     axes[-1].legend(fontsize=7,frameon=False,loc='upper left',bbox_to_anchor=(1,1))
-    fig.suptitle('All declared greedy budgets — lines are seed means; shading spans all three seeds')
+    fig.suptitle('Does diffusion need many calls? Lines: mean of three seeds, shading: their range')
     return save_figure(fig,directory,'diffusion_text_budget_quality.png')
 
 
@@ -100,18 +104,18 @@ def plot_cost_quality(results,timings,directory):
     for ax in axes:
         for label,color in [(s,COLORS[s]) for s in ('ancestral','uniform','confidence','autoregressive')]:
             ax.scatter([],[],color=color,label=label)
-        ax.scatter([],[],color='black',marker='x',label='Shuffled supervision')
-        ax.set(ylabel='Exact final addition rate',ylim=(0,1.03))
-    axes[0].set(xlabel='Actual batch forward calls',title='Calls are not equal-cost operations')
-    axes[1].set(xlabel='Median milliseconds / fixed batch of 32',title='Cached AR; synchronized CUDA; two warmups + five repeats')
+        ax.scatter([],[],color='black',marker='x',label='shuffled control')
+        ax.set(ylabel='additions exactly right',ylim=(0,1.03))
+    axes[0].set(xlabel='calls per batch',title='Counted in calls')
+    axes[1].set(xlabel='milliseconds per batch of 32 (median of 5)',title='Counted in time')
     axes[1].legend(frameon=False,fontsize=8)
-    fig.suptitle('Quality and measured cost together — all three seeds and matched shuffled controls')
+    fig.suptitle('Addition: how good, and at what cost? One mark per seed')
     return save_figure(fig,directory,'diffusion_text_cost_quality.png')
 
 
 def plot_trajectory_pair(main,control,tokenizer,directory,*,name='diffusion_text_trajectory.png'):
     fig,axes=plt.subplots(1,2,figsize=(23,8),layout='constrained')
-    for ax,trace,label in zip(axes,(main,control),('Input-matched training','Shuffled-supervision control')):
+    for ax,trace,label in zip(axes,(main,control),('Trained on real answers','Shuffled control')):
         states=np.asarray(trace['states']);mask=states==1
         image=np.where(mask,0,np.where(states==states[-1:],2,1))
         ax.imshow(image,vmin=0,vmax=2,cmap=ListedColormap(['#e5e7eb','#d99489','#b5d2e3']),aspect='auto')
@@ -119,24 +123,23 @@ def plot_trajectory_pair(main,control,tokenizer,directory,*,name='diffusion_text
             for j,token in enumerate(row):
                 text='■' if token==1 else tokenizer.id_to_token(int(token)).replace('Ġ','·').replace('Ċ','↵')
                 ax.text(j,k,text,ha='center',va='center',fontsize=6,rotation=45 if len(text)>5 else 0)
-        ax.set(xticks=np.arange(states.shape[1]),yticks=np.arange(len(states)),xlabel='All 24 target slots',ylabel='State (0 = all MASK)',
+        ax.set(xticks=np.arange(states.shape[1]),yticks=np.arange(len(states)),xlabel='answer slot',ylabel='after how many calls',
                title=label+'\n'+textwrap.fill(trace['outcome']['text'],80))
-    fig.suptitle('Actual token decisions for a fixed example\n'+textwrap.fill(main['prompt'],120)
-                 +'\nGray = MASK; blue = final-token match, which can still be wrong',fontsize=12)
+    fig.suptitle(textwrap.fill(main['prompt'],120)+'\nGrey: hidden. Blue: the token that is there at the end, right or wrong',fontsize=12)
     return save_figure(fig,directory,name)
 
 
 def plot_commitment(main,control,directory):
     fig,axes=plt.subplots(1,2,figsize=(12,4.5),layout='constrained')
-    for trace,label,color in [(main,'Matched training','#2166ac'),(control,'Shuffled supervision','#7b3294')]:
+    for trace,label,color in [(main,'trained on real answers','#2166ac'),(control,'shuffled control','#7b3294')]:
         values=[]
         for record in trace['steps']:
             h=np.asarray(record['entropy']);masked=np.asarray(record['masked_before'],dtype=bool)
             values.append(float(h[masked].mean()) if masked.any() else float('nan'))
         axes[0].plot(range(1,len(values)+1),values,marker='o',color=color,label=label)
         axes[1].plot(range(len(trace['stable_commitment'])),trace['stable_commitment'],marker='o',color=color,label=label)
-    axes[0].set(title='Predictive uncertainty before revealing',xlabel='Model call',ylabel='Mean entropy at still-MASK slots (nats)')
-    axes[1].set(title='Commitment does not certify correctness',xlabel='Target position',ylabel='First permanent final-token state')
+    axes[0].set(title='How unsure is the model about hidden slots?',xlabel='call',ylabel='mean entropy of hidden slots (nats)')
+    axes[1].set(title='When is each slot fixed?',xlabel='answer slot',ylabel='after how many calls')
     for ax in axes:ax.legend(frameon=False)
     return save_figure(fig,directory,'diffusion_text_entropy_commitment.png')
 
@@ -146,8 +149,8 @@ def plot_generation_gallery(source_rows,results,directory,*,task='story',count=3
     baselines=[r for r in baseline_rows(results) if r['seed']==0]
     entries=[]
     for row in selected:
-        entries.append(('Input '+row['id'],row['prompt']))
-        entries.append(('One reference',row.get('reference_continuation',row.get('answer',''))))
+        entries.append(('question' if task!='story' else 'beginning',row['prompt']))
+        entries.append(('right answer' if task!='story' else 'the real story',row.get('reference_continuation',row.get('answer',''))))
         for run in baselines:
             outcome=next(r for r in run['result']['rows'] if r['id']==row['id'])
             entries.append((run['label'],outcome['text']))
@@ -160,8 +163,8 @@ def plot_generation_gallery(source_rows,results,directory,*,task='story',count=3
         ax.text(0,y,label,transform=ax.transAxes,fontsize=8,fontweight='bold',va='top')
         ax.text(.20,y,text,transform=ax.transAxes,fontsize=9,va='top',family='DejaVu Sans')
         y-=(height+.45)/(sum(heights)+.45*len(lines))
-    title=(f'First {count} fixed TinyStories inputs — actual tokens, including errors; no story-accuracy claim'
-           if task=='story' else f'First {count} fixed {task} inputs — exact reference and all actual baseline outputs')
+    title=(f'The first {count} stories, as the models continue them (seed 0)'
+           if task=='story' else f'The first {count} questions ({task}), and what the models of seed 0 answer')
     ax.set_title(title,pad=18)
     return save_figure(fig,directory,name)
 
@@ -173,14 +176,14 @@ def plot_temperature_blocks(results,directory):
             'Full window\n16 calls, 0.8','Block width 4\n24 calls, greedy','Block width 8\n12 calls, greedy']
     fig,axes=plt.subplots(1,3,figsize=(16,5.2),layout='constrained')
     for ax,task in zip(axes,TASKS):
-        for shuffled,label,color,offset in [(False,'Matched training','#2166ac',-.15),(True,'Shuffled supervision','#7b3294',.15)]:
+        for shuffled,label,color,offset in [(False,'trained on real answers','#2166ac',-.15),(True,'shuffled control','#7b3294',.15)]:
             values=[[metric(r['result'],task) for r in results if r['checkpoint']=='selected'
                 and r['kind']=='diffusion' and r['shuffled']==shuffled and r['config']['name']==name] for name in names]
             for i,v in enumerate(values):
                 ax.bar(i+offset,np.mean(v),width=.28,color=color,alpha=.65,label=label if i==0 else None)
                 ax.scatter(np.full(len(v),i+offset)+np.linspace(-.07,.07,len(v)),v,color=color,s=18,zorder=3)
-        ax.set(xticks=range(len(names)),xticklabels=labels,title=LABELS[task],ylim=(0,1.03),ylabel='Fraction correct on all final examples')
+        ax.set(xticks=range(len(names)),xticklabels=labels,title=LABELS[task],ylim=(0,1.03),ylabel='fraction right')
         ax.tick_params(axis='x',labelrotation=30,labelsize=8)
         ax.legend(frameon=False,fontsize=8)
-    fig.suptitle('Frozen temperature and block ablations — all three seeds and matched controls; note the different call budgets')
+    fig.suptitle('Confidence sampling with other temperatures and blocks. The number of calls differs, too')
     return save_figure(fig,directory,'diffusion_text_temperature_blocks.png')

@@ -1,9 +1,7 @@
-"""Inspectable methods for the selected string/text progression (not yet released).
+"""The diffusion methods of [5.8] Part 3, for reference: your own versions are in the notebook.
 
-Finite absorbing diffusion uses p_k=k/T. Its exact variational training weight
-for a uniformly sampled k in 1..T is T/k on masked-token cross entropy, averaged
-over *all* eligible tokens. Ancestral carry-over and confidence remasking are
-separate algorithms. These bodies will be learner exercises, not hidden helpers.
+A token is hidden at level k of T with probability k/T. The loss weighs a hidden token by T/k and averages over all
+eligible slots.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Independent optimizer updates and matched-control training oracles."""
+"""Tests for the shuffled control and the training loop of [5.8] Part 4."""
 from copy import deepcopy
 
 import pytest

@@ -1,4 +1,4 @@
-"""Independent small-state oracles for the forthcoming text progression."""
+"""Tests for the diffusion methods of [5.8] Part 3: worked examples and enumeration by hand."""
 from itertools import product
 
 import pytest
