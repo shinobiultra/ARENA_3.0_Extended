@@ -102,6 +102,8 @@ def test_the_week_page_shows_its_question_before_the_bonus(page, week):
 
 def slug(heading: str) -> str:
     heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+    # The reader turns the weekly heading separator into a single hyphen.
+    heading = re.sub(r"^(W\d\d) · ", r"\1 ", heading)
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
@@ -170,6 +172,14 @@ def test_a_change_and_a_stop_are_allowed():
     assert "If you know a better question by now, take that one" in section("W30")
     assert "Letting go for a good reason is a success" in section("W45")
     assert "**Letting go counts as a success,**" in GUIDE
+
+
+def test_project_reserves_cases_before_seeing_outcomes():
+    build, compare = section("W15"), section("W30")
+    assert "fresh families of examples" in build and "even in a course average" in build
+    assert "Keep variations of one example together" in build
+    assert compare.index("Write down both predictions") < compare.index("Run the fixed comparison")
+    assert "exploratory" in compare and "Splitting an old list now cannot make it fresh" in compare
 
 
 def test_the_results_are_folded_and_ask_first():

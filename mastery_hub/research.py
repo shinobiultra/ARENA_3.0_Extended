@@ -235,6 +235,9 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
                 target = week if week in weeks else weeks[0]
                 if heading := re.match(r"(?i)^(w\d\d)\b", parts.fragment):
                     target = heading[1].upper()
+                    # “W15 · Title” has two hyphens on GitHub and one in Streamlit.
+                    # Translate only the week prefix, preserving explicit subheading IDs.
+                    fragment = re.sub(r"(?i)^#w\d\d--", f"#{target.lower()}-", fragment)
                 if target in weeks and block_guide(target) == dest:
                     return f"?week={target}&guide=block{fragment}"
     if dest.parent.name == "pages" and dest.suffix == ".md":

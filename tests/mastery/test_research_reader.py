@@ -80,13 +80,35 @@ def test_research_links_use_the_study_route_for_original_and_extension_lessons()
 def test_block_and_exercise_links_use_the_selected_investigation():
     for week in ("W39", "W48", "W57"):
         assert f"](?week={week}&guide=exercise)" in body(app(week=week, guide="block"))
-    back = "?week=W39&guide=block#w39--which-trace-actually-matters"
+    back = "?week=W39&guide=block#w39-which-trace-actually-matters"
     assert f"[W39 study]({back})" in body(app(week="W39", guide="exercise"))
     assert "[week 11](?week=W11&guide=block)" in body(app(week="W16", guide="block"))
     guide = ROOT / "blocks/B08/README.md"
     assert research.resolve_link("README.md", guide, "W38") == "?week=W38&guide=block"
     assert research.resolve_link("EXERCISE.md", guide, "W38") is None
     assert research.resolve_link("README.md#w55", guide, "W38") is None
+
+
+def test_project_links_use_reader_headings_without_changing_other_fragments():
+    thesis = ROOT / "guides/thesis.md"
+    for week, title in (
+        ("W05", "can-a-good-score-reward-bad-language"),
+        ("W15", "does-the-representation-have-to-be-linear"),
+        ("W30", "can-the-reader-say-unknown"),
+        ("W45", "can-a-monitor-transfer"),
+        ("W55", "would-you-get-my-number-from-my-paragraph"),
+    ):
+        path = f"../blocks/{block_for(week)}/README.md"
+        slug = f"{week.lower()}-{title}"
+        ordinary = f"{week.lower()}--{title}"
+        assert f"{path}#{ordinary}" in thesis.read_text(encoding="utf-8")
+        for fragment in (ordinary, slug):
+            assert research.resolve_link(f"{path}#{fragment}", thesis, "W01") == (
+                f"?week={week}&guide=block#{slug}"
+            )
+    assert research.resolve_link("../blocks/B03/README.md#an--id", thesis, "W15") == (
+        "?week=W15&guide=block#an--id"
+    )
 
 
 def test_course_discovery_does_not_replace_lesson_routes():
