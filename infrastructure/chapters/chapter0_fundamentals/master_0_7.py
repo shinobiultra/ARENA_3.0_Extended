@@ -163,7 +163,7 @@ UMAP's fuzzy memberships as an extra exercise, what this section doesn't show, t
 r'''
 ## Setup code
 
-You can run this section on a CPU. The second setup cell downloads GPT-2 Small (about 0.5 GB). The saved run took @@RUNTIME@@.
+You can run this section on a CPU. The second setup cell downloads GPT-2 Small (about 0.5 GB). The saved run took under two minutes on a laptop CPU, without a graphics card, and used about 2 GB of memory.
 '''
 
 # ! CELL TYPE: code
@@ -257,7 +257,9 @@ $D_{KL}(P \| Q)$. $P$ produces the second outcome half the time, and $Q$ calls i
 r'''
 ## A language model is a compressor
 
-GPT-2 reads and writes text in **tokens**: whole short words, or pieces of longer ones. If it gives the next token probability $q$, its surprise is $-\log_2 q$ bits. Add up those surprises over a text and you get an *ideal* code length, the number of bits a perfect coding scheme would need if sender and receiver both had the model. We divide by the number of bytes in the text, so that texts of different length can be compared.
+GPT-2 reads and writes text in **tokens**: whole short words, or pieces of longer ones. If it gives the next token probability $q$, its surprise is $-\log_2 q$ bits.
+Add up those surprises over a text and you get an *ideal* code length, the number of bits a perfect coding scheme would need if sender and receiver both had the model.
+We divide by the number of bytes in the text, so that texts of different length can be compared.
 
 We'll compare that number with the size of a gzip file. (gzip is the program behind `.gz` files. It looks for strings that repeat.) The first text is a paragraph of English. The second is a control: random hexadecimal digits, each one of `0` to `f` with equal probability. Every digit takes one byte, 8 bits.
 
@@ -301,7 +303,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COMPRESSION</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">English paragraph     GPT-2: 1.06 bits/byte   gzip: 4.41 bits/byte
+random hex (control)  GPT-2: 4.11 bits/byte   gzip: 4.65 bits/byte</pre>
 
 </details>
 
@@ -452,7 +455,10 @@ The hand values to hit are $D_{KL}(P \| Q) = 0.368064$ and $D_{KL}(Q \| P) = 0.5
 <details>
 <summary>PyTorch has <code>F.kl_div</code>. Why not use it?</summary>
 
-You can, but two of its habits catch everybody once. `F.kl_div(input, target)` computes $D_{KL}(\text{target} \,\|\, \text{input})$, so the order is the opposite of how we write it, and `input` has to be *log*-probabilities. And its default averages over every entry instead of summing over the outcomes. The call that agrees with yours, for a batch of rows, is `F.kl_div(q.log(), p, reduction="batchmean")`, which returns the mean of the rows' KL divergences.
+You can, but two of its habits catch everybody once.
+`F.kl_div(input, target)` computes $D_{KL}(\text{target} \,\|\, \text{input})$, so the order is the opposite of how we write it, and `input` has to be *log*-probabilities.
+And its default averages over every entry instead of summing over the outcomes.
+The call that agrees with yours, for a batch of rows, is `F.kl_div(q.log(), p, reduction="batchmean")`, which returns the mean of the rows' KL divergences.
 </details>
 '''
 
@@ -504,7 +510,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GUESS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">guesser A: KL(model || guess) = 1.04, KL(guess || model) = 1.43
+guesser B: KL(model || guess) = 1.54, KL(guess || model) = 0.12</pre>
 
 </details>
 
@@ -513,9 +520,13 @@ How much does the single token " France" cost guesser B in each direction?
 <details>
 <summary>Answer</summary>
 
-**Model first.** We average over what the *model* says. It says " France" 10% of the time, and B called that a one-in-a-hundred-million event. So B pays $0.1 \times \log(0.1 / 10^{-8}) = 1.61$ nats for this one token, which is more than its whole total of 1.54 (its other terms add up to a small negative number). A is never confidently wrong and pays 1.04. This direction asks: **does the guess leave room for everything the model does?**
+**Model first.** We average over what the *model* says. It says " France" 10% of the time, and B called that a one-in-a-hundred-million event.
+So B pays $0.1 \times \log(0.1 / 10^{-8}) = 1.61$ nats for this one token, which is more than its whole total of 1.54 (its other terms add up to a small negative number).
+A is never confidently wrong and pays 1.04. This direction asks: **does the guess leave room for everything the model does?**
 
-**Guess first.** Now we average over what the *guesser* says. B says " France" once in a hundred million times, so the token costs it nothing you can see: $10^{-8} \log(10^{-8} / 0.1) \approx -1.6 \times 10^{-7}$ nats. B's total is 0.12. A puts 60% of its guesses on three tokens the model hardly ever says, and pays 1.43. This direction asks: **does the guess avoid what the model avoids?**
+**Guess first.** Now we average over what the *guesser* says.
+B says " France" once in a hundred million times, so the token costs it nothing you can see: $10^{-8} \log(10^{-8} / 0.1) \approx -1.6 \times 10^{-7}$ nats. B's total is 0.12.
+A puts 60% of its guesses on three tokens the model hardly ever says, and pays 1.43. This direction asks: **does the guess avoid what the model avoids?**
 
 Neither direction is the right one. They answer different questions, so say which one you use, and why.
 </details>
@@ -820,7 +831,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NOISE_RANK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">effective rank of 200 samples of 512-d noise: 163.5</pre>
 
 </details>
 
@@ -840,7 +851,9 @@ Not 512, and not even 199. Once you've centred 200 samples, at most 199 directio
 r'''
 ## 263 words, one picture
 
-Now the question from the introduction. `utils.word_list()` returns the words: 68 animals, 66 foods, 63 jobs and 66 feelings, all in lower case. `utils.word_vectors` gives each word to GPT-2 Small as a text of its own. GPT-2 cuts *hedgehog* into three tokens (`hed`, `ge`, `hog`), so we take the vector at the last token, which has seen the whole word. We read it halfway, after 6 of the 12 layers.
+Now the question from the introduction. `utils.word_list()` returns the words: 68 animals, 66 foods, 63 jobs and 66 feelings, all in lower case.
+`utils.word_vectors` gives each word to GPT-2 Small as a text of its own. GPT-2 cuts *hedgehog* into three tokens (`hed`, `ge`, `hog`), so we take the vector at the last token, which has seen the whole word.
+We read it halfway, after 6 of the 12 layers.
 
 **Make a prediction first:** is the effective rank of this 263 × 768 table closest to 1, 10, 50 or 200? And which of the introduction's three pictures will the first two components give?
 '''
@@ -874,7 +887,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">263 words with 768 numbers each
+component 1 keeps 99.86% of the variance, component 2 keeps 0.012%
+effective rank 1.0</pre>
 
 </details>
 
@@ -899,7 +914,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GROUPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the small group, all 39 words:
+  cat, dog, horse, cow, bear, wolf, fox, mouse, rat, monkey, hawk, owl, crow, frog, ant, bee, worm, bread, cream, egg, ham, rice, bean, corn, apple, orange, lime, melon, cake, pie, doctor, builder, driver, editor, author, actor, manager, happy, content
+the large group, every eighth of its 224 words:
+  pig, elephant, donkey, shark, goose, toad, butterfly, sausage, sandwich, cabbage, pea, mango, peanut, teacher, waiter, sailor, scientist, drummer, cleaner, programmer, sad, jealous, grateful, scared, bitter, shocked, brave, melancholy</pre>
 
 </details>
 '''
@@ -1009,7 +1027,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">39 one-token words, each alone and behind a newline: component 1 keeps 99.95% of the variance
+  words on the right-hand side of component 1: 39 of the 39 alone, 0 of the 39 behind a newline
+  mean length of the vectors: 3018 alone, 86 behind a newline
+all 263 words behind a newline: component 1 keeps 9.0%, effective rank 105.7</pre>
 
 </details>
 
@@ -1018,7 +1039,9 @@ Which explanations survive?
 <details>
 <summary>Answer</summary>
 
-Only C. Component 1 separates the lone words from the same words behind a newline without a single mistake. It can't be about how common a word is or how many tokens it has, because those are equal on both sides. And with a newline in front of every word, the giant direction is gone from the full table: component 1 falls from 99.86% to about 9%, and the effective rank rises from 1.0 to about 106.
+Only C. Component 1 separates the lone words from the same words behind a newline without a single mistake.
+It can't be about how common a word is or how many tokens it has, because those are equal on both sides.
+And with a newline in front of every word, the giant direction is gone from the full table: component 1 falls from 99.86% to about 9%, and the effective rank rises from 1.0 to about 106.
 
 The vectors at the first position are more than thirty times as long as all the others. Variance is made of squares, so a few of them can outweigh everything else.
 </details>
@@ -1052,13 +1075,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLACES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                  alone,          alone,   behind newline,   behind newline,
+word      place 0 (true)    told place 1    place 1 (true)      told place 0
+cat                 3000             104                82              2573
+dog                 3031              86                85              2642
+happy               2996              92                87              2622</pre>
 
 </details>
 
 The giant follows the place number. A lone word that is told it's second gets a vector of ordinary length, and a second token that is told it's first becomes a giant.
 
-So the most visible thing in our picture of GPT-2's words was "this token has place number 0". Many language models have such giants at the start of a text, also models that handle place differently from GPT-2 ([Sun et al., 2024](https://arxiv.org/abs/2402.17762) call them *massive activations*). The usual repair is to put a token in front that takes the giant and to leave that token out of the analysis. TransformerLens, the library you'll use from [1.2] on, puts `<|endoftext|>` in front of each text by default for this reason among others. When you read vectors from a model with other code, check what stands first.
+So the most visible thing in our picture of GPT-2's words was "this token has place number 0".
+Many language models have such giants at the start of a text, also models that handle place differently from GPT-2 ([Sun et al., 2024](https://arxiv.org/abs/2402.17762) call them *massive activations*).
+The usual repair is to put a token in front that takes the giant and to leave that token out of the analysis.
+TransformerLens, the library you'll use from [1.2] on, puts `<|endoftext|>` in front of each text by default for this reason among others.
+When you read vectors from a model with other code, check what stands first.
 '''
 
 # ! CELL TYPE: markdown
@@ -1151,7 +1182,7 @@ All three lists come from the same steps with other directions or other labels. 
 <details>
 <summary>Help - the test says that the test rows influenced the directions.</summary>
 
-You fitted PCA on `X`, or centred with `X.mean(0)`. Both use rows that the probe will be tested on. Use `X[train]` for the fit and for the mean, then apply both to all rows.
+You fitted PCA on `X`. That includes the rows the probe will be tested on, so they had a say in which directions it may use. Fit PCA on `X[train]`, then project all rows with those components.
 </details>
 '''
 
@@ -1199,7 +1230,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STORY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">directions the probe may use       1     2     3     5    10    20    50   100
+alone                            25%   57%   73%   73%   79%   79%   79%   79%
+behind a newline                 66%   82%   83%   88%   90%   89%   88%   89%
+alone, random directions         27%   30%   35%   36%   43%   54%   59%   64%
+alone, shuffled labels           23%   24%   24%   24%   22%   22%   25%   27%</pre>
 
 </details>
 
@@ -1208,11 +1243,13 @@ The bands in the right-hand panel run from the worst to the best of the five spl
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**Left.** One number says nearly everything about the variance of the lone words, and it says nothing about their kind: with component 1 alone the probe is right @@A1@@ of the time, and guessing gives 25%.
+**Left.** One number says nearly everything about the variance of the lone words, and it says nothing about their kind: with component 1 alone the probe is right 25% of the time, and guessing gives 25%.
 
-**Middle.** The same words, the same layer and the same PCA. Jobs and feelings now have areas of their own, while animals and foods overlap. The first component alone gives @@B1@@.
+**Middle.** The same words, the same layer and the same PCA. Jobs and feelings now have areas of their own, while animals and foods overlap. The first component alone gives 66%.
 
-**Right.** Look at $k = 2$ for the lone words. Component 2 holds 0.012% of the variance, and it takes the probe from @@A1@@ to @@A2@@. The knowledge was in the table all along, in directions too quiet to see next to the giant. With ten components the lone words reach @@A10@@ and the words behind a newline @@B10@@. Ten random directions give @@R10@@, so PCA's choice does help here. Shuffled labels stay between @@S_LO@@ and @@S_HI@@.
+**Right.** Look at $k = 2$ for the lone words. Component 2 holds 0.012% of the variance, and it takes the probe from 25% to 57%.
+The knowledge was in the table all along, in directions too quiet to see next to the giant. With ten components the lone words reach 79% and the words behind a newline 90%.
+Ten random directions give 43%, so PCA's choice does help here. Shuffled labels stay between 22% and 27%.
 
 So "component 1 keeps 99% of the variance" tells you how loud a direction is. What it's about is a separate question, and you answer it with an experiment.
 </details>
@@ -1254,7 +1291,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COSINE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">cosine with cat    alone   behind a newline   ... minus the mean
+dog                 1.00               0.80                 0.46
+happy               1.00               0.66                 0.06
+doctor              1.00               0.66                 0.07
+hedgehog            0.43               0.66                 0.09
+size of the cosine between two random directions in 768 dimensions: 0.029 on average</pre>
 
 </details>
 
@@ -1263,9 +1305,9 @@ r'''
 
 Among the lone words, *cat* is exactly as close to *happy* and *doctor* as to *dog*: 1.00. All four are single tokens, so all four vectors are the same giant with a little meaning on top. *Hedgehog* is an animal, but three tokens long, so it scores much lower.
 
-Behind a newline *dog* is the closest, but even *happy* still scores @@COS_HAPPY@@. The vectors share a large common part. Subtract the mean of all words and that part is gone: *dog* stands out and the others are close to zero.
+Behind a newline *dog* is the closest, but *happy* still scores 0.66. The vectors share a large common part. Subtract the mean of all words and that part is gone: *dog* stands out and the others are close to zero. That includes *hedgehog*. Being an animal too isn't enough here.
 
-What is zero worth? Two random directions in 768 dimensions are nearly at right angles, with a cosine of about ±0.03. So 0.03 between two vectors is what chance gives, and @@COS_HAPPY@@ means nothing until you know what two unrelated words get.
+What is zero worth? Two random directions in 768 dimensions are nearly at right angles, with a cosine of about ±0.03. So 0.03 between two vectors is what chance gives, and 0.66 means nothing until you know what two unrelated words get.
 </details>
 '''
 
@@ -1315,7 +1357,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHUFFLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">toy with 5 hidden factors  effective rank   5.3, after shuffling each column  53.1
+263 lone words             effective rank   1.0, after shuffling each column   1.3</pre>
 
 </details>
 
@@ -1348,14 +1391,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLUMNS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">column 447: 92.53% of the total variance
+column 138: 7.25% of the total variance
+column 378: 0.05% of the total variance
+every column scaled to variance 1: effective rank 98.4, after shuffling 221.4</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-One of the 768 numbers, column 447, holds more than 92% of all the variance. That's a fact about a single column, so shuffling can't touch it: the largest component always keeps at least as much variance as the loudest column. The low effective rank of the word table comes from *which columns are loud*, and in the toy it comes from *columns that move together*. The shuffle only tests the second.
+One of the 768 numbers, column 447, holds more than 92% of all the variance.
+That's a fact about a single column, so shuffling can't touch it: the largest component always keeps at least as much variance as the loudest column.
+The low effective rank of the word table comes from *which columns are loud*, and in the toy it comes from *columns that move together*. The shuffle only tests the second.
 
 Scale each column to variance 1 first and the control works again, from about 98 to about 221. That's the structure in the word table that has to do with columns moving together. A control only tests what it breaks, so say what that is before you trust it.
 </details>
@@ -1398,14 +1446,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOUD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">shift 0.3: component 1 keeps 95%; a probe on component 1 gets 51%, a probe on component 5 gets 99%
+shift 2.0: component 1 keeps 76%; a probe on component 1 gets 51%, a probe on component 5 gets 53%
+shift 3.0: component 1 keeps 61%; a probe on component 1 gets 54%, a probe on component 5 gets 53%
+shift 5.0: component 1 keeps 62%; a probe on component 1 gets 100%, a probe on component 5 gets 52%</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-At a shift of 0.3 the two classes are almost perfectly separated in the data, and component 1 knows nothing about them. The label sits in the *last* component, the one you'd throw away first. Component 1 finds the label only when the label becomes louder than the noise: a shift of ±`shift` has a standard deviation of about `shift`, so the change comes at about 4, the standard deviation of the loud direction.
+At a shift of 0.3 the two classes are almost perfectly separated in the data, and component 1 knows nothing about them. The label sits in the *last* component, the one you'd throw away first.
+At 2 and 3 it's louder than the three noise directions and has moved up to component 2, so neither of our two probes sees it.
+Component 1 finds the label only when the label becomes louder than the noise: a shift of ±`shift` has a standard deviation of about `shift`, so the change comes at about 4, the standard deviation of the loud direction.
 
 If you reduce activations with PCA before you probe, steer or compare them, first check that what you're looking for survives.
 </details>
@@ -1470,7 +1523,10 @@ r'''
 r'''
 ## CKA: a similarity between representations, and its trap
 
-Suppose two models, or two layers, look at the same $n$ examples. Do they see them in the same way? You can't compare their features one by one, because feature 5 of one has nothing to do with feature 5 of the other. **Linear CKA** (centred kernel alignment) compares something both have: the $n \times n$ table of dot products between examples, after centring each feature. It's the cosine similarity of those two tables, so it's 1 if they are proportional to each other.
+Suppose two models, or two layers, look at the same $n$ examples. Do they see them in the same way?
+You can't compare their features one by one, because feature 5 of one has nothing to do with feature 5 of the other.
+**Linear CKA** (centred kernel alignment) compares something both have: the $n \times n$ table of dot products between examples, after centring each feature.
+It's the cosine similarity of those two tables, so it's 1 if they are proportional to each other.
 
 **Make a prediction first:** we give it two tables of random numbers that have nothing to do with each other, for 1,024 examples. What will CKA say with 16 features, and with 16,384?
 '''
@@ -1500,7 +1556,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CKA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">features d   CKA of two unrelated noise matrices  d / (d + n)
+        16                                 0.016        0.015
+       256                                 0.201        0.200
+      4096                                 0.801        0.800
+     16384                                 0.941        0.941</pre>
 
 </details>
 
@@ -1604,7 +1664,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIZES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">in the data:           radius A/B = 9.34, gap(B, C) / gap(A, B) = 3.96
+t-SNE (perplexity 30): radius A/B = 0.99, gap(B, C) / gap(A, B) = 1.00
+  t-SNE of three new clusters drawn the same way: radius A/B = 0.95, gap(B, C) / gap(A, B) = 2.07
+  t-SNE of three new clusters drawn the same way: radius A/B = 0.97, gap(B, C) / gap(A, B) = 1.94
+  t-SNE of three new clusters drawn the same way: radius A/B = 1.00, gap(B, C) / gap(A, B) = 0.96</pre>
 
 </details>
 
@@ -1731,7 +1795,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGMAS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">cluster A (spread 1.0): median sigma = 0.523
+cluster B (spread 0.1): median sigma = 0.051
+cluster C (spread 1.0, far away): median sigma = 0.502</pre>
 
 </details>
 
@@ -1850,7 +1916,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIZE_TEST</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">A is   3.1x as wide as B; on the map 0.98x with own widths, 1.29x with one width   (neighbours per point with one width: A 22, B 86, C 23)
+A is   9.3x as wide as B; on the map 0.98x with own widths, 1.38x with one width   (neighbours per point with one width: A 22, B 99, C 23)
+A is  31.1x as wide as B; on the map 0.98x with own widths, 1.40x with one width   (neighbours per point with one width: A 22, B 99, C 23)
+A is  93.4x as wide as B; on the map 0.98x with own widths, 1.40x with one width   (neighbours per point with one width: A 22, B 99, C 23)</pre>
 
 </details>
 
@@ -1861,7 +1930,9 @@ Was the usual explanation right?
 
 Only a small part of it. With one width for all points, A is drawn about 1.4 times as wide as B when it's really 9.3 times as wide. And when B gets another ten times tighter, the map hardly changes at all.
 
-Look at the number of neighbours. With one width, a point in B has all 99 other points of its cluster as neighbours, and all of them count about equally. Their distances are tiny compared with the width, so the softmax gives each of them about $1/99$. Make B ten times tighter and it still gives them $1/99$. The probabilities say *who* is a neighbour. *How near* a neighbour is gets lost as soon as it's well inside the width. No loss function can put back what $P$ doesn't contain.
+Look at the number of neighbours. With one width, a point in B has all 99 other points of its cluster as neighbours, and all of them count about equally.
+Their distances are tiny compared with the width, so the softmax gives each of them about $1/99$. Make B ten times tighter and it still gives them $1/99$. The probabilities say *who* is a neighbour.
+*How near* a neighbour is gets lost as soon as it's well inside the width. No loss function can put back what $P$ doesn't contain.
 
 So you can't rescue sizes by changing the widths. If the size of a cluster matters to you, measure it in the original space.
 </details>
@@ -1923,7 +1994,9 @@ So clumps on a map are not evidence of groups until you've seen what noise looks
 r'''
 ## UMAP in two paragraphs
 
-UMAP is the other map you'll meet. It starts from the $k$ nearest neighbours of each point and gives every one of them a *membership* between 0 and 1. The nearest gets exactly 1. The others fall off with distance, at a rate chosen for each point so that its memberships add up to $\log_2 k$. Then the points move until pairs with a high membership are close and pairs with a low one are apart.
+UMAP is the other map you'll meet. It starts from the $k$ nearest neighbours of each point and gives every one of them a *membership* between 0 and 1. The nearest gets exactly 1.
+The others fall off with distance, at a rate chosen for each point so that its memberships add up to $\log_2 k$.
+Then the points move until pairs with a high membership are close and pairs with a low one are apart.
 
 Again each point is measured against its own neighbours, so be as careful with sizes and gaps as you are with t-SNE. UMAP's maps often look tidier. That isn't evidence that it found more. You can build the memberships in the Bonus.
 '''
@@ -1935,7 +2008,8 @@ Again each point is measured against its own neighbours, so be as careful with s
 r'''
 ## Do two maps keep the same neighbours?
 
-There is something you *can* measure about a map. For each point, take its $k$ nearest neighbours in the data and its $k$ nearest on the map. What share of the first list is in the second? Averaged over all points, that's the **$k$-nearest-neighbour overlap**. It works for any two pictures of the same items: two layers, two models, or a layer and its map. [12.7] and [19.1] use it.
+There is something you *can* measure about a map. For each point, take its $k$ nearest neighbours in the data and its $k$ nearest on the map. What share of the first list is in the second?
+Averaged over all points, that's the **$k$-nearest-neighbour overlap**. It works for any two pictures of the same items: two layers, two models, or a layer and its map. [12.7] and [19.1] use it.
 
 Two numbers frame it. A perfect map scores 1. A map with its points shuffled scores about $k/(n-1)$ by chance.
 
@@ -1963,7 +2037,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OVERLAP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">chance level k / (n - 1) = 0.033
+the data itself          keeps 1.00 of each point's 10 nearest neighbours
+t-SNE, perplexity 5      keeps 0.75 of each point's 10 nearest neighbours
+t-SNE, perplexity 15     keeps 0.83 of each point's 10 nearest neighbours
+t-SNE, perplexity 30     keeps 0.87 of each point's 10 nearest neighbours
+shuffled map (control)   keeps 0.04 of each point's 10 nearest neighbours</pre>
 
 </details>
 
@@ -2007,7 +2086,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PERPLEXITY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">perplexity   5: radius A/B = 1.00, median sigma per cluster [0.181, 0.018, 0.185]
+perplexity  10: radius A/B = 1.12, median sigma per cluster [0.273, 0.026, 0.264]
+perplexity  50: radius A/B = 1.00, median sigma per cluster [0.748, 0.073, 0.733]</pre>
 
 </details>
 
@@ -2096,7 +2177,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COINS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: train accuracy 1.00, held-out accuracy 0.47
+seed 1: train accuracy 1.00, held-out accuracy 0.53
+seed 2: train accuracy 1.00, held-out accuracy 0.45</pre>
 
 </details>
 
@@ -2301,7 +2384,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CURVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">training words                      10    20    30    40    50    60    70    80   100   120   160   200
+no penalty                        0.75  0.82  0.81  0.79  0.73  0.62  0.72  0.76  0.82  0.85  0.88  0.90
+penalty 10                        0.74  0.83  0.84  0.85  0.86  0.86  0.86  0.86  0.88  0.88  0.90  0.91
+shuffled labels, no penalty       0.49  0.49  0.50  0.50  0.50  0.50  0.50  0.49  0.49  0.51  0.51  0.52
+median length of the weights      0.36  0.51  0.65  0.83  1.27  3.57  1.67  1.16  0.90  0.81  0.71  0.65
+standard error of the accuracies: at most 0.013</pre>
 
 </details>
 
@@ -2310,13 +2398,13 @@ At which number of words is the probe without a penalty at its worst, and what's
 <details>
 <summary>Answer</summary>
 
-At 60, the number of weights. With 20 words the probe is right about @@F20@@ of the time. Give it 60 words and it falls to about @@F60@@. It takes more than 100 words to win back what it lost, and at 200 it reaches @@F200@@.
+At 60, the number of weights. With 20 words the probe is right about 82% of the time. Give it 60 words and it falls to about 62%. It takes about 100 words to win back what it lost, and at 200 it reaches 90%.
 
 - **Fewer words than weights:** many weight vectors fit the training words perfectly. The solution with the smallest weights is picked, and that one is quite sensible.
 - **As many words as weights:** the weights are only just enough to fit every word. There is hardly any choice left, so the probe must take whatever fits, even if it needs huge weights to do it. The right-hand panel shows that: the weights are longest at 60.
 - **More words than weights:** a perfect fit is no longer possible. The probe has to compromise, and its mistakes average out.
 
-A penalty of 10 forbids the huge weights, and the dip is gone. The shuffled control stays at 0.50 all along, so the dip isn't a quirk of how we score.
+A penalty of 10 forbids the huge weights, and the dip is gone. The shuffled control stays at about 0.50 all along, so the dip isn't a quirk of how we score.
 
 GPT-2 Small has 768 numbers for each token. If you train a probe on all of them, expect the bad spot near 768 examples, which is a very ordinary size for a dataset. This is called **double descent**.
 </details>
@@ -2375,7 +2463,7 @@ Report $1/100 = 0.01$. Include the observed arrangement in the count. It ties it
 # ! TAGS: []
 
 r'''
-## Five splits, five answers
+## Which split do you believe?
 
 You have 160 examples with 20 features and a label. You train a probe on 60 of them, picked at random, and test it on the other 100. Then you do it again with another random split.
 
@@ -2398,7 +2486,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FIVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">test accuracy of my first five splits: 0.63, 0.68, 0.66, 0.67, 0.67</pre>
 
 </details>
 
@@ -2581,14 +2669,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COVERAGE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">50 values in each study: 92.7% of 1,000 intervals contain the true mean
+ 5 values in each study: 83.8% of 1,000 intervals contain the true mean</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With 50 values the interval nearly keeps its promise. With 5 it doesn't: it's too narrow and misses the truth about three times as often as it should. Five values rarely show you the full spread of what they came from, and the resamples can only repeat those five.
+With 50 values the interval comes close to its promise. With 5 it doesn't: it's too narrow and misses the truth about three times as often as it should. Five values rarely show you the full spread of what they came from, and the resamples can only repeat those five.
 </details>
 '''
 
@@ -2605,7 +2694,7 @@ $$
 \text{SE} = \sqrt{\frac{p(1-p)}{N}}.
 $$
 
-At $p \approx 0.94$ and $N = 1000$ that's 0.0075, so a second run could easily give 93% or 95%. To halve it you need four times as many trials.
+With $p \approx 0.93$ and $N = 1000$ that's 0.008, so a second run with 50 values could easily give 92% or 94%. A true coverage of 95% would be almost three standard errors away from the 92.7% we got. So this interval is probably a little too narrow even at 50 values. To halve the standard error you need four times as many trials.
 '''
 
 # ! CELL TYPE: markdown
@@ -2634,7 +2723,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FORTY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean accuracy over my 40 splits: 0.680, 95% bootstrap interval (0.666, 0.693)
+single splits range from 0.60 to 0.76</pre>
 
 </details>
 
@@ -2677,7 +2767,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HITS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">true accuracy: 0.726
+resampling 5 splits                         the interval contains the truth in 60% of 400 studies; mean width 0.060
+resampling 40 splits                        the interval contains the truth in 33% of 400 studies; mean width 0.026
+resampling 100 test examples of one split   the interval contains the truth in 91% of 400 studies; mean width 0.172</pre>
 
 </details>
 
@@ -2686,9 +2779,11 @@ Why do forty splits do worse than five?
 <details>
 <summary>Answer</summary>
 
-All forty splits use the *same 160 examples*. If your 160 happen to be a bit easy, every split is a bit easy. More splits tell you more and more exactly what the accuracy is **on these 160 examples**, and nothing about the next 160. So the interval gets narrower around a value that isn't the truth, and it misses more often.
+My own interval, (0.666, 0.693), is one of those that missed: the truth is 0.726. All forty splits use the *same 160 examples*. If your 160 happen to be a bit hard, as mine were, every split is a bit hard.
+More splits tell you more and more exactly what the accuracy is **on these 160 examples**, and nothing about the next 160.
+So the interval gets narrower around a value that isn't the truth, and it misses more often.
 
-Resampling the test examples asks the right question: what if I had met other examples? The interval is almost seven times as wide, and it's right in 89% of the studies. (It isn't 95% because it still leaves out one thing, the 60 training examples that could have been different too.)
+Resampling the test examples asks the right question: what if I had met other examples? The interval is almost seven times as wide, and it's right in 91% of the studies. (It isn't quite 95% because it still leaves out one thing, the 60 training examples that could have been different too.)
 
 **Resample the thing that would be new if you did the study again.** That's usually prompts, images or people. It's rarely random seeds.
 </details>
@@ -2848,7 +2943,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PVALUES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no effect: 4.7% of p-values at or below 0.05; smallest p-value 0.010
+planted effect (one standard deviation): 73.3% at or below 0.05</pre>
 
 </details>
 
@@ -2929,7 +3025,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DISCOVERIES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">uncorrected, p &lt; 0.05        mean discoveries 1.00; at least one in 64.4% of experiments
+Bonferroni, p &lt; 0.05 / 20    mean discoveries 0.05; at least one in 5.1% of experiments
+1 - 0.95^20 = 0.642</pre>
 
 </details>
 
@@ -3092,7 +3190,7 @@ The effective rank is in:
 
 ## Q5. A probe that sees less &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 4, a probe without a penalty saw 60 of GPT-2's 768 numbers. Trained on 60 words, it got @@F60@@ on new words (mean of 40 repeats).
+**From the lesson.** In Part 4, a probe without a penalty saw 60 of GPT-2's 768 numbers. Trained on 60 words, it got 0.62 on new words (mean of 40 repeats).
 
 **This question changes.** The probe sees only 20 of the 768 numbers. It's still trained on 60 words, without a penalty.
 
@@ -3105,11 +3203,11 @@ The mean accuracy on new words is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.50 | 0.50 to 0.60 | 0.60 to 0.66 | 0.66 to 0.72 | 0.72 or above |
+| below 0.50 | 0.50 to 0.56 | 0.56 to 0.66 | 0.66 to 0.72 | 0.72 or above |
 
 ## Q6. Ten times as many splits &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 5, 400 people put a 95% bootstrap interval around the mean accuracy of 40 splits of their own 160 examples. The interval contained the truth in @@H40@@ of the studies. With 5 splits it was @@H5@@.
+**From the lesson.** In Part 5, 400 people put a 95% bootstrap interval around the mean accuracy of 40 splits of their own 160 examples. The interval contained the truth in 33% of the studies. With 5 splits it was 60%.
 
 **This question changes.** Everybody uses 400 splits.
 
@@ -3192,7 +3290,9 @@ r'''
 
 The forward KL is 0.144 and the reverse KL is 0.071. **Answer: forward.**
 
-**The mental model.** The first argument decides whose behaviour you average over. The forward KL averages over the real weather. It rains on 10% of days, and the forecaster called that a 1% event: rain costs $0.1 \log(0.1 / 0.01) = 0.230$ nats and sun gives back 0.086. The reverse KL averages over the forecaster's own beliefs. This forecaster hardly ever expects rain, so the rain term is small ($-0.023$) and sun costs 0.094. It's guesser B from Part 1 again.
+**The mental model.** The first argument decides whose behaviour you average over. The forward KL averages over the real weather.
+It rains on 10% of days, and the forecaster called that a 1% event: rain costs $0.1 \log(0.1 / 0.01) = 0.230$ nats and sun gives back 0.086. The reverse KL averages over the forecaster's own beliefs.
+This forecaster hardly ever expects rain, so the rain term is small ($-0.023$) and sun costs 0.094. It's guesser B from Part 1 again.
 
 **If you chose reverse,** you may have carried over the 50/50 forecaster. That one expected far too much rain, this one far too little, and the ranking flips.
 </details>
@@ -3200,7 +3300,7 @@ The forward KL is 0.144 and the reverse KL is 0.071. **Answer: forward.**
 <details>
 <summary>Reveal - Q2: one word without its newline</summary>
 
-The effective rank is @@Q2@@ with *cat* alone. With any other one-token word instead of *cat* it's between @@Q2LO@@ and @@Q2HI@@. **Answer: b.**
+The effective rank is 1.83 with *cat* alone. With any other one-token word instead of *cat* it's between 1.79 and 1.85. **Answer: b.**
 
 **The mental model.** Variance is made of squares. The lone word's vector is more than thirty times as long as the others, so its square is about a thousand times as large, and it outweighs 262 normal words together. One wrong row in 263 is enough to give component 1 more than 90% of the variance.
 
@@ -3212,12 +3312,14 @@ The effective rank is @@Q2@@ with *cat* alone. With any other one-token word ins
 
 | setting | radius ratio A/B, three data seeds |
 | --- | --- |
-| perplexity 30 (the lesson) | @@Q3A@@ |
-| perplexity 100 | @@Q3B@@ |
+| perplexity 30 (the lesson) | 0.99, 0.95, 0.97 |
+| perplexity 100 | 1.68, 1.69, 1.68 |
 
 **Answer: c.**
 
-**The mental model.** Each point's width is set so that it has about `perplexity` neighbours. Each cluster has 100 points, so at perplexity 100 a point in B can't find enough neighbours at home. Its width has to grow until it reaches other clusters: B's median width jumps from 0.05 to about @@S100B@@, nearly the same as A's (@@S100A@@). That's close to the "one width for all points" experiment, and the result is close too: a little of the size shows, and nothing like 9.34.
+**The mental model.** Each point's width is set so that it has about `perplexity` neighbours. Each cluster has 100 points, so at perplexity 100 a point in B can't find enough neighbours at home.
+Its width has to grow until it reaches other clusters: B's median width jumps from 0.05 to about 2.1, nearly the same as A's (2.4).
+So A and B are measured with almost the same width, as in the experiment with one width for all points. The outcome is of the same kind: a little of the size shows, and nothing like 9.34.
 
 **If you chose a or b,** you used the pattern from perplexity 5 to 50 outside the range in which you saw it. **If you chose d or e,** you expected that equal widths would bring the size back. Part 3 showed that they don't.
 </details>
@@ -3227,8 +3329,8 @@ The effective rank is @@Q2@@ with *cat* alone. With any other one-token word ins
 
 | samples | effective rank, five seeds |
 | --- | --- |
-| 200 (the lesson) | @@Q4A@@ |
-| 100 | @@Q4B@@ |
+| 200 (the lesson) | 163.5, 163.9, 163.7, 163.3, 163.7 |
+| 100 | 89.8, 89.9, 89.8, 89.6, 89.5 |
 
 **Answer: d.**
 
@@ -3242,8 +3344,8 @@ The effective rank is @@Q2@@ with *cat* alone. With any other one-token word ins
 
 | numbers the probe sees | accuracy after 60 training words, three sets of 40 repeats |
 | --- | --- |
-| 60 (the lesson) | @@Q5A@@ |
-| 20 | @@Q5B@@ |
+| 60 (the lesson) | 0.615, 0.567, 0.607 |
+| 20 | 0.774, 0.763, 0.782 |
 
 **Answer: e.** A probe that sees a third of the numbers is much better.
 
@@ -3257,8 +3359,8 @@ The effective rank is @@Q2@@ with *cat* alone. With any other one-token word ins
 
 | splits for each study | the interval contains the truth, three seeds of 400 studies |
 | --- | --- |
-| 40 (the lesson) | @@Q6A@@ |
-| 400 | @@Q6B@@ |
+| 40 (the lesson) | 0.330, 0.333, 0.355 |
+| 400 | 0.095, 0.092, 0.120 |
 
 **Answer: a.**
 
@@ -3278,7 +3380,7 @@ The effective rank is @@Q2@@ with *cat* alone. With any other one-token word ins
 
 ## The runs behind this quiz
 
-Every number in the reveals comes from the next cell. It runs the quiz's settings next to the ones from the lesson and checks that the key above still holds. You don't have to run it. If you do, it needs the cells of Parts 1️⃣ to 5️⃣ and takes @@QUIZTIME@@.
+Every number in the reveals comes from the next cell. It runs the quiz's settings next to the ones from the lesson and checks that the key above still holds. You don't have to run it. If you do, it needs the cells of Parts 1️⃣ to 5️⃣ and takes about 35 seconds.
 '''
 
 # ! CELL TYPE: code
@@ -3290,7 +3392,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q2": [1.5, 5, 20, 60], "Q3": [1.1, 1.4, 2.0, 4.0], "Q4": [40, 70, 85, 95], "Q5": [0.50, 0.60, 0.66, 0.72], "Q6": [0.15, 0.28, 0.40, 0.60]}
+EDGES = {"Q2": [1.5, 5, 20, 60], "Q3": [1.1, 1.4, 2.0, 4.0], "Q4": [40, 70, 85, 95], "Q5": [0.50, 0.56, 0.66, 0.72], "Q6": [0.15, 0.28, 0.40, 0.60]}
 
 # Q1: both directions of the KL for the forecaster who is almost sure
 P_quiz, Q_quiz = t.tensor([0.9, 0.1]), t.tensor([0.99, 0.01])
@@ -3376,7 +3478,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: forward KL 0.144, reverse KL 0.071
+Q2: effective rank with cat alone 1.83; over all 39 one-token words 1.79 to 1.85
+Q3: median width in clusters A, B, C at perplexity 100: [2.41, 2.07, 8.72]
+Q3: radius ratio A/B, setting  30: 0.99, 0.95, 0.97   (mean 0.97)
+Q3: radius ratio A/B, setting 100: 1.68, 1.69, 1.68   (mean 1.68)
+Q4: effective rank, setting 200: 163.5, 163.9, 163.7, 163.3, 163.7   (mean 163.6)
+Q4: effective rank, setting 100: 89.8, 89.9, 89.8, 89.6, 89.5   (mean 89.7)
+Q5: accuracy, setting  60: 0.615, 0.567, 0.607   (mean 0.596)
+Q5: accuracy, setting  20: 0.774, 0.763, 0.782   (mean 0.773)
+Q6: share of intervals, setting  40: 0.330, 0.333, 0.355   (mean 0.339)
+Q6: share of intervals, setting 400: 0.095, 0.092, 0.120   (mean 0.102)
+The written key matches these runs.</pre>
 
 </details>
 
@@ -3493,7 +3606,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_UMAP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">memberships: 2853 edges among 300 points
+smallest, over all points, of the strongest membership: 1.00
+cluster A (spread 1.0): median total membership per point = 6.00
+cluster B (spread 0.1): median total membership per point = 6.03
+cluster C (spread 1.0, far away): median total membership per point = 6.13</pre>
 
 </details>
 

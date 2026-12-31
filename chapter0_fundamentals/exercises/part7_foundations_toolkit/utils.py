@@ -399,7 +399,7 @@ def fit_map(P: t.Tensor, X: t.Tensor, loss_fn: Callable, steps: int = 500, lr: f
 def plot_size_test(own_map: np.ndarray, shared_map: np.ndarray, y: np.ndarray, true: list[float], own: list[float], shared: list[float]) -> None:
     """Left and middle: the three clusters mapped with one width per point and with one width for all. Right: how much wider
     than B cluster A is drawn, against how much wider it is in the data."""
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4.3))
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4.3), gridspec_kw={"width_ratios": [1, 1, 1.25]})
     for ax, Z, title in ((axes[0], own_map, "Each point has its own width"), (axes[1], shared_map, "One width for all points")):
         for k in range(3):
             ax.scatter(*Z[y == k].T, s=6, c=COLOURS[k], label=CLUSTER_NAMES[k])
