@@ -245,7 +245,7 @@ def test_behaviour_under_edit(behaviour_under_edit: Callable, model: HookedTrans
 
 def test_split_by_place(split_by_place: Callable):
     t.manual_seed(7501)  # not 0: with the default seed, a solution's own random draws would reproduce this test's v
-    d_model, places = 16, ["everywhere", "full stop", "all but the full stop"]
+    d_model, places = 64, ["everywhere", "full stop", "all but the full stop"]
     n_tokens = {"everywhere": 5, "full stop": 1, "all but the full stop": 4}
     acts, W = t.randn(4, d_model), t.randn(d_model, 2 * 3)
     v = 3.0 * t.randn(d_model)
@@ -278,7 +278,7 @@ def test_split_by_place(split_by_place: Callable):
             used.append(here[match[0]][0])
         for vec in used:
             assert abs(vec.norm() - v.norm()) < 1e-3 * v.norm(), f"Every random vector should be as long as v ({v.norm():.2f}), got {vec.norm():.2f}"
-            assert abs(F.cosine_similarity(vec, v, dim=0)) < 0.95, "A random vector should not point along v"
+            assert abs(F.cosine_similarity(vec, v, dim=0)) < 0.7, "A random vector should not point along v"
         assert all(not t.allclose(used[0], vec, atol=1e-3) for vec in used[1:]), "The random vectors should differ from each other"
     print("All tests in `test_split_by_place` passed!")
 
