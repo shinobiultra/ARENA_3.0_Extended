@@ -90,7 +90,7 @@ r'''
 [1.3.1] Linear Probes helps with the probing controls in section 2️⃣. [7.3] Mini Activation Oracles is related: it also
 trains a decoder to answer questions about activations, but without a bottleneck you can inspect.
 
-**Setup:** about 2 minutes on a GPU, several on a CPU. Downloads GPT-2 Small (about 0.5 GB).
+**Setup:** the whole notebook runs in about 6 minutes on a laptop GPU, and needs about 3 GB of its memory. Downloads GPT-2 Small (about 0.5 GB).
 '''
 
 # ! CELL TYPE: markdown
@@ -205,6 +205,8 @@ if str(exercises_dir) not in sys.path:
 
 import part5_predictive_concept_decoders.tests as tests
 import part5_predictive_concept_decoders.utils as utils
+
+pd.set_option("display.width", 200, "display.max_columns", 20)  # wide tables on one line
 
 MAIN = __name__ == "__main__"
 
@@ -463,7 +465,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Share of activation variance from the 6 quiet concepts: 5.4%
+Share of activation variance from the 8 loud features: 94.0%
+
+KL(behaviour || behaviour with loud features deleted): 0.0000 nats
+KL(behaviour || behaviour with concepts deleted):      0.6777 nats</pre>
 
 </details>
 
@@ -828,7 +834,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Held-out KL, trained PCD:   0.0076 nats
+Held-out KL, untrained PCD: 0.8267 nats
+Held-out KL, marginal:      0.4679 nats
+
+Active concepts per example: 3.96 on average (k = 4)
+Firing frequency of each latent: [0.0, 0.13, 0.56, 0.5, 0.56, 0.0, 0.56, 0.33, 0.22, 0.34, 0.64, 0.12]</pre>
 
 </details>
 
@@ -1072,7 +1083,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">SAE fraction of variance unexplained on held-out activations: 0.137</pre>
 
 </details>
 
@@ -1506,7 +1517,14 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   best-latent AUROC                                           readout balanced acc.                                                                                            
+                 PCD   SAE untrained PCD PCD on shuffled pairs                   PCD   SAE untrained PCD PCD on shuffled pairs dense probe (raw activation) PCD, shuffled labels
+c0              0.86  0.51          0.56                  0.54                  1.00  0.50          0.51                  0.50                          1.0                  0.5
+c1              0.91  0.48          0.61                  0.54                  0.97  0.50          0.55                  0.53                          1.0                  0.5
+c2              0.71  0.50          0.61                  0.59                  0.98  0.50          0.55                  0.55                          1.0                  0.5
+c3              0.99  0.52          0.55                  0.56                  0.99  0.50          0.50                  0.54                          1.0                  0.5
+c4              1.00  0.61          0.56                  0.56                  1.00  0.62          0.53                  0.51                          1.0                  0.5
+c5              0.92  0.56          0.54                  0.51                  1.00  0.53          0.51                  0.50                          1.0                  0.5</pre>
 
 </details>
 
@@ -1586,11 +1604,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">original world, PCD: 12 live latents | energy in concept subspace 0.75 | in loud subspace 0.02
+original world, SAE: 12 live latents | energy in concept subspace 0.03 | in loud subspace 0.67
+quiet loud features, PCD: 11 live latents | energy in concept subspace 0.94 | in loud subspace 0.00
+quiet loud features, SAE: 12 live latents | energy in concept subspace 0.58 | in loud subspace 0.41</pre>
 
 With the loud features turned down below the size of the concepts, the SAE changes its mind: its latents now put 58% of their squared norm into the concept subspace, up from 3% in
 the original world. It still spends a lot on the loud features (41%), because they are still there and still worth reconstructing, so with only 4 slots it now splits its budget
-between the two. The PCD's mean concept energy rises from 0.75 to 0.88, while its loud-feature energy falls from 0.02 to 0.00 after rounding. The loud features never mattered
+between the two. The PCD's mean concept energy rises from 0.75 to 0.94, while its loud-feature energy falls from 0.02 to 0.00 after rounding. The loud features never mattered
 for behaviour, whatever their size. (The energies don't sum to 1 because each encoder direction also has components in the remaining 34 noise-only dimensions.)
 </details>
 '''
@@ -1683,7 +1704,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                                    female  plural  positive  outdoors
+In the desert, the son got a big raise.                  0       0         1         1
+One morning the duke lost the job at the lake.           0       0         0         1
+According to the report, the hero made a new fr...       0       0         1         0
+At the bank, the nieces lost all the money.              1       1         0         0
+Last week the goddess lost the big game in the ...       1       0         0         1
+Yesterday, Sam and Paul suffered a painful acci...       0       1         0         0
+10000 train stories, 1000 test stories (with held-out words)
+A test story: Last week the stewardess crashed the car in the woods.</pre>
 
 </details>
 '''
@@ -1874,7 +1903,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_7</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Answer vocabulary: 129 tokens + &lt;other&gt;
+Activations: train (10000, 768), test (1000, 768)
+Behaviour:   train (10000, 5, 130), test (1000, 5, 130)
+Mean probability inside the answer vocabulary, per question: [0.7, 0.77, 0.85, 0.64, 0.28]</pre>
 
 </details>
 
@@ -1969,7 +2001,13 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_8</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                    PCD (k=3)  SAE code + decoder (k=3)  no bottleneck  PCD on shuffled pairs  marginal baseline
+''                      0.087                     0.079          0.022                  0.292              0.257
+' After that,'          0.072                     0.087          0.028                  0.480              0.401
+' That made'            0.104                     0.141          0.046                  0.551              0.468
+' Everyone was so'      0.172                     0.259          0.081                  0.379              0.373
+' It was a'             0.095                     0.094          0.044                  0.141              0.134
+mean                    0.106                     0.132          0.044                  0.369              0.327</pre>
 
 </details>
 
@@ -2035,7 +2073,32 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_9</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Last week the stewardess crashed the car in the woods.
+  active concepts: #1=5.0, #3=3.8, #0=1.2
+  ' After that,'      GPT-2: ' she' (0.33), '&lt;other&gt;' (0.19), ' the' (0.17)
+                      PCD:   ' she' (0.34), '&lt;other&gt;' (0.21), ' the' (0.12)
+  ' That made'        GPT-2: ' her' (0.25), '&lt;other&gt;' (0.15), ' it' (0.13)
+                      PCD:   ' her' (0.35), '&lt;other&gt;' (0.15), ' me' (0.14)
+  ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.35), ' upset' (0.14), ' shocked' (0.12)
+                      PCD:   '&lt;other&gt;' (0.40), ' upset' (0.12), ' shocked' (0.10)
+
+One morning the wrestlers got an amazing surprise at the mall.
+  active concepts: #8=5.4, #0=3.6, #2=1.5
+  ' After that,'      GPT-2: ' they' (0.25), '&lt;other&gt;' (0.24), ' the' (0.16)
+                      PCD:   ' they' (0.30), '&lt;other&gt;' (0.22), ' the' (0.14)
+  ' That made'        GPT-2: ' them' (0.36), '&lt;other&gt;' (0.14), ' me' (0.12)
+                      PCD:   ' them' (0.26), ' me' (0.16), '&lt;other&gt;' (0.14)
+  ' Everyone was so'  GPT-2: ' excited' (0.69), '&lt;other&gt;' (0.13), ' happy' (0.07)
+                      PCD:   ' excited' (0.39), '&lt;other&gt;' (0.23), ' happy' (0.17)
+
+Last week Frank heard some wonderful music in the meadow.
+  active concepts: #5=5.0, #2=3.2, #0=1.8
+  ' After that,'      GPT-2: ' he' (0.28), '&lt;other&gt;' (0.20), ' I' (0.17)
+                      PCD:   ' he' (0.29), '&lt;other&gt;' (0.19), ' we' (0.10)
+  ' That made'        GPT-2: ' me' (0.36), ' him' (0.26), '&lt;other&gt;' (0.11)
+                      PCD:   ' me' (0.32), ' him' (0.16), '&lt;other&gt;' (0.10)
+  ' Everyone was so'  GPT-2: ' excited' (0.41), '&lt;other&gt;' (0.26), ' happy' (0.16)
+                      PCD:   '&lt;other&gt;' (0.28), ' excited' (0.26), ' happy' (0.19)</pre>
 
 </details>
 
@@ -2095,7 +2158,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_10</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">        freq                                                                  top 1                                                                  top 2
+latent                                                                                                                                                    
+0       0.33           Last week Frank and Andrew had a great vacation at the mall.          Last week Nicole and Megan had a great vacation in the woods.
+1       0.40                      Last week the priest crashed the car on the hill.                Last week the househusband crashed the car on the hill.
+2       0.27             In the basement, the househusband got an amazing surprise.                           Charles got an amazing surprise at the mall.
+3       0.34             One morning Nicole heard some wonderful music at the mall.                    Last week Nicole earned a gold medal in the meadow.
+4       0.21         Thomas and Charles heard a frightening scream in the basement.           Last week the wizard heard a frightening scream on the hill.
+5       0.24                        At the mall, Thomas heard some wonderful music.  According to the report, Thomas heard some wonderful music in the ...
+6       0.34        One morning Natalie and Amy got stung by a bee in the basement.  According to the report, Victoria and Nicole got stung by a bee in...
+7       0.12         One morning Charles heard a frightening scream in the bedroom.  According to the report, Elizabeth heard a frightening scream in t...
+8       0.34  One morning Thomas and Andrew heard some wonderful music on the hill.         Yesterday, William and Thomas earned a gold medal on the hill.
+9       0.06         Yesterday, Nicole and Megan got stung by a bee in the bedroom.      Yesterday, Megan and Victoria got stung by a bee in the basement.
+10      0.23  According to the report, the wrestler earned a gold medal in the b...  According to the report, the househusbands earned a gold medal in ...
+11      0.12             Yesterday, Andrew heard a frightening scream in the woods.             Yesterday, Joseph heard a frightening scream in the woods.</pre>
 
 </details>
 
@@ -2254,7 +2330,14 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_11</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">          dense probe (768-d activation)  PCD (k=3)  SAE (k=3)  untrained PCD  PCD on shuffled pairs  PCD, shuffled labels
+female                              0.92       0.83       0.81           0.67                   0.67                  0.53
+plural                              1.00       1.00       1.00           0.74                   0.94                  0.49
+positive                            0.91       0.92       0.84           0.59                   0.53                  0.46
+outdoors                            0.87       0.54       0.56           0.55                   0.63                  0.51
+                   dense probe (768-d activation)  PCD (k=3)  SAE (k=3)
+singular subjects                            0.93       0.99       0.95
+plural subjects                              0.92       0.65       0.63</pre>
 
 </details>
 
@@ -2334,7 +2417,34 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUT_12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Latent names: ['#0 ?', '#1 he', '#2 he', '#3 she', '#4 ?', '#5 ?', '#6 they', '#7 ?', '#8 they', '#9 ?', '#10 ?', '#11 ?'] 
+
+The nurse lost her keys at the station.
+  concepts: #3 she (5.6), #1 he (3.9), #10 ? (2.0)
+  ' After that,'      GPT-2: ' she' (0.49), '&lt;other&gt;' (0.18), ' the' (0.11)
+                      PCD:   ' she' (0.50), '&lt;other&gt;' (0.21), ' the' (0.09)
+  ' That made'        GPT-2: ' her' (0.46), ' it' (0.15), '&lt;other&gt;' (0.13)
+                      PCD:   ' her' (0.56), '&lt;other&gt;' (0.15), ' it' (0.10)
+  ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.35), ' shocked' (0.14), ' upset' (0.11)
+                      PCD:   '&lt;other&gt;' (0.43), ' upset' (0.11), ' shocked' (0.07)
+
+The team celebrated the victory downtown.
+  concepts: #8 they (5.8), #5 ? (2.6), #10 ? (2.1)
+  ' After that,'      GPT-2: '&lt;other&gt;' (0.30), ' they' (0.28), ' the' (0.18)
+                      PCD:   ' they' (0.37), '&lt;other&gt;' (0.27), ' the' (0.16)
+  ' That made'        GPT-2: '&lt;other&gt;' (0.23), ' it' (0.22), ' sense' (0.08)
+                      PCD:   ' them' (0.36), '&lt;other&gt;' (0.20), ' the' (0.09)
+  ' Everyone was so'  GPT-2: ' excited' (0.36), ' happy' (0.27), '&lt;other&gt;' (0.17)
+                      PCD:   ' happy' (0.43), '&lt;other&gt;' (0.24), ' excited' (0.15)
+
+Sadly, the king won the lottery.
+  concepts: #1 he (4.6), #2 he (2.8), #10 ? (2.2)
+  ' After that,'      GPT-2: '&lt;other&gt;' (0.26), ' he' (0.25), ' the' (0.17)
+                      PCD:   ' he' (0.45), '&lt;other&gt;' (0.22), ' the' (0.12)
+  ' That made'        GPT-2: '&lt;other&gt;' (0.21), ' him' (0.20), ' it' (0.13)
+                      PCD:   ' him' (0.40), '&lt;other&gt;' (0.15), ' it' (0.12)
+  ' Everyone was so'  GPT-2: '&lt;other&gt;' (0.52), ' happy' (0.09), ' excited' (0.08)
+                      PCD:   '&lt;other&gt;' (0.42), ' excited' (0.08), ' happy' (0.08)</pre>
 
 - *The nurse lost her keys at the station.* Neither nurse nor station appears in our templates. The PCD's `she` latent reaches 5.6.
   It gives `she` 0.50 against GPT-2's 0.49, but puts more weight on `her` (0.56 against 0.46). What happens if you replace “her” with “the”?
@@ -2555,7 +2665,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLANTED_EFFECTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">PCD                    mean |actual change| 1.614   mean |predicted change| 1.380
+SAE code + decoder     mean |actual change| 1.614   mean |predicted change| 0.057
+PCD on shuffled pairs  mean |actual change| 1.614   mean |predicted change| 0.007
+PCD, random vector     mean |actual change| 0.402   mean |predicted change| 0.316</pre>
 
 </details>
 
@@ -2812,7 +2925,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EVERYWHERE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">remove #3 (she)   everywhere, 150 stories | log-odds of its pronoun: PCD predicts -3.55, GPT-2 -4.56 | KL: PCD predicts 0.308, GPT-2 0.323
+remove #2 (he)    everywhere, 150 stories | log-odds of its pronoun: PCD predicts -1.79, GPT-2 -2.77 | KL: PCD predicts 0.193, GPT-2 0.156
+remove #8 (they)  everywhere, 150 stories | log-odds of its pronoun: PCD predicts -4.20, GPT-2 -5.35 | KL: PCD predicts 0.370, GPT-2 0.424
+
+All likely answers: slope 0.92, correlation 0.81
+The same, if the PCD says its average over the stories every time: correlation 0.87</pre>
 
 </details>
 
@@ -2963,9 +3081,9 @@ Where did the good diagonal come from?
 
 From two edits that have little to do with each other.
 
-- **Full stop (middle).** The PCD predicts the same changes as before, up to four units of log-probability. GPT-2 moves only about a seventh as far: the slope is SIG_STOP. The cloud lies almost flat. It isn't nothing: a random vector of the same
+- **Full stop (middle).** The PCD predicts the same changes as before, up to four units of log-probability. GPT-2 moves only about a seventh as far: the slope is 0.15. The cloud lies almost flat. It isn't nothing: a random vector of the same
   length at the same token does even less (the grey band). But it's nowhere near what the PCD promised.
-- **All but the full stop (right).** The PCD predicts zero for every answer. GPT-2's answers move by up to four or five units.
+- **All but the full stop (right).** The PCD predicts zero for every answer. GPT-2's answers move by up to four units, and a few even further.
 - **Everywhere (left)** is both edits at once. The points get their *x* from the middle panel and most of their *y* from the right one. Together that makes a good diagonal.
 
 So the PCD gave us the right number for the wrong reason. It credits its own token with an effect that mostly comes from tokens it has never seen. If we had stopped after the first figure, we'd have believed it.
@@ -3001,6 +3119,7 @@ for c in concepts:
             "GPT-2": (odds(c["clean"] + change["vector"]) - odds(c["clean"])).item(),
             "random low": random_effects.min().item(),
             "random high": random_effects.max().item(),
+            "GPT-2, KL": mean_kl(c["clean"], c["clean"] + change["vector"]),
         }
     for place in PLACES:
         rows[(c["name"], place)]["share"] = rows[(c["name"], place)]["GPT-2"] / rows[(c["name"], "everywhere")]["GPT-2"]
@@ -3025,7 +3144,25 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLACES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                  PCD predicts  GPT-2  random low  random high  GPT-2, KL  share
+#3 (she)  everywhere                     -3.55  -4.56       -0.37         0.34       0.32    NaN
+          story                           0.00  -1.45       -0.14         0.06       0.03   0.32
+          full stop                      -3.55  -0.62       -0.05         0.06       0.01   0.14
+          continuation                    0.00  -0.25       -0.02         0.01       0.00   0.06
+          last token                      0.00  -1.46       -0.16         0.21       0.03   0.32
+          sum of the four places           NaN  -3.79         NaN          NaN        NaN    NaN
+#2 (he)   everywhere                     -1.79  -2.77       -0.35         0.26       0.16    NaN
+          story                           0.00  -0.74       -0.17         0.12       0.01   0.27
+          full stop                      -1.79  -0.42       -0.04         0.04       0.01   0.15
+          continuation                    0.00  -0.16       -0.02         0.01       0.00   0.06
+          last token                      0.00  -1.28       -0.11         0.14       0.04   0.46
+          sum of the four places           NaN  -2.59         NaN          NaN        NaN    NaN
+#8 (they) everywhere                     -4.20  -5.35       -0.51         0.29       0.42    NaN
+          story                           0.00  -1.53       -0.03         0.10       0.03   0.29
+          full stop                      -4.20  -0.91       -0.04         0.07       0.03   0.17
+          continuation                    0.00  -0.42       -0.02         0.02       0.00   0.08
+          last token                      0.00  -2.56       -0.44         0.12       0.10   0.48
+          sum of the four places           NaN  -5.42         NaN          NaN        NaN    NaN</pre>
 
 </details>
 
@@ -3034,13 +3171,13 @@ What does GPT-2 do with the concept, compared with what the PCD claims?
 <details>
 <summary>Answer</summary>
 
-**The full stop does a small part of the work.** It brings SHARE_STOP of the effect that the everywhere edit has. The PCD predicts four to six times more for it.
+**The full stop does a small part of the work.** It brings 14% to 17% of the effect that the everywhere edit has. The PCD predicts four to six times more for it.
 
 **No single place does it all.** The last token has the largest effect for `he` and `they`. For `she`, the story and the last token are about equal. The random vectors stay close to zero at every place, so the *direction* matters and not just the push.
 
-**The four effects nearly add up**: their sum is SUM_PLACES of the everywhere effect. So a simple picture works: GPT-2 has several copies of `she` at layer 10, and its last two blocks collect from many of them. Take one copy away, and the others still vote.
+**The four effects nearly add up**: their sum is 83%, 94% and 101% of the everywhere effect. So a simple picture works: GPT-2 has several copies of `she` at layer 10, and its last two blocks collect from many of them. Take one copy away, and the others still vote.
 
-By the way, this sum only works in log-odds. In KL, the full stop's effect on the `she` stories looks like 3% of the total (0.011 against 0.324), because KL squares small changes. Both numbers are correct. They answer different questions.
+By the way, this sum only works in log-odds. In KL, the full stop's effect on the `she` stories looks like 3% of the total (0.01 against 0.32, the last column but one), because KL squares small changes. Both numbers are correct. They answer different questions.
 </details>
 
 One PCD could be a lucky or an unlucky one. So here are two more, trained from other random starts. Their latents are different, and so are their effect vectors.
@@ -3076,11 +3213,18 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SEEDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                  PCD predicts  GPT-2, everywhere  GPT-2, full stop only  share of the full stop
+PCD    concept                                                                                  
+seed 1 #0 (she)          -3.58              -4.82                  -0.70                    0.15
+       #7 (he)           -4.54              -5.61                  -1.07                    0.19
+       #8 (they)         -3.05              -4.47                  -0.66                    0.15
+seed 2 #11 (she)         -2.25              -3.44                  -0.54                    0.16
+       #8 (he)           -3.60              -4.71                  -0.91                    0.19
+       #4 (they)         -4.14              -5.09                  -0.90                    0.18</pre>
 
 </details>
 
-Six more concepts, and the same picture. The full stop alone brings SEED_SHARE of the everywhere effect. The PCDs predict SEED_PRED for it.
+Six more concepts, and the same picture. The full stop alone brings 15% to 19% of the everywhere effect. The PCDs predict four to five times more for it than GPT-2 delivers.
 '''
 
 # ! CELL TYPE: markdown
@@ -3130,7 +3274,8 @@ Run GPT-2 on both. Then run the queen's story again, but replace the activation 
 4. It learned the first. In the training data, "the full stop says *she*" always came with "the subject is female" and "every later token knows it". The PCD learned what usually comes *together*. This is the difference between
    *seeing* and *doing*, as in Judea Pearl's work on causality. It also explains why the everywhere edit fitted so well: changing every token gives GPT-2 something close to a different *story*, and the PCD is good at stories.
 
-   Two ways out: let the encoder read more places (then the two inputs differ), or put patched stories in the training set (then the PCD sees what the full stop does on its own). Both are in the Bonus. Neither is "more of the same data".
+   The way out is to let the encoder read more places. Then the two inputs differ, and patched stories in the training set can teach the PCD what each place does on its own. Patched stories *alone* don't solve it: as long as the
+   decoder sees only the full stop, question 2 still holds, and training can only trade one error for the other. You can try both in the Bonus.
 </details>
 '''
 
@@ -3282,11 +3427,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWAP_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one pair: Last week Ben suffered a painful accident at the office. | Last week Victoria suffered a painful accident at the office. | same gender: Last week Brian suffered a painful accident at the office. 
+
+story   full stop     GPT-2     PCD
+she     she            3.50    3.12
+she     he             2.08   -3.14
+he      he            -3.64   -3.09
+he      she           -1.60    2.98
+
+After the swap, GPT-2 keeps the pronoun of its own story in 97% of the pairs.
+The PCD follows the full stop in 98%.
+Same full stop, two stories: GPT-2's log-odds differ by 5.49. Any decoder that reads only the full stop misses one of them by at least 2.74.</pre>
 
 </details>
 
-Look at the second and the fourth row. The PCD follows the full stop, as it must. GPT-2 follows the story: its log-odds shrink by about a fifth, but they keep their sign.
+Look at the second and the fourth row. The PCD follows the full stop, as it must. GPT-2 follows the story. Its log-odds go about a quarter of the way to the other story (from 3.50 to 2.08, and from -3.64 to -1.60), but they keep their sign.
 
 So the "suppose" was true, and the limit from question 3 is a real one. The two texts give a decoder the same full stop, and GPT-2's answers to them are far apart. No amount of training on the full stop alone can get both right.
 
@@ -3366,7 +3521,7 @@ r'''
 <details>
 <summary>Expected output (text)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Control: swapping in another subject of the SAME gender moves GPT-2 by at most 0.01 of the full switch, at any place and layer.</pre>
 
 </details>
 
@@ -3376,13 +3531,17 @@ Follow the dark boxes on the right from left to right. What is GPT-2 doing? And 
 <summary>Answer</summary>
 
 **On the right, the fact moves.** In the first layers GPT-2 uses only the subject's own token. From layer 5 on, a part has moved to the tokens after it. At layer 10 it is spread over the whole text, and at layer 11 most of what matters is at the
-last token, where the next word is written. Add up any column: you get roughly 1. The fact is passed on, and each column shows who holds it at that moment.
+last token, where the next word is written. Add up any column: you get roughly 1 (1.16 at layer 10). The fact is passed on, and each column shows who holds it at that moment.
 
-**On the left, nothing ever leaves.** The subject's own token still says `she` at layer 11, with MAP_SUBJ_READ accuracy, when GPT-2 has nearly stopped using it (MAP_SUBJ_USED). And from layer 8 on, you can read the subject's gender from almost any place.
+**On the left, the fact is everywhere.** After a single block, you can read it from any place. Look at the full stop at layer 3: a readout tells her from him with 0.98, and swapping it does nothing at all (0.00). And the subject's own token still says `she`
+at layer 11, with an accuracy of 1.00, when GPT-2 has nearly stopped using it (0.07). Easy to read doesn't mean used.
 
-**The red box** is what our PCD reads. The fact is there: a readout gets MAP_STOP_READ, which is why the PCD predicts so well. But only MAP_STOP_USED of GPT-2's decision goes through it. The PCD found *a* copy of the fact and took it for *the* cause.
+(The readout has an easy job here. Its training stories use the same events and places as the test stories, and only the subject words are new. With new events and places too, as in section 3️⃣, the dense probe got 0.93 at the red box.)
 
-Is the swap at the full stop simply too small to matter? The same-gender swap changes the full stop too, and has no effect at all. And with the effect vector, every place got a push of the same length, and the full stop still came out as a small part. Two different edits agree.
+**The red box** is what our PCD reads. The fact is there, with 0.99, and that is why the PCD predicts so well. But only 0.24 of GPT-2's decision goes through it. The PCD found *a* copy of the fact and took it for *the* cause.
+
+Is the swap at the full stop simply too small to matter? The same-gender swap also changes the activations, and it moves GPT-2 by 0.01 at most. So the 0.24 is real, but it is only a part. And with the effect vector, every *token* got a push of the same length, and the full stop still
+came out as a small part. Two different edits agree.
 </details>
 '''
 
@@ -3425,9 +3584,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY_EDIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The nurse lost her keys at the station.   (removing #3 (she): everywhere)
 
-TRY_EDIT_TEXT
+' After that,'
+  GPT-2 before: ' she' (0.49), '&lt;other&gt;' (0.18), ' the' (0.11)
+  GPT-2 after:  '&lt;other&gt;' (0.23), ' he' (0.21), ' they' (0.14)
+  PCD before:   ' she' (0.50), '&lt;other&gt;' (0.21), ' the' (0.09)
+  PCD after:    '&lt;other&gt;' (0.24), ' the' (0.23), ' he' (0.19)
+' That made'
+  GPT-2 before: ' her' (0.46), ' it' (0.15), '&lt;other&gt;' (0.13)
+  GPT-2 after:  ' him' (0.18), ' it' (0.17), '&lt;other&gt;' (0.17)
+  PCD before:   ' her' (0.56), '&lt;other&gt;' (0.15), ' it' (0.10)
+  PCD after:    ' him' (0.19), '&lt;other&gt;' (0.18), ' it' (0.13)</pre>
+
+</details>
+
+<details>
+<summary>What do you see?</summary>
+
+With `"everywhere"`, `she` disappears from the top answers, and `he` and `him` take its place. The PCD says nearly the same. Now switch to `"full stop"`: the PCD's prediction doesn't change at all. What about GPT-2's?
 </details>
 '''
 
@@ -3442,8 +3617,8 @@ Each claim of this part rests on one experiment. Cover the right-hand columns, a
 
 | We claim | Because | It would have been wrong if |
 |---|---|---|
-| Removing a concept *everywhere* changes GPT-2 about as much as the PCD predicts, on average. | Slope SIG_ALL over three concepts, much more than with random vectors. | the random vectors had done as much, or the slope had been far from 1. |
-| At the full stop alone, the PCD predicts far too much. | Slope SIG_STOP there. The same for two more PCDs. | the middle cloud had stayed on the diagonal. |
+| Removing a concept *everywhere* changes GPT-2 about as much as the PCD predicts, on average. | Slope 0.92 over three concepts, much more than with random vectors. | the random vectors had done as much, or the slope had been far from 1. |
+| At the full stop alone, the PCD predicts far too much. | Slope 0.15 there. The same picture for two more PCDs. | the middle cloud had stayed on the diagonal. |
 | The rest of the effect comes from tokens the PCD doesn't see. | The edit at all other tokens, where the PCD predicts zero. In log-odds, the four places nearly add up. | the right panel had stayed inside the grey band. |
 | No decoder that reads only the full stop can fix this. | Same full stop, two stories, two different answers. | GPT-2 had followed the swapped full stop. |
 | Easy to read doesn't mean used. | The two maps, with a same-gender swap as control. | the maps had looked alike. |
@@ -3551,7 +3726,7 @@ The change in GPT-2's log-odds, divided by the change that this new PCD predicts
 
 ## Q4. Half an edit &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** On 150 test stories where the `she` latent was on, removing its effect vector everywhere changed GPT-2's answers by a mean KL of 0.324 nats over the five questions.
+**From the lesson.** On 150 test stories where the `she` latent was on, removing its effect vector everywhere changed GPT-2's answers by a mean KL of 0.323 nats over the five questions.
 
 **This question changes.** You subtract only half of the vector.
 
@@ -3649,8 +3824,8 @@ r'''
 
 **Answer.** b, 0.023 nats.
 
-With $k = 2$ the held-out KL is **0.023 nats**, three times that of the $k = 4$ PCD (0.0076), but still twenty times below the marginal baseline. An example has 1.5 active concepts on average, and only 17% of the examples have
-three or more. On those, the error goes up most: from Q1A to Q1B. On the other 83% it still doubles, from Q1C to Q1D. So two slots don't simply "drop the third concept". The latents of the $k = 4$ PCD were mixtures, and two mixtures
+With $k = 2$ the held-out KL is **0.023 nats**, three times that of the $k = 4$ PCD (0.0076), but still twenty times below the marginal baseline. An example has 1.5 active concepts on average, and only 16% of the examples have
+three or more. On those, the error goes up most: from 0.011 to 0.054. On the other 84% it still more than doubles, from 0.007 to 0.017. So two slots don't simply "drop the third concept". The latents of the $k = 4$ PCD were mixtures, and two mixtures
 can carry a part of three concepts.
 
 If you chose d or e, you expected two slots to lose most of the behaviour. Count how often an example really needs more than two.
@@ -3659,9 +3834,9 @@ If you chose d or e, you expected two slots to lose most of the behaviour. Count
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** c, Q2V.
+**Answer.** c, 0.27.
 
-The SAE puts **Q2V** of its encoder energy into the concept subspace: more than with loud features of size 2 to 4 (0.03), and much less than with quiet ones (0.58). The loud features are now about as large as a concept, but there are 8 of
+The SAE puts **0.27** of its encoder energy into the concept subspace: more than with loud features of size 2 to 4 (0.03), and much less than with quiet ones (0.58). The loud features are now about as large as a concept, but there are 8 of
 them, each on in half of the examples. Each of the 6 concepts is on in only a quarter. Together the loud features still carry about three quarters of the variance (8 × 0.40 against 6 × 0.19). A good mental model asks "which directions carry
 the most *variance*?", and not "which features are larger?".
 
@@ -3671,10 +3846,10 @@ If you chose d or e, you compared sizes and forgot how often each feature is on.
 <details>
 <summary>Reveal Q3</summary>
 
-**Answer.** d, Q3V.
+**Answer.** d, 0.44.
 
-The new PCD predicts a change of Q3P, and GPT-2 changes by Q3A: a ratio of **Q3V**. That's better than the Q3R at the full stop, but still far from 1. Your map tells you why. At layer 10, swapping the last token moved GPT-2 by 0.37 of the full
-switch, and swapping the full stop by 0.23. The rest comes from other tokens, which the last two blocks still read. A PCD at the last token doesn't see those either, so it overpromises too.
+The new PCD predicts a change of -3.71, and GPT-2 changes by -1.62: a ratio of **0.44**. That's better than the 0.17 at the full stop, but still far from 1. Your map tells you why. At layer 10, swapping the last token moved GPT-2 by 0.37 of the full
+switch, and swapping the full stop by 0.24. The rest comes from other tokens, which the last two blocks still read. A PCD at the last token doesn't see those either, so it overpromises too.
 
 If you chose e, you may have thought: "the last token is where GPT-2 writes the answer, so everything is there". That's true after the last block, but not yet at layer 10. If you chose c, you expected the last token to be just another copy.
 </details>
@@ -3684,19 +3859,19 @@ If you chose e, you may have thought: "the last token is where GPT-2 writes the 
 
 **Answer.** b, 0.054 nats.
 
-Half of the vector gives **0.054 nats**, about a sixth of the whole vector's 0.324. If you guessed "half" (c), you treated KL as linear in the size of the edit. For small changes KL grows with the *square*, which gives about a quarter, 0.08. That is
-b too. The log-odds behave more simply: half of the vector changes them by Q4H, and the whole vector by Q4W, a bit less than half.
+Half of the vector gives **0.054 nats**, about a sixth of the whole vector's 0.323. If you guessed "half" (c), you treated KL as linear in the size of the edit. For small changes KL grows with the *square*, which gives about a quarter, 0.08. That is
+b too. The log-odds behave more simply: the whole vector changes them by -4.56, and half of it by -1.97, a bit less than half.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-**Answer.** e, Q5V.
+**Answer.** e, 1.28.
 
-On stories without a `she`, the same edit lowers the log-odds of `she` by **Q5D**: *more* than on the stories where the latent was on (Q5L). So we never really "removed a concept". Subtracting a vector is a **push** in a fixed direction. It pushes just as hard
+On stories without a `she`, the same edit lowers the log-odds of `she` by **5.82**: *more* than on the stories where the latent was on (4.56). So we never really "removed a concept". Subtracting a vector is a **push** in a fixed direction. It pushes just as hard
 when there is nothing to remove.
 
-Why didn't we notice? The mean KL here is only Q5K, about a fifth of the lesson's 0.324. `she` was already unlikely after a story about kings, and making an unlikely word even less likely hardly changes the distribution. KL looks at the
+Why didn't we notice? The mean KL here is only 0.066, about a fifth of the lesson's 0.323. `she` was already unlikely after a story about kings, and making an unlikely word even less likely hardly changes the distribution. KL looks at the
 probability that moved, and log-odds look at the push.
 
 If you chose a, you took the word "remove" literally, as we did in section 4️⃣. To remove a concept only where it is, you need an edit that depends on the activation: for example, set its projection to a fixed value.
@@ -3840,12 +4015,12 @@ r'''
 r'''
 ## Make the PCD faithful at the full stop
 
-In section 4️⃣ the PCD promised much more for an edit at the full stop than GPT-2 delivered. You showed that more of the same training can't fix that. These changes might:
+In section 4️⃣ the PCD promised much more for an edit at the full stop than GPT-2 delivered. Two changes to try, first one at a time and then together:
 
-- **Train on swaps.** Put the full stop of one training story into another, run GPT-2 to see what it says, and train the PCD to predict *that*. The PCD then has to learn what the full stop does on its own. How much
-  ordinary accuracy does it lose? A hint for the design: which part of the patched story does the PCD still not see?
 - **Read more tokens.** The paper's encoder reads 16 positions, each encoded separately, and the decoder sees all 16 soft tokens. Encode every token of the story and let the decoder see the sum. Does its prediction for an
   edit at the full stop get smaller, now that it can see the other copies?
+- **Train on swaps.** Put the full stop of one training story into another, run GPT-2 to see what it says, and add these patched stories to the training set. What do you expect if the PCD still reads only the full stop? Use your
+  answer to the no-code exercise. And what if it reads every token?
 
 ## Reading direction or effect vector?
 
@@ -3889,7 +4064,7 @@ all? If you've done [7.3] Mini Activation Oracles, compare with an oracle that r
 
 - **One layer and one kind of story.** The PCD reads layer 10, at the full stop of templated stories. The maps show how much the answer depends on the layer.
 - **Pronouns only.** We followed `she`, `he` and `they`. Sentiment may behave differently: Tigges et al. (below) find that GPT-2 uses punctuation tokens as summaries of sentiment. You have all the tools to test it.
-- **Swaps and effect vectors are two kinds of edit, and neither is perfect.** An effect vector pushes, whether or not the concept is there. A swap at one token creates a mixture of two stories, which GPT-2 has never seen either.
+- **Swaps and effect vectors are two kinds of edit, and neither is perfect.** An effect vector is one average direction for all stories. A swap at one token creates a mixture of two stories, which GPT-2 has never seen either.
 - **Twelve concepts.** The paper's encoders have tens of thousands of concepts and an LLM as decoder. Ours has 12 and a small MLP. That makes the dashboard readable. Some of our concepts would split in a larger dictionary. The argument
   about one input and two answers doesn't depend on the size.
 - **Only five questions.** The dense probe reads `outdoors` at 0.87 and the PCD code at 0.54. Other questions might change that.

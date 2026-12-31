@@ -31,6 +31,8 @@ if str(exercises_dir) not in sys.path:
 import part5_predictive_concept_decoders.tests as tests
 import part5_predictive_concept_decoders.utils as utils
 
+pd.set_option("display.width", 200, "display.max_columns", 20)  # wide tables on one line
+
 MAIN = __name__ == "__main__"
 
 # %%
@@ -1041,6 +1043,7 @@ if MAIN:
                 "GPT-2": (odds(c["clean"] + change["vector"]) - odds(c["clean"])).item(),
                 "random low": random_effects.min().item(),
                 "random high": random_effects.max().item(),
+                "GPT-2, KL": mean_kl(c["clean"], c["clean"] + change["vector"]),
             }
         for place in PLACES:
             rows[(c["name"], place)]["share"] = rows[(c["name"], place)]["GPT-2"] / rows[(c["name"], "everywhere")]["GPT-2"]

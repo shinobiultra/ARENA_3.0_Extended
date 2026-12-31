@@ -309,13 +309,13 @@ def plot_split(panels: dict[str, tuple[t.Tensor, t.Tensor, t.Tensor]], title: st
         moved = predicted.abs().max() > 1e-6
         slope = f"slope {(predicted * actual).sum() / (predicted * predicted).sum():.2f}" if moved else "the PCD predicts exactly 0"
         idx = t.randperm(len(predicted), generator=t.Generator().manual_seed(0))[:max_points]
-        ax.axhspan(*np.quantile(random_.numpy(), [0.05, 0.95]), color="#ced4da", alpha=0.9, zorder=1, label="GPT-2 with random vectors,\nsame length, same tokens (middle 90%)")
-        ax.scatter(predicted[idx], actual[idx], s=7, alpha=0.35, color="#2a6f97", zorder=2, label=f"effect vector ({slope})")
+        ax.axhspan(*np.quantile(random_.numpy(), [0.05, 0.95]), color="#ced4da", alpha=0.9, zorder=1, label="GPT-2 with random vectors, same length, same tokens (middle 90%)")
+        ax.scatter(predicted[idx], actual[idx], s=7, alpha=0.35, color="#2a6f97", zorder=2, label="GPT-2 with the effect vector")
         ax.plot([lo, hi], [lo, hi], color="black", lw=0.9, ls="--", zorder=3, label="perfect prediction")
-        ax.set(title=f"edit: {name}", xlabel="change the PCD predicts (log-prob)", xlim=(lo, hi), ylim=(lo, hi))
-        for handle in ax.legend(fontsize=8.5, loc="upper left", markerscale=2.5).legend_handles:
-            handle.set_alpha(1)
+        ax.set(title=f"edit: {name} ({slope})", xlabel="change the PCD predicts (log-prob)", xlim=(lo, hi), ylim=(lo, hi))
     axes[0][0].set_ylabel("change in GPT-2 (log-prob)")
+    for handle in fig.legend(*axes[0][0].get_legend_handles_labels(), loc="outside lower center", ncol=3, markerscale=2.5).legend_handles:
+        handle.set_alpha(1)
     fig.suptitle(title, fontsize=13)
     plt.show()
 
