@@ -47,6 +47,7 @@ def test_batch_loss(fn):
 
 def test_typical_size(fn):
     params = {"small": t.tensor([[3.0, -3.0], [3.0, -3.0]]), "large": t.full((12,), 1.0), "other": t.full((5,), 100.0)}
+    assert isinstance(fn(params, ["small"]), (float, int)), "Return a plain Python number: `.item()` turns a tensor with one entry into one"
     _close(fn(params, ["small"]), 3.0, "All weights are 3 or -3, so the typical size is 3")
     _close(fn(params, ["small", "large"]), math.sqrt((4 * 9 + 12 * 1) / 16), "Every weight counts the same, whichever tensor it's in")
     print("All tests in `test_typical_size` passed!")
@@ -55,6 +56,7 @@ def test_typical_size(fn):
 def test_relative_change(fn):
     before = {"a": t.tensor([4.0, 4.0]), "b": t.tensor([2.0] * 6), "other": t.tensor([1.0])}
     after = {"a": t.tensor([4.0, 5.0]), "b": t.tensor([2.0] * 5 + [4.0]), "other": t.tensor([9.0])}
+    assert isinstance(fn(before, after, ["a"]), (float, int)), "Return a plain Python number, not a tensor"
     _close(fn(before, after, ["a"]), math.sqrt(1 / 32), "Size of the change divided by the size of the weights before")
     _close(fn(before, after, ["a", "b"]), math.sqrt(5 / 56), "Use all the weights in `names` together")
     _close(fn(before, {k: -v for k, v in before.items()}, ["b"]), 2.0, "Weights that change their sign have moved by twice their size")
@@ -65,11 +67,11 @@ def test_swap(fn):
     recipient = {"a": t.tensor([1.0]), "b": t.tensor([2.0]), "c": t.tensor([3.0])}
     donor = {"a": t.tensor([10.0]), "b": t.tensor([20.0]), "c": t.tensor([30.0])}
     mixed = fn(recipient, donor, ["b"])
+    assert [float(recipient[k]) for k in "abc"] == [1, 2, 3], "Don't change the recipient, build a new dictionary"
     assert set(mixed) == {"a", "b", "c"}, "Return a complete checkpoint"
     assert [float(mixed[k]) for k in "abc"] == [1, 20, 3], "Only the weights in `names` come from the donor"
     assert [float(fn(recipient, donor, ["a", "c"])[k]) for k in "abc"] == [10, 2, 30], "Use every name in `names`"
     assert [float(fn(recipient, donor, [])[k]) for k in "abc"] == [1, 2, 3], "With no names, you get the recipient"
-    assert [float(recipient[k]) for k in "abc"] == [1, 2, 3], "Don't change the recipient"
     assert [float(donor[k]) for k in "abc"] == [10, 20, 30], "Don't change the donor"
     print("All tests in `test_swap` passed!")
 

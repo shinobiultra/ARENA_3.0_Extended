@@ -35,6 +35,7 @@ WRONG = [
     ("batch_loss", "city_ids[cities])", "city_ids[cities], reduction='sum')"),
     ("batch_loss", "city_ids[cities])", "city_ids[cities]).item()"),
     ("typical_size", "** 0.5", ""),
+    ("typical_size", ".sum().item()", ".sum()"),  # a tensor: on a graphics card the plots would stop
     ("typical_size", "(total / sum(params[name].numel() for name in names)) ** 0.5", "total ** 0.5"),
     (
         "typical_size",
@@ -119,12 +120,12 @@ def test_other_right_ways_pass(sol, tests_mod):
         targets = city_ids[cities if shuffle is None else cities.gather(0, shuffle)]
         return -logits.log_softmax(-1).gather(1, targets[:, None]).mean()
 
-    def typical_size(params, names):  # one long vector, and a tensor as the result
-        return t.cat([params[name].flatten() for name in names]).pow(2).mean().sqrt()
+    def typical_size(params, names):  # one long vector
+        return t.cat([params[name].flatten() for name in names]).pow(2).mean().sqrt().item()
 
     def relative_change(before, after, names):  # a ratio of lengths
         moved = t.cat([(after[n] - before[n]).flatten() for n in names]).norm()
-        return moved / t.cat([before[n].flatten() for n in names]).norm()
+        return (moved / t.cat([before[n].flatten() for n in names]).norm()).item()
 
     def swap(recipient, donor, names):  # a copy, then a loop
         mixed = dict(recipient)

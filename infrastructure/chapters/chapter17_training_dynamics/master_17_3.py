@@ -168,7 +168,7 @@ What this lesson doesn't show, open questions and further reading.
 r'''
 ## Setup code
 
-With a GPU (about 2.6 GB of memory) all the computing takes about a minute. The notebook also runs on a CPU. There are eight fine-tunes, and each takes a few minutes there, so plan for about half an hour of computing. The numbers can then differ a little from ours. The model is a 166 MB download.
+With a GPU (about 2.6 GB of memory) all the computing takes about a minute. The notebook also runs on a CPU. There are eight fine-tunes, and each takes a few minutes there, so plan for about half an hour of computing. The numbers then differ from ours, and with them one quiz answer; we say which one after the quiz. The model is a 166 MB download.
 '''
 
 # ! CELL TYPE: code
@@ -603,7 +603,7 @@ r'''
 
 No. At step 60, A gives 19% right answers and has already covered 61% of its final distance. At step 40 all three models have moved about equally far, 2.4 to 2.5, and all three are close to chance. The sham travels the same first half as the twins and never learns a fact. Most facts arrive between steps 50 and 100, and the curve of the distance has no jump there.
 
-After that the runs do differ: the twins go on moving, and the sham almost stops.
+After that the runs do differ: between steps 60 and 80 the twins pull away, and the sham almost stops. So the raw distance doesn't show when the facts arrive. The distance *beyond the sham* does.
 
 </details>
 
@@ -640,7 +640,7 @@ r'''
 - `typical_size(params, names)` is the root mean square of all the weights in these tensors together: square every weight, take the mean over all of them, take the root.
 - `relative_change(before, after, names)` is the typical size of the change, divided by the typical size of the weights before.
 
-A piece has several tensors of very different sizes. Every single weight should count the same.
+Return plain Python numbers, not tensors (`.item()` turns one into the other). A piece has several tensors of very different sizes. Every single weight should count the same.
 '''
 
 # ! CELL TYPE: code
@@ -862,7 +862,7 @@ This is still only about distance. It tells us where the facts made a difference
 
 ## Summary of 2️⃣
 
-- The distance grows before the facts arrive, and it grows just as much in a sham.
+- More than half of the distance is covered before most facts arrive, and the sham covers that part too. Only what the twins move beyond the sham goes along with the facts.
 - With Adam, the relative change of a piece goes with 1 / typical weight. You can predict most of the profile without fine-tuning anything.
 - Dividing by the sham takes this out. Then the first two blocks and the attention of block 2 stand out.
 '''
@@ -1107,7 +1107,7 @@ Only the twin separates them. Putting back old weights takes away everything the
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** attention 0 of A now comes from twin B. Out of 100 answers, how many are still A's own city: about 45 as before, about 80, or nearly none because it now says B's cities?
+**Make a prediction first:** attention 0 of A now comes from twin B. Out of 100 answers, how many are still A's own city: fewer than 30, 30 to 60, or more than 60? And does it say B's cities instead?
 '''
 
 # ! CELL TYPE: code
@@ -1160,7 +1160,9 @@ twin B                        attn 0   MLP 0  attn 1   MLP 1  attn 2   MLP 2  at
 
 <details><summary>Question - so where are the facts?</summary>
 
-Not in attention 0. With B's attention 0, twin A still gives its own city in about 80 of 100 cases, and B's city in only 7. B's piece can stand in for A's, although B learned a different table. The old piece and the sham's piece can't. This is what H2 says: both twins taught this piece the same job, and the sham didn't.
+Mostly not in attention 0. With B's attention 0, twin A still gives its own city in about 80 of 100 cases, and B's city in only 7. B's piece can stand in for A's, although B learned a different table. The old piece and the sham's piece can't. This is what H2 says: both twins taught this piece the same job, and the sham didn't.
+
+The fit isn't perfect. B's piece still costs A 17 of 100 answers, and A's piece costs B 23. So a small part of what attention 0 learned may belong to its own table.
 
 Attention 2 shows the same pattern, weaker.
 
@@ -1180,7 +1182,7 @@ A fact in our tables belongs to a pair: first name and surname. The model reads 
 
 We measure how much attention goes from the surname to the first name in block 0. For attention 2 we try another guess: the answer has to get from the name to the end of the sentence, so we measure how much goes from the last word to the surname.
 
-**Make a prediction first:** in which of the four models is the look from surname to first name stronger than in the old model?
+**Make a prediction first:** the old model gives the first name 20% of the attention from the surname. What do you expect for A, for B and for the sham?
 '''
 
 # ! CELL TYPE: code
@@ -1257,7 +1259,7 @@ This argues what is *possible*. Whether this model does it like that is a questi
 
 - Putting back old weights finds pieces that are **needed**. It can't tell you what they hold.
 - Swapping in the piece of a twin with other facts separates a common job from the facts themselves.
-- Attention 0 is needed most and holds none of the facts we asked for. No single piece carries the facts across.
+- Attention 0 is needed most, and most of what it learned is a job that both twins share. No single piece carries the facts across.
 '''
 
 # ! CELL TYPE: markdown
@@ -1292,7 +1294,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Return a checkpoint with `n` whole blocks from `donor` and the rest from `recipient`. With `end="front"` these are blocks 0 to `n - 1`, with `end="back"` the last `n` of the `n_blocks` blocks. Weights outside the blocks (their names have no `.layers.` in them) always come from the recipient. `n` can be 0.
+Return a checkpoint with `n` whole blocks from `donor` and the rest from `recipient`. With `end="front"` these are blocks 0 to `n - 1`, with `end="back"` the last `n` of the `n_blocks` blocks. Weights outside the blocks (their names have no `.layers.` in them) always come from the recipient. `n` can be 0. Take the names from `recipient`, so that the function works for any number of blocks.
 
 A name looks like `gpt_neox.layers.3.mlp.dense_h_to_4h.weight`.
 '''
@@ -1412,7 +1414,7 @@ Look at the right panel once more, at four blocks. In the first pair they cost A
 
 <details><summary>Question - did more change in the front than in the back?</summary>
 
-No. The next cell adds up the squared change of all weights. Blocks 0 and 1 hold 51% of it in twin A and 49% in twin B. So the front and the back changed by the same amount, and mostly the front decides which facts the model tells.
+No. The next cell adds up the squared change of all weights. Blocks 0 and 1 hold 51% of it in twin A and 49% in twin B. The front has two blocks and the back has four, so a front block moved more than a back block. That's what the ruler in Part 2 showed. But as groups they changed by the same amount, and mostly the front decides which facts the model tells.
 
 </details>
 '''
@@ -1547,7 +1549,7 @@ For each sentence, name the experiment that supports it, or say what is missing.
 
 1. Not supported. The sham has nearly the same profile and no facts. Divided by the sham it points at the front, but it can't tell attention 0 (a common job) from MLP 1.
 2. Supported by the old weights in Part 3, in all six twins.
-3. Contradicted by the twin's piece: A keeps its own answers with B's attention 0.
+3. Mostly contradicted by the twin's piece: with B's attention 0, A keeps about 80 of its 98 right answers and rarely says B's cities.
 4. Supported by the chimeras, for three pairs of twins. The sham as donor shows that damage alone doesn't do it.
 5. Not supported. We looked at one model with six blocks, one kind of fact and one way of training. A larger model, facts it learned in pre-training, or a LoRA could look different.
 
@@ -1555,7 +1557,8 @@ For each sentence, name the experiment that supports it, or say what is missing.
 
 ## Summary of 4️⃣
 
-- No single piece carries the facts, but the first two blocks together do. The last four blocks hold about half of the change and carry almost none of the facts.
+- No single piece carries the facts, but the first two blocks together mostly do. The last four blocks hold about half of the change, and with them A names B's city in only 3 to 11% of the answers. They're still needed: with the sham's last four blocks, A loses most of its answers.
+- Back to the three answers from the start. The facts follow a few pieces that work together, not the whole network evenly. The raw size of the change mainly puts MLPs before attention, with or without facts. Measured against a sham, size does point to the front, but it can't tell a common job from a fact.
 - A donor that brings no facts (the sham) is what separates "the content moved" from "the model broke".
 - Two directions of one swap can be the same model. New tables of facts are the real replication.
 '''
@@ -1770,7 +1773,9 @@ If you chose b, you expected the average to destroy both sets of facts and leave
 
 **Answer e.** **0.79** of the answers name B's city (other pairs: 0.86 and 0.91). With only the first two blocks it's 0.50.
 
-**The mental model.** The front blocks carry the facts, and the sham already knows how to say a city. Two blocks do less here (0.50) than in twin A (0.66). That fits Part 3: attention 2 of the twins has learned to fetch from the surname, and the sham's hasn't. The third block brings this along.
+**The mental model.** The front blocks carry the facts, and the sham already knows how to say a city. Two blocks do less here (0.50) than in twin A (0.66). That fits Part 3: attention 2 of the twins has learned to fetch from the surname, and the sham's hasn't. The third block brings this along. We haven't tested which part of that block helps.
+
+You may have seen the answer in Part 4. With the sham as donor, three blocks from the back, twin A kept 0.83 of its answers. That's the same construction with A in the place of B.
 
 If you chose b, you expected that a model without facts can't use facts from someone else.
 </details>
@@ -1780,7 +1785,7 @@ If you chose b, you expected that a model without facts can't use facts from som
 
 **Answer d.** **0.78** of the answers are right (other pairs: 0.81 and 0.88).
 
-**The mental model.** Both twins know these people, and still the chimera makes mistakes. The last four blocks of A have learned to read what the first two blocks of *A* write. B's front blocks write in a similar way, but not in exactly the same one. You saw the same loss for the other 48 people: in this chimera 27% of the answers named neither city.
+**The mental model.** Both twins know these people, and still the chimera makes mistakes. A likely reason: the last four blocks of A have learned to read what the first two blocks of *A* write, and B's front blocks write in a similar way, but not in exactly the same one. We haven't tested this directly. You saw the same loss for the other 48 people: in this chimera 27% of the answers named neither city.
 
 If you chose e, you treated the facts as entries of a table that can be copied. They're weights that were trained together with the rest.
 </details>
@@ -1790,7 +1795,7 @@ If you chose e, you treated the facts as entries of a table that can be copied. 
 
 **Answer `Q < R < P`.** The shares are 0.16, 0.30 and 0.57. The order is the same for the other two pairs.
 
-**The mental model.** The twins' attention layers learned mostly common jobs, so A can work with B's. The old attention layers don't know these jobs. With B's MLPs, A mostly tells B's facts: it names B's city in 57% of the answers.
+**The mental model.** Much of what the twins' attention layers learned seems to be common, so A can work with B's. It isn't everything: A falls from 0.98 to 0.57. The old attention layers don't know the common jobs, and A falls to 0.30. With B's MLPs, A mostly tells B's facts: it names B's city in 57% of the answers.
 
 If you put P first, remember which donor separates a job from a fact.
 </details>
@@ -1823,6 +1828,10 @@ r'''
 ## The runs behind this quiz
 
 This cell builds all five experiments for the three pairs of twins. The last lines check the written key.
+
+The key belongs to our run on a GPU. We also trained the first pair on a CPU. The answers to Q2, Q3 and Q5 were the same (we didn't repeat Q1 there),
+but Q4 came out at 0.97, one interval higher. If that happens to you,
+the check stops with a message that names the question, and your own number is the right answer for your twins.
 '''
 
 # ! CELL TYPE: code
