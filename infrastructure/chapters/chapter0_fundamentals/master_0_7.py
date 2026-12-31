@@ -6,8 +6,8 @@ r'''
 ```python
 [
     {"title": "Entropy, Cross-Entropy & KL", "icon": "1-circle-fill", "subtitle": "(15%)"},
-    {"title": "Covariance, PCA & Effective Rank", "icon": "2-circle-fill", "subtitle": "(20%)"},
-    {"title": "t-SNE & UMAP", "icon": "3-circle-fill", "subtitle": "(20%)"},
+    {"title": "Covariance, PCA & Effective Rank", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "t-SNE & UMAP", "icon": "3-circle-fill", "subtitle": "(15%)"},
     {"title": "Least Squares, Ridge & Probes", "icon": "4-circle-fill", "subtitle": "(15%)"},
     {"title": "Bootstrap, Monte Carlo & Permutation Nulls", "icon": "5-circle-fill", "subtitle": "(15%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
@@ -45,24 +45,31 @@ r'''
 # ! TAGS: []
 
 r'''
-“The Eiffel Tower is in …” One toy lens puts almost everything on “ Paris” and almost nothing on “ France”. Another gives all five tokens equal weight. If the model favours Paris but gives France a real chance, which lens is closer? Does it matter whose predictions we average over?
+Type *hedgehog* into GPT-2 Small. Halfway through the network the word has become a list of 768 numbers, its **activation vector**. Do that for 263 words of four kinds (animals, foods, jobs and feelings) and you have a table with 263 rows and 768 columns.
 
-Now picture three clusters of points. One is much tighter than the others and one is a long way off. If you plot them with t-SNE, could you still pick out the tight cluster, the distant one, both or neither?
+You can't look at 768 numbers at once. So you ask **PCA**, the most used tool for this job, for a flat picture: the two directions along which the words differ most. What will you see?
 
-The rest of the course reaches for a small set of measuring tools again and again: KL divergence, PCA, t-SNE, linear probes and bootstrap intervals. This section builds the intuition for each, one
-part per family of tools. Every part starts with a small example you can work out by hand, before you see any formula.
+- the four kinds of word, each in its own patch
+- one cloud with all the words mixed up, because two directions out of 768 can't hold much
+- separate groups that have nothing to do with the four kinds.
 
-You can work through the parts in separate sittings. Each starts with two “Can you skip this part?” questions. If you get both right, move on. Run the setup first whichever part you choose.
+Write down your guess, and what each picture would tell you about GPT-2. You'll draw it in Part 2️⃣, and then you'll have to find out what it shows.
 
-We'll use toy examples throughout, plus GPT-2 Small to see what predicting text has to do with compressing it.
+The rest of the course uses five small families of measuring tools again and again: KL divergence, PCA, maps such as t-SNE, probes, and intervals and tests. Each part of this section takes one family. You start from a case you can work out by hand, build the tool, and then use it on something where it can fool you.
 
 In this section you will:
 
-- work out a KL divergence by hand and compare the lenses in both directions
-- find the directions of greatest spread with PCA and test how well they predict a label
-- build t-SNE's neighbour probabilities and measure how many neighbours a map retains
-- fit a probe on real and shuffled labels, varying the penalty and number of examples
-- put an interval on a mean and test a difference between two groups by shuffling.
+- work out a KL divergence by hand, and see what changes when you swap its two arguments
+- draw GPT-2's picture of 263 words, and design the experiment that explains it
+- build the two halves of t-SNE, draw a map with your own code, and test the usual explanation of what it does to cluster sizes
+- fit probes to GPT-2's vectors and see what more examples do to them
+- put an interval around an accuracy, and check how often it contains the right answer.
+
+You can do the parts in separate sittings and in any order. Each starts with two questions that tell you whether you can skip it. Run the setup first, whichever part you choose. Later cells use functions from earlier parts; if you skipped one, load our versions:
+
+```python
+from part7_foundations_toolkit.solutions import kl_divergence, pca_svd, effective_rank, conditional_neighbour_probs, ridge_fit, bootstrap_ci, coverage, permutation_p_value
+```
 '''
 
 # ! CELL TYPE: markdown
@@ -82,63 +89,62 @@ r'''
 
 ### 1️⃣ Entropy, cross-entropy and KL divergence
 
-How surprised are you, on average, if you believe the wrong distribution? That one question gives you entropy, cross-entropy and KL divergence. It also explains why a language model is a compressor, and why the direction of a KL matters.
+How surprised are you, on average, if you believe the wrong distribution? That one question gives you entropy, cross-entropy and KL divergence. It also explains what predicting text has to do with compressing it.
 
 > ##### Learning Objectives
 >
 > - Understand cross-entropy as a code length and KL divergence as average extra surprise, and work both out by hand for a two-outcome example
 > - Implement a KL divergence that handles zero probabilities correctly
-> - Predict which direction of KL punishes a lens that misses an outcome, and which punishes one that invents an outcome
+> - Predict which of two guessers a KL divergence prefers, in each direction
 
 ### 2️⃣ Covariance, whitening, PCA and effective rank
 
-How do features move together, which directions carry the spread, and how many directions does the spread really use? You'll find those directions with the SVD, test their usefulness for prediction and count them with the entropy you met in Part 1️⃣.
+How do features move together, which directions carry the spread, and how many directions does the spread really use? You'll build PCA, draw 263 words with it and test three explanations of the picture.
 
 > ##### Learning Objectives
 >
 > - Understand covariance as "how features move together", and PCA as "rotate to the directions of greatest spread"
 > - Implement PCA with the SVD of the centred data, and effective rank as the exponential of an entropy
-> - Predict when the directions that carry the most variance are not the ones that carry the label
-> - Use a shuffled-feature control to tell structure from noise
-> - Recognise the trap in comparing representations with CKA
+> - Design an experiment that tells rival explanations of a PCA picture apart
+> - Measure what the first few directions know about a label, next to two controls
+> - Predict what shuffling each column does to a spectrum, and explain it when the prediction fails
 
 ### 3️⃣ t-SNE and UMAP
 
-Which points stay close together when we draw a map? You'll build the part of t-SNE that sets the scale around each point, compare it with UMAP's approach and check the map against the original data.
+Which points stay close together when we draw a map? You'll write the probabilities and the loss of t-SNE, draw a map with them, and change one ingredient to see what it was doing.
 
 > ##### Learning Objectives
 >
-> - Understand t-SNE as "match each point's neighbour distribution in 2D", built from a softmax and a KL divergence
-> - Implement the neighbour probabilities, and see how perplexity sets each point's own scale
-> - Implement UMAP's fuzzy memberships, and see why they are not normalised over the whole graph
-> - Predict what a t-SNE plot does to cluster sizes, gaps and pure noise, then check
-> - Measure whether two maps keep the same neighbours, against the level of chance
+> - Understand t-SNE as "match each point's neighbours in 2D", built from a softmax and a KL divergence
+> - Implement the neighbour probabilities and the loss
+> - Test an explanation of what a map does to cluster sizes by removing the ingredient it names
+> - Measure how many neighbours a map keeps, next to chance and to a perfect score
 
 ### 4️⃣ Least squares, ridge and logistic probes
 
-Many lessons read a model by fitting a small model to its activations. What does the fit measure, and when does it fool you? You'll compare probes on real and shuffled labels as you change the penalty and the ratio of features to examples.
+Many lessons read a model by fitting a small model to its activations. What does the fit measure, and when does it fool you?
 
 > ##### Learning Objectives
 >
 > - Understand least squares as "the projection onto what the features can express", and ridge as "prefer small weights when the data can't decide"
 > - Implement ridge regression in closed form, with an unpenalised intercept
-> - Predict how train and test accuracy move as the penalty grows, on real labels and on shuffled ones
-> - Use held-out accuracy on shuffled labels as a control and compare it with training accuracy
+> - Predict how a probe's accuracy on new words changes as it gets more words to learn from, with and without a penalty
+> - Use shuffled labels as a control for a probe
 
 ### 5️⃣ Bootstrap, Monte Carlo standard errors and permutation nulls
 
-If you ran this again, how different could the number be, and could it have come from nothing at all? You'll put an interval on a number by resampling, test an effect against a null you build by shuffling, and see why twenty tests at the 5% level usually give you a "discovery".
+If you ran this again, how different could the number be, and could it have come from nothing at all? You'll put an interval around a number by resampling, count how often such intervals are right, and test a difference by shuffling.
 
 > ##### Learning Objectives
 >
 > - Understand the bootstrap as "pretend the sample is the population and redo the study"
-> - Implement a bootstrap interval and a permutation p-value, and check them by simulation
-> - Compute the standard error of a Monte Carlo estimate
-> - Predict how many of twenty null results come out significant, and correct for it
+> - Implement a bootstrap interval and measure how often it contains the truth
+> - Choose what to resample from the question you want to answer
+> - Implement a permutation p-value, and predict what happens when you run many tests at once
 
 ### 🎯 Held-out Quiz
 
-Five questions that each change one thing about a run you made in this section, none of which we show you. You predict each result and write down why, then see what really happened and what a good mental model would have said.
+Six questions that each change one thing about a run you made in this section, none of which we show you. You predict each result and write down why, then see what really happened and what a good mental model would have said.
 
 > ##### Learning Objectives
 >
@@ -147,7 +153,7 @@ Five questions that each change one thing about a run you made in this section, 
 
 ### ☆ Bonus
 
-What this section doesn't show, further reading on each part, and two open questions to try on your own.
+UMAP's fuzzy memberships as an extra exercise, what this section doesn't show, two open questions and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -157,9 +163,7 @@ What this section doesn't show, further reading on each part, and two open quest
 r'''
 ## Setup code
 
-You can run this section on CPU. Part 1️⃣ downloads GPT-2 Small (about 0.5 GB). If you skip it, the combined figure in Part 3️⃣ loads the model for you. The CKA example in Part 2️⃣ needs several GiB of RAM. You can skip its largest matrix and read the expected output.
-
-The saved run took 23 seconds on a laptop with an RTX 5090. GPT-2 Small peaked at about 0.64 GiB of GPU memory.
+You can run this section on a CPU. The second setup cell downloads GPT-2 Small (about 0.5 GB). The saved run took @@RUNTIME@@.
 '''
 
 # ! CELL TYPE: code
@@ -185,7 +189,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 from jaxtyping import Float
-from sklearn.linear_model import LogisticRegression
 from sklearn.manifold import TSNE
 from torch import Tensor
 
@@ -207,6 +210,12 @@ t.set_default_dtype(t.float64)
 
 MAIN = __name__ == "__main__"
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gpt2, tokenizer = utils.load_gpt2(device)
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -222,12 +231,12 @@ r'''
 r'''
 ## Can you skip this part?
 
-Answer both questions before you open the dropdowns. If you get both right, skip to Part 2️⃣.
+Answer both questions before you open the dropdowns. If you get both right, go on to Part 2️⃣.
 
 **1.** A model's cross-entropy loss on some text is 2.0 nats, and the entropy of the text itself is 1.5 nats. What is the KL divergence from the text's distribution to the model's?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
 0.5 nats. Cross-entropy is entropy plus KL, so 0.5 nats is what training could still remove.
 </details>
@@ -235,7 +244,7 @@ Answer both questions before you open the dropdowns. If you get both right, skip
 **2.** Let $P = (0.5, 0.5)$ and $Q = (1, 0)$. Which of $D_{KL}(P \| Q)$ and $D_{KL}(Q \| P)$ is infinite?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
 $D_{KL}(P \| Q)$. $P$ produces the second outcome half the time, and $Q$ calls it impossible. $D_{KL}(Q \| P) = \log 2 \approx 0.69$, because $Q$ only ever produces the first outcome, and $P$ gives that outcome probability one half.
 </details>
@@ -248,16 +257,16 @@ $D_{KL}(P \| Q)$. $P$ produces the second outcome half the time, and $Q$ calls i
 r'''
 ## A language model is a compressor
 
-If a model gives the next token probability $q$, its surprise is $-\log_2 q$ bits. Add those surprises over the text to get an *ideal* code length, assuming both sender and receiver already have the model. Divide by the number of input bytes to compare texts.
+GPT-2 reads and writes text in **tokens**: whole short words, or pieces of longer ones. If it gives the next token probability $q$, its surprise is $-\log_2 q$ bits. Add up those surprises over a text and you get an *ideal* code length, the number of bits a perfect coding scheme would need if sender and receiver both had the model. We divide by the number of bytes in the text, so that texts of different length can be compared.
 
-We'll compare that estimate for GPT-2 Small with the actual size of a gzip file, including its header. Try English and a control made of independent uniform hexadecimal digits. Each digit takes one ASCII byte, but there are only 16 possible digits. What's the best average code length you could hope for?
+We'll compare that number with the size of a gzip file. (gzip is the program behind `.gz` files. It looks for strings that repeat.) The first text is a paragraph of English. The second is a control: random hexadecimal digits, each one of `0` to `f` with equal probability. Every digit takes one byte, 8 bits.
+
+**Make a prediction first:** what's the lowest number of bits per byte *any* method could reach on the random digits, on average? And will GPT-2 beat gzip on both texts, or only on the English?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
-
-gpt2, tokenizer = utils.load_gpt2(device)
 
 PARAGRAPH = (
     "The keeper of the lighthouse climbed the hundred and twelve steps every evening, carrying a can of oil in one hand and a "
@@ -281,7 +290,7 @@ utils.plot_compression(compression)
 # ! TAGS: [html]
 
 r'''
-<img src="media/compression.png" width="600">
+<img src="media/compression.png" width="640">
 '''
 
 # ! CELL TYPE: markdown
@@ -292,19 +301,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">English paragraph     GPT-2: 1.06 bits/byte   gzip: 4.41 bits/byte
-random hex (control)  GPT-2: 4.11 bits/byte   gzip: 4.65 bits/byte</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COMPRESSION</pre>
 
 </details>
 
-Why can both methods beat eight bits per byte even on the random text?
+How can both methods get below eight bits per byte on random text?
 
 <details>
 <summary>Answer</summary>
 
-Uniform hex has entropy $\log_2 16=4$ bits per digit. The restriction to 16 symbols already lets you halve the eight-bit ASCII cost. Earlier digits give no extra information. GPT-2's 4.11 and gzip's 4.65 bits per byte both sit above that four-bit benchmark.
+There are only 16 digits, and they're equally likely. So each one carries $\log_2 16 = 4$ bits, and no method can do better than 4 bits per byte on average. Knowing which digits came before doesn't help. Both methods find out quickly that only 16 symbols occur, which already saves almost half. GPT-2 needs 4.11 bits per byte and gzip 4.65, both a little above the limit.
 
-For this paragraph the gap is much larger. GPT-2's ideal cost is 1.06 bits per byte against gzip's 4.41. That comparison leaves out the cost of sharing GPT-2 and turning its probabilities into a file.
+On the English paragraph the gap is much larger: 1.06 against 4.41. English has a lot to predict, and GPT-2 has learned to predict it. Two things are missing from the 1.06: the cost of sending GPT-2 itself (0.5 GB), and a program that turns its probabilities into an actual file.
 </details>
 '''
 
@@ -440,6 +448,12 @@ r'''
 
 The hand values to hit are $D_{KL}(P \| Q) = 0.368064$ and $D_{KL}(Q \| P) = 0.510826$. If your two numbers come out swapped, you're averaging under $q$ instead of $p$: the weights in front of the log must be the *first* argument.
 </details>
+
+<details>
+<summary>PyTorch has <code>F.kl_div</code>. Why not use it?</summary>
+
+You can, but two of its habits catch everybody once. `F.kl_div(input, target)` computes $D_{KL}(\text{target} \,\|\, \text{input})$, so the order is the opposite of how we write it, and `input` has to be *log*-probabilities. And its default averages over every entry instead of summing over the outcomes. The call that agrees with yours, for a batch of rows, is `F.kl_div(q.log(), p, reduction="batchmean")`, which returns the mean of the rows' KL divergences.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -449,13 +463,12 @@ The hand values to hit are $D_{KL}(P \| Q) = 0.368064$ and $D_{KL}(Q \| P) = 0.5
 r'''
 ## Which way round?
 
-The 7.1 logit lens decodes each layer's residual stream into a distribution over the vocabulary. It then asks how close that distribution is to the model's final output. Here is a toy version with a
-five-token vocabulary. After "The Eiffel Tower is in", the final layer puts 85% on " Paris", 10% on " France" and a little on the rest. Two lenses decode an earlier layer:
+After "The Eiffel Tower is in", suppose a model gives " Paris" a probability of 85%, " France" 10%, and a little to three other tokens. (We pretend that there are only five tokens.) Two guessers try to say what the model will answer:
 
-- **Lens A** knows nothing. It puts 20% on every token.
-- **Lens B** is confident and almost right. It puts 98% on " Paris", but gives " France" a probability of $10^{-8}$.
+- **Guesser A** knows nothing and gives each token 20%.
+- **Guesser B** is confident and almost right. It gives " Paris" 98%, but " France" a probability of $10^{-8}$.
 
-**Make a prediction first:** which lens has the smaller $D_{KL}(p_{\text{final}} \,\|\, p_{\text{lens}})$? Which has the smaller $D_{KL}(p_{\text{lens}} \,\|\, p_{\text{final}})$?
+**Make a prediction first:** which guesser has the smaller $D_{KL}(\text{model} \,\|\, \text{guess})$? Which has the smaller $D_{KL}(\text{guess} \,\|\, \text{model})$?
 '''
 
 # ! CELL TYPE: code
@@ -463,26 +476,24 @@ five-token vocabulary. After "The Eiffel Tower is in", the final layer puts 85% 
 # ! TAGS: [main]
 
 TOKENS = [" Paris", " France", " the", " Europe", " a"]
-p_final = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
-lens_a = t.full((5,), 0.2)
-lens_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
-lens_b = lens_b / lens_b.sum()
+p_model = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
+guess_a = t.full((5,), 0.2)
+guess_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
+guess_b = guess_b / guess_b.sum()
 
-lens_kl = {}
-for name, lens in [("A", lens_a), ("B", lens_b)]:
-    lens_kl[(name, "fwd")] = kl_divergence(p_final, lens).item()
-    lens_kl[(name, "rev")] = kl_divergence(lens, p_final).item()
-    print(
-        f"lens {name}: KL(final || lens) = {lens_kl[(name, 'fwd')]:.2f}, KL(lens || final) = {lens_kl[(name, 'rev')]:.2f}"
-    )
-utils.plot_kl_lens(TOKENS, p_final, lens_a, lens_b, lens_kl)
+guess_kl = {}
+for name, guess in [("A", guess_a), ("B", guess_b)]:
+    guess_kl[(name, "model first")] = kl_divergence(p_model, guess).item()
+    guess_kl[(name, "guess first")] = kl_divergence(guess, p_model).item()
+    print(f"guesser {name}: KL(model || guess) = {guess_kl[(name, 'model first')]:.2f}, KL(guess || model) = {guess_kl[(name, 'guess first')]:.2f}")
+utils.plot_kl_guess(TOKENS, p_model, guess_a, guess_b, guess_kl)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/kl_lens.png" width="760">
+<img src="media/kl_guess.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -493,27 +504,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">lens A: KL(final || lens) = 1.04, KL(lens || final) = 1.43
-lens B: KL(final || lens) = 1.54, KL(lens || final) = 0.12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GUESS</pre>
 
 </details>
 
-How much does the “ France” term alone cost lens B in each direction?
+How much does the single token " France" cost guesser B in each direction?
 
 <details>
 <summary>Answer</summary>
 
-$D_{KL}(p_{\text{final}} \| p_{\text{lens}})$: lens A 1.04, lens B 1.54. $D_{KL}(p_{\text{lens}} \| p_{\text{final}})$: lens A 1.43, lens B 0.12.
+**Model first.** We average over what the *model* says. It says " France" 10% of the time, and B called that a one-in-a-hundred-million event. So B pays $0.1 \times \log(0.1 / 10^{-8}) = 1.61$ nats for this one token, which is more than its whole total of 1.54 (its other terms add up to a small negative number). A is never confidently wrong and pays 1.04. This direction asks: **does the guess leave room for everything the model does?**
 
-$D_{KL}(p_{\text{final}} \| p_{\text{lens}})$ averages over what the *model* does. The model says " France" 10% of the time, and lens B calls that a one-in-a-hundred-million event. So B pays
-$0.1 \times \log(0.1 / 10^{-8}) = 1.61$ nats on that one token. Lens A is never confidently wrong, so it never pays much. This direction asks: **does the lens cover everything the model considers?**
+**Guess first.** Now we average over what the *guesser* says. B says " France" once in a hundred million times, so the token costs it nothing you can see: $10^{-8} \log(10^{-8} / 0.1) \approx -1.6 \times 10^{-7}$ nats. B's total is 0.12. A puts 60% of its guesses on three tokens the model hardly ever says, and pays 1.43. This direction asks: **does the guess avoid what the model avoids?**
 
-$D_{KL}(p_{\text{lens}} \| p_{\text{final}})$ averages over what the *lens* does. Now the contribution from “ France” is $10^{-8}\log(10^{-8}/0.1)$, about $-1.6\times10^{-7}$ nats. Individual terms can be negative even though the sum can't.
-
-Lens B puts almost all its weight on “ Paris”, which the model likes too. Lens A spends 60% of its mass on tokens the model thinks are unlikely. This direction asks whether the lens avoids what the model rules out.
-
-That's why 7.1 puts $p_L$ first: a lens that is confidently wrong about a token the model cares about should look bad. You'll meet the same choice in 14.7's balanced KL, and in the KL penalty of RLHF in 2.4.
+Neither direction is the right one. They answer different questions, so say which one you use, and why.
 </details>
+
+You'll meet both. [7.1] puts the model first when it checks guesses that were read out of a model's early layers. The penalty in [2.4.1] RLHF puts the model in training first and the reference model second.
 '''
 
 # ! CELL TYPE: markdown
@@ -523,7 +530,7 @@ That's why 7.1 puts $p_L$ first: a lens that is confidently wrong about a token 
 r'''
 ## Try it yourself - bits per byte on your own text
 
-Paste your own text into `my_text` and **predict first** how GPT-2's ideal cost will compare with gzip's file size. Use a nonempty string with at most 1,023 GPT-2 tokens. Check with `len(tokenizer(my_text)['input_ids'])`. The start token takes the remaining slot.
+Paste your own text into `my_text` and **predict first** how many bits per byte GPT-2 and gzip will need. We start with a French sentence. GPT-2 was trained almost only on English. Use a nonempty string with at most 1,023 GPT-2 tokens. Check with `len(tokenizer(my_text)['input_ids'])`. The start token takes the remaining slot.
 '''
 
 # ! CELL TYPE: code
@@ -556,10 +563,10 @@ Short texts give gzip little to learn from and it still pays for its header. Try
 r'''
 ## Summary of 1️⃣
 
-- Surprise is $-\log q$. Entropy averages surprise under the true distribution. Cross-entropy averages the surprise of a predictor that may use another distribution. Measured in bits, it gives an ideal average code length. On uniform hex even the best predictor needs four bits per digit on average.
-- KL divergence is the average extra surprise you get from believing $Q$ while the world runs on $P$. It equals cross-entropy minus entropy.
-- It is zero only when $Q = P$. It is infinite when $Q$ rules out something $P$ does. It ignores outcomes $P$ never produces.
-- The first argument decides whose behaviour you average over, so the two directions can rank the same candidates in opposite orders.
+- Surprise is $-\log q$. Entropy is your average surprise if you know the true odds. Cross-entropy is your average surprise if you believe other odds. In bits, it's the length of an ideal code.
+- KL divergence is the difference: the average *extra* surprise from believing $Q$ while the world runs on $P$. It's zero only when $Q = P$, and infinite when $Q$ rules out something that $P$ does.
+- **The trap:** the first argument decides whose behaviour you average over. Swap the two and the ranking of two candidates can flip.
+- **Where you'll use it:** cross-entropy is the loss of nearly every language model in the course, starting with [1.1]. KL divergence compares two models or two versions of one model in [1.6], [7.1] and [8.4], and the t-SNE loss in Part 3️⃣ is one.
 '''
 
 # ! CELL TYPE: markdown
@@ -577,22 +584,22 @@ r'''
 r'''
 ## Can you skip this part?
 
-Answer both questions before you open the dropdowns. If you get both right, skip to Part 3️⃣.
+Answer both questions before you open the dropdowns. If you get both right, go on to Part 3️⃣.
 
 **1.** You have a centred matrix of 100 activation vectors, each with 768 features. What shape is its covariance matrix, and what does the entry in row $i$, column $j$ tell you?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
 768 by 768. Entry $(i,j)$ measures how features $i$ and $j$ vary together. Positive values mean they tend to rise and fall together, negative values mean opposite movements. Zero covariance still allows a nonlinear relationship. The diagonal holds each feature's variance.
 </details>
 
-**2.** The first principal component of a dataset keeps 99% of its variance. Does it follow that a probe reading only that component can separate your two classes?
+**2.** You centre 10 vectors with 768 features each. How many principal components can have a variance above zero?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
-No. Variance measures how spread out the data is, not whether the spread has anything to do with your labels. The label can sit in a direction with almost no variance, and PCA will throw that direction away first.
+At most nine. Ten points span at most nine directions once you've subtracted their mean, just as two points lie on a line and three in a plane.
 </details>
 '''
 
@@ -724,76 +731,6 @@ Check the centring. A large offset can dominate the uncentred second moment, as 
 # ! TAGS: []
 
 r'''
-## A dataset where the spread points the wrong way
-
-PCA knows about spread. What does that buy us when we want to predict a label? We'll take 400 points in five dimensions and rotate them so each coordinate can mix signal and noise. A single coordinate might still give some of the label away.
-
-One direction is loud (standard deviation 4) and independent of the label. Three are quieter noise. In the remaining direction each class has standard deviation 0.1 and its mean shifts by $\pm 0.3$ with the label, a gap of six within-class standard deviations.
-
-**Make a prediction first:** what share of the variance does the first principal component keep, and how well can a probe on the first component alone tell the two classes apart? What about a probe on the last component?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-X_hidden, y_hidden = utils.hidden_label_dataset()
-train, test = slice(0, 200), slice(200, 400)
-X_t = t.tensor(X_hidden)
-# Fit PCA on the training rows only, then project every row with those components, so the held-out rows stay unseen.
-components, ratios, _ = pca_svd(X_t[train], 5)
-proj = ((X_t - X_t[train].mean(0)) @ components.T).numpy()
-
-print("share of the variance kept by each component:", np.round(ratios.numpy(), 3))
-for name, column in (("first", 0), ("last", -1)):
-    feature = proj[:, [column]]
-    probe = LogisticRegression().fit(feature[train], y_hidden[train])
-    print(f"probe on the {name} component alone: held-out accuracy {probe.score(feature[test], y_hidden[test]):.1%}")
-probe = LogisticRegression().fit(X_hidden[train], y_hidden[train])
-print(f"probe on all five original coordinates: held-out accuracy {probe.score(X_hidden[test], y_hidden[test]):.1%}")
-utils.plot_pca_trap(X_hidden, y_hidden, proj, ratios.numpy())
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/pca_trap.png" width="760">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">share of the variance kept by each component: [0.943 0.019 0.017 0.015 0.006]
-probe on the first component alone: held-out accuracy 55.0%
-probe on the last component alone: held-out accuracy 99.5%
-probe on all five original coordinates: held-out accuracy 100.0%</pre>
-
-</details>
-
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-The first component keeps 94.3% of the variance, and a probe on it is at chance: both classes sit on top of each other along it. The last component keeps 0.6% of the variance, and a probe on it
-separates the classes almost perfectly. The label was in the quietest direction, and PCA ranks directions by loudness.
-
-Two lessons. First, "I kept 95% of the variance" is not "I kept the information I care about". If you reduce activations with PCA before probing, steering or comparing, check that the thing you care
-about survives. Second, the full data doesn't have this problem (the probe on all five coordinates is fine): the loss comes from throwing directions away.
-
-The failing control here is the first component. It looks like the star and does nothing.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## Effective rank: how many directions does the spread really use?
 
 A $d$-dimensional dataset can use all $d$ directions equally, or it can squeeze almost all its spread into one or two. We want a number that says how many directions are really in use.
@@ -863,10 +800,625 @@ You don't need the covariance matrix. The squared singular values of the centred
 # ! TAGS: []
 
 r'''
+## How many directions does noise use?
+
+**Make a prediction first:** 200 samples of 512-dimensional isotropic noise (every feature an independent standard normal) have no structure at all, so every direction is equally loud. What effective rank do you expect? (Careful: there are only 200 samples.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+noise = t.tensor(np.random.default_rng(0).normal(size=(200, 512)))
+print(f"effective rank of 200 samples of 512-d noise: {effective_rank(noise):.1f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NOISE_RANK</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Not 512, and not even 199. Once you've centred 200 samples, at most 199 directions have any variance. Even among those the variances are uneven, because in a finite sample some directions come out louder than others. The noise has 512 equally loud directions and 200 samples can't show them.
+
+**Effective rank is limited by the number of samples as well as by the data.** When you compare two effective ranks, use the same number of samples.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## 263 words, one picture
+
+Now the question from the introduction. `utils.word_list()` returns the words: 68 animals, 66 foods, 63 jobs and 66 feelings, all in lower case. `utils.word_vectors` gives each word to GPT-2 Small as a text of its own. GPT-2 cuts *hedgehog* into three tokens (`hed`, `ge`, `hog`), so we take the vector at the last token, which has seen the whole word. We read it halfway, after 6 of the 12 layers.
+
+**Make a prediction first:** is the effective rank of this 263 × 768 table closest to 1, 10, 50 or 200? And which of the introduction's three pictures will the first two components give?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+words, kinds = utils.word_list()  # kinds: 0 animal, 1 food, 2 job, 3 feeling
+alone = utils.word_vectors(gpt2, tokenizer, words)  # each word is a text of its own
+_, shares, coords = pca_svd(alone, 2)
+
+print(f"{len(words)} words with {alone.shape[1]} numbers each")
+print(f"component 1 keeps {shares[0]:.2%} of the variance, component 2 keeps {shares[1]:.3%}")
+print(f"effective rank {effective_rank(alone):.1f}")
+utils.plot_words(coords, shares, kinds)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/words_alone.png" width="560">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORDS</pre>
+
+</details>
+
+One direction holds 99.86% of the variance, and the picture shows two groups. If this were your own experiment you might write "GPT-2 sorts words along a single axis". But look at the colours: both groups contain all four kinds. So what *is* that axis? The quickest way to find out is to read the words.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+small_group = (coords[:, 0] - coords[:, 0].median()).abs() > 1000  # the sign of a component is arbitrary, so use the distance
+print(f"the small group, all {small_group.sum()} words:")
+print("  " + ", ".join(word for word, small in zip(words, small_group) if small))
+print(f"the large group, every eighth of its {(~small_group).sum()} words:")
+print("  " + ", ".join([word for word, small in zip(words, small_group) if not small][::8]))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GROUPS</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - what makes the small group different?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+There's no code in this exercise. Here are three explanations that fit the two lists:
+
+- **A. Common words.** *Cat*, *bread* and *happy* are words GPT-2 has seen very often, and it stores them in another way than rare ones.
+- **B. One token.** GPT-2 didn't have to cut these words into pieces. A word that is a single token gets another kind of vector than a word that was put together from several.
+- **C. First in the text.** Whatever token comes first in a text gets a strange vector, whatever it means. In a word that was cut up, the last token isn't first.
+
+For a word that stands alone, B and C always give the same answer. So you need another experiment. Suppose we put one harmless token in front of a word, a newline, and read the word's vector again. For each explanation, write down what you'd see if
+
+1. every word gets a newline in front
+2. the words of the small group are used twice, once alone and once behind a newline, and you draw those two sets together.
+
+Which of the two experiments tells more?
+
+<details>
+<summary>Answer</summary>
+
+| | 1. every word behind a newline | 2. the small group, alone and behind a newline |
+|---|---|---|
+| **A. common words** | two groups, as before: *cat* is still a common word | one group: the words in both sets are the same |
+| **B. one token** | two groups, as before: *cat* is still one token | one group |
+| **C. first in the text** | the small group disappears: no word comes first any more | two groups, split exactly by the newline |
+
+C predicts the opposite of A and B in both. The second experiment is the cleaner one, because each word is compared with itself. How common it is, what it means and how it's cut up are the same on both sides, so none of that can explain a difference.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - run the decisive experiment
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+Implement `matched_pairs(words, n_tokens, vectors_of)`. Pick the words that are a single token. Return their vectors twice in one table: first all of them alone, then the same words in the same order, each behind a newline (`"\n"`). `vectors_of(words, front)` returns one row for each word in a list, with the text `front` before the word.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def matched_pairs(words: list[str], n_tokens: np.ndarray, vectors_of: Callable) -> Float[Tensor, "two_per_word d"]:
+    """Every one-token word twice: the top half of the rows are the words alone, the bottom half the same words, in the
+    same order, behind a newline."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    one_token = [word for word, n in zip(words, n_tokens) if n == 1]
+    return t.cat([vectors_of(one_token, ""), vectors_of(one_token, "\n")])
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_matched_pairs(matched_pairs)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def vectors_of(words: list[str], front: str) -> Tensor:
+    return utils.word_vectors(gpt2, tokenizer, words, front)
+
+
+pairs = matched_pairs(words, utils.count_tokens(tokenizer, words), vectors_of)
+half = len(pairs) // 2
+_, pair_shares, pair_coords = pca_svd(pairs, 1)
+right_side = pair_coords[:, 0] > pair_coords[:, 0].mean()
+print(f"{half} one-token words, each alone and behind a newline: component 1 keeps {pair_shares[0]:.2%} of the variance")
+print(f"  words on the right-hand side of component 1: {right_side[:half].sum()} of the {half} alone, {right_side[half:].sum()} of the {half} behind a newline")
+print(f"  mean length of the vectors: {pairs[:half].norm(dim=1).mean():.0f} alone, {pairs[half:].norm(dim=1).mean():.0f} behind a newline")
+
+behind = vectors_of(words, "\n")
+print(f"all {len(words)} words behind a newline: component 1 keeps {pca_svd(behind, 1)[1][0]:.1%}, effective rank {effective_rank(behind):.1f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRS</pre>
+
+</details>
+
+Which explanations survive?
+
+<details>
+<summary>Answer</summary>
+
+Only C. Component 1 separates the lone words from the same words behind a newline without a single mistake. It can't be about how common a word is or how many tokens it has, because those are equal on both sides. And with a newline in front of every word, the giant direction is gone from the full table: component 1 falls from 99.86% to about 9%, and the effective rank rises from 1.0 to about 106.
+
+The vectors at the first position are more than thirty times as long as all the others. Variance is made of squares, so a few of them can outweigh everything else.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Explanation C can still mean two things. A word that stands alone has **nothing before it** to look at. It also sits at **place number 0**: GPT-2 adds a learned vector for the place 0, 1, 2, … to each token before the first layer (you build this in [1.1]). Normally the two go together. But the place number is just an input, so we can tell GPT-2 a wrong one.
+
+**Make a prediction first:** a word stands alone, and we say it's at place 1. Is its vector still a giant? And what about a word behind a newline that we say is at place 0?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print(f"{'':8}{'alone,':>16}{'alone,':>16}{'behind newline,':>18}{'behind newline,':>18}")
+print(f"{'word':8}{'place 0 (true)':>16}{'told place 1':>16}{'place 1 (true)':>18}{'told place 0':>18}")
+for word in ("cat", "dog", "happy"):
+    lengths = [utils.vector_length(gpt2, tokenizer, word, front, places) for front, places in (("", [0]), ("", [1]), ("\n", [0, 1]), ("\n", [1, 0]))]
+    print(f"{word:8}{lengths[0]:>16.0f}{lengths[1]:>16.0f}{lengths[2]:>18.0f}{lengths[3]:>18.0f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLACES</pre>
+
+</details>
+
+The giant follows the place number. A lone word that is told it's second gets a vector of ordinary length, and a second token that is told it's first becomes a giant.
+
+So the most visible thing in our picture of GPT-2's words was "this token has place number 0". Many language models have such giants at the start of a text, also models that handle place differently from GPT-2 ([Sun et al., 2024](https://arxiv.org/abs/2402.17762) call them *massive activations*). The usual repair is to put a token in front that takes the giant and to leave that token out of the analysis. TransformerLens, the library you'll use from [1.2] on, puts `<|endoftext|>` in front of each text by default for this reason among others. When you read vectors from a model with other code, check what stands first.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What do the loudest directions know?
+
+You now have two tables of the same 263 words. In the table of lone words, component 1 holds nearly all the variance. Does that make it useful? One way to ask: train a **probe**, a small classifier, to name the kind of a word (animal, food, job or feeling) when it may only look at the first $k$ components. Then test it on words it hasn't seen. Guessing gets about 25% right.
+
+A number like "73% with three components" needs two neighbours before you can read it:
+
+- **$k$ random directions** instead of the top $k$ components. Is PCA's choice better than no choice?
+- **shuffled labels**: the same components, but each word gets the label of a random other word. How far from 25% can a probe get when there's nothing to learn?
+
+PCA has to be fitted on the training words only. If the test words helped to choose the directions, they aren't unseen any more.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - write the comparison and its controls
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Implement `probe_by_directions(X, labels, ks, seed)`. It returns a dictionary with three lists of accuracies, each with one entry for each `k` in `ks`:
+
+- `"top components"`: the probe sees the data along the first `k` principal components of the *training* rows
+- `"random directions"`: it sees the data along `k` random directions
+- `"shuffled labels"`: as in the first list, but with the labels permuted before anything else happens.
+
+Use `utils.half_split(n, seed)` for the row numbers of the training half and the test half, and `utils.probe_accuracy(features, labels, train, test)` for the probe. It takes the features of *all* rows, fits on the `train` rows and scores the `test` rows. Subtract the mean of the training rows from every row before you project it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def probe_by_directions(X: Float[Tensor, "n d"], labels: np.ndarray, ks: list[int], seed: int) -> dict[str, list[float]]:
+    """Held-out accuracy of a probe that sees X along only k directions, for each k in ks: the top principal components,
+    random directions (control) and the top components with shuffled labels (control)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    rng = np.random.default_rng(seed)
+    train, test = utils.half_split(len(X), seed)
+    centred = X - X[train].mean(0)
+    top, _, _ = pca_svd(X[train], max(ks))
+    random = t.tensor(rng.normal(size=top.shape), dtype=X.dtype)
+    shuffled = rng.permutation(labels)
+
+    def curve(directions: Tensor, y: np.ndarray) -> list[float]:
+        return [utils.probe_accuracy(centred @ directions[:k].T, y, train, test) for k in ks]
+
+    return {"top components": curve(top, labels), "random directions": curve(random, labels), "shuffled labels": curve(top, shuffled)}
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_probe_by_directions(probe_by_directions)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint 1</summary>
+
+`pca_svd(X[train], max(ks))[0]` gives you all the components you need, one per row. The first `k` rows are the top `k` components, so you only fit PCA once.
+</details>
+
+<details>
+<summary>Hint 2</summary>
+
+All three lists come from the same steps with other directions or other labels. Write a small inner function `curve(directions, y)` and call it three times. For random directions, a matrix of independent normal numbers with the shape of the components will do.
+</details>
+
+<details>
+<summary>Help - the test says that the test rows influenced the directions.</summary>
+
+You fitted PCA on `X`, or centred with `X.mean(0)`. Both use rows that the probe will be tested on. Use `X[train]` for the fit and for the mean, then apply both to all rows.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Run it on both tables with five different splits. **Make a prediction first:** how good is a probe that sees only component 1 of the lone words, the one with 99.86% of the variance? And how good is one that sees only component 1 behind a newline?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ks = [1, 2, 3, 5, 10, 20, 50, 100]
+runs_alone = [probe_by_directions(alone, kinds, ks, seed) for seed in range(5)]
+runs_behind = [probe_by_directions(behind, kinds, ks, seed) for seed in range(5)]
+curves = {
+    "alone": np.array([run["top components"] for run in runs_alone]),
+    "behind a newline": np.array([run["top components"] for run in runs_behind]),
+    "alone, random directions": np.array([run["random directions"] for run in runs_alone]),
+    "alone, shuffled labels": np.array([run["shuffled labels"] for run in runs_alone]),
+}
+print(f"{'directions the probe may use':30}" + "".join(f"{k:>6}" for k in ks))
+for name, accuracy in curves.items():
+    print(f"{name:30}" + "".join(f"{a:>6.0%}" for a in accuracy.mean(0)))
+
+_, shares_behind, coords_behind = pca_svd(behind, 2)
+utils.plot_word_story((coords, shares), (coords_behind, shares_behind), kinds, ks, curves)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/word_story.png" width="980">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STORY</pre>
+
+</details>
+
+The bands in the right-hand panel run from the worst to the best of the five splits.
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+**Left.** One number says nearly everything about the variance of the lone words, and it says nothing about their kind: with component 1 alone the probe is right @@A1@@ of the time, and guessing gives 25%.
+
+**Middle.** The same words, the same layer and the same PCA. Jobs and feelings now have areas of their own, while animals and foods overlap. The first component alone gives @@B1@@.
+
+**Right.** Look at $k = 2$ for the lone words. Component 2 holds 0.012% of the variance, and it takes the probe from @@A1@@ to @@A2@@. The knowledge was in the table all along, in directions too quiet to see next to the giant. With ten components the lone words reach @@A10@@ and the words behind a newline @@B10@@. Ten random directions give @@R10@@, so PCA's choice does help here. Shuffled labels stay between @@S_LO@@ and @@S_HI@@.
+
+So "component 1 keeps 99% of the variance" tells you how loud a direction is. What it's about is a separate question, and you answer it with an experiment.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Cosine similarity falls into the same hole
+
+The **cosine similarity** of two vectors is their dot product divided by both lengths: 1 if they point the same way, 0 if they're at right angles. It's the usual measure for "do these two words mean something similar to the model?".
+
+**Make a prediction first:** in the table of lone words, which has the highest cosine similarity with *cat*: *dog*, *happy*, *doctor* or *hedgehog*?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def cosine(a: Tensor, b: Tensor) -> float:
+    return float(a @ b / (a.norm() * b.norm()))
+
+
+row = {word: i for i, word in enumerate(words)}
+behind_centred = behind - behind.mean(0)
+print(f"{'cosine with cat':16}{'alone':>8}{'behind a newline':>19}{'... minus the mean':>21}")
+for other in ("dog", "happy", "doctor", "hedgehog"):
+    print(f"{other:16}" + "".join(f"{cosine(X[row['cat']], X[row[other]]):>{width}.2f}" for X, width in ((alone, 8), (behind, 19), (behind_centred, 21))))
+gaussian = t.tensor(np.random.default_rng(0).normal(size=(2000, 768)))
+print(f"size of the cosine between two random directions in 768 dimensions: {np.mean([abs(cosine(a, b)) for a, b in zip(gaussian[:1000], gaussian[1000:])]):.3f} on average")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COSINE</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Among the lone words, *cat* is exactly as close to *happy* and *doctor* as to *dog*: 1.00. All four are single tokens, so all four vectors are the same giant with a little meaning on top. *Hedgehog* is an animal, but three tokens long, so it scores much lower.
+
+Behind a newline *dog* is the closest, but even *happy* still scores @@COS_HAPPY@@. The vectors share a large common part. Subtract the mean of all words and that part is gone: *dog* stands out and the others are close to zero.
+
+What is zero worth? Two random directions in 768 dimensions are nearly at right angles, with a cosine of about ±0.03. So 0.03 between two vectors is what chance gives, and @@COS_HAPPY@@ means nothing until you know what two unrelated words get.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Shuffle every column
+
+Here is a control that destroys structure on purpose. Take a table and shuffle each column on its own. Every feature keeps its values, but features no longer move together. If a low effective rank came from features moving together, the shuffle should make it jump.
+
+We use it on two tables. The first is a toy: 1,000 rows and 64 features that are all driven by 5 hidden factors, plus a little noise. The second is our table of lone words, with effective rank 1.0.
+
+**Make a prediction first:** what happens to the effective rank of each?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def shuffle_columns(X: Tensor) -> Tensor:
+    """X with the values of each column in a random order, a different one for each column."""
+    return t.stack([X[np.random.default_rng(i).permutation(len(X)), i] for i in range(X.shape[1])], dim=1)
+
+
+structured = t.tensor(utils.correlated_features())
+for name, X in (("toy with 5 hidden factors", structured), ("263 lone words", alone)):
+    print(f"{name:26s} effective rank {effective_rank(X):5.1f}, after shuffling each column {effective_rank(shuffle_columns(X)):5.1f}")
+
+spectra = {name: t.linalg.svdvals(X - X.mean(0)).numpy() ** 2 for name, X in (("toy", structured), ("toy, each column shuffled", shuffle_columns(structured)))}
+utils.plot_scree(spectra, "Shuffling each column flattens the toy's spectrum")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/scree.png" width="600">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHUFFLE</pre>
+
+</details>
+
+The toy does what we hoped. Its effective rank goes from about 5 to about 53, close to its 64 features. The word table hardly moves. What does a shuffle leave alone, and where would you look?
+
+<details>
+<summary>Hint</summary>
+
+A shuffle keeps the values in each column, so it keeps each column's *variance*. Print the largest variances.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+variances = alone.var(0)
+largest = variances.argsort(descending=True)[:3]
+for column in largest.tolist():
+    print(f"column {column}: {variances[column] / variances.sum():.2%} of the total variance")
+
+standardised = (alone - alone.mean(0)) / alone.std(0)  # now every column has variance 1
+print(f"every column scaled to variance 1: effective rank {effective_rank(standardised):.1f}, after shuffling {effective_rank(shuffle_columns(standardised)):.1f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLUMNS</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+One of the 768 numbers, column 447, holds more than 92% of all the variance. That's a fact about a single column, so shuffling can't touch it: the largest component always keeps at least as much variance as the loudest column. The low effective rank of the word table comes from *which columns are loud*, and in the toy it comes from *columns that move together*. The shuffle only tests the second.
+
+Scale each column to variance 1 first and the control works again, from about 98 to about 221. That's the structure in the word table that has to do with columns moving together. A control only tests what it breaks, so say what that is before you trust it.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - how loud must a label be before PCA finds it?
+
+In this toy with five features, one direction is loud (standard deviation 4) and has nothing to do with the label. The label moves the points by `-shift` or `+shift` along another direction, which is otherwise very quiet (0.1). The remaining three are noise (0.5). The five directions are rotated at random, so no single feature gives the label away.
+
+At which `shift` will the first component start to carry the label? Choose your own values.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for shift in (0.3, 2.0, 3.0, 5.0):
+    kept, first, last = [], [], []
+    for seed in range(5):
+        X_toy, y_toy = utils.hidden_label_dataset(seed=seed, shift=shift)
+        train, test = utils.half_split(len(X_toy), seed)
+        X_toy = t.tensor(X_toy)
+        components, toy_shares, _ = pca_svd(X_toy[train], 5)
+        Z = (X_toy - X_toy[train].mean(0)) @ components.T
+        kept.append(toy_shares[0])
+        first.append(utils.probe_accuracy(Z[:, :1], y_toy, train, test))
+        last.append(utils.probe_accuracy(Z[:, -1:], y_toy, train, test))
+    print(f"shift {shift}: component 1 keeps {np.mean(kept):.0%}; a probe on component 1 gets {np.mean(first):.0%}, a probe on component 5 gets {np.mean(last):.0%}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOUD</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+At a shift of 0.3 the two classes are almost perfectly separated in the data, and component 1 knows nothing about them. The label sits in the *last* component, the one you'd throw away first. Component 1 finds the label only when the label becomes louder than the noise: a shift of ±`shift` has a standard deviation of about `shift`, so the change comes at about 4, the standard deviation of the loud direction.
+
+If you reduce activations with PCA before you probe, steer or compare them, first check that what you're looking for survives.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Whitening
 
-Sometimes you don't want to keep the loud directions, you want to level them. **Whitening** rotates to the principal directions and then divides each by its standard deviation, so every direction is
-equally loud and the covariance becomes the identity. It's how you stop a few loud directions from dominating a distance or a probe. We've written it for you:
+Sometimes you don't want the loud directions to win. **Whitening** rotates to the principal directions and then divides each one by its standard deviation. All directions become equally loud, and the covariance becomes the identity. We've written it for you:
 '''
 
 # ! CELL TYPE: code
@@ -908,90 +1460,7 @@ covariance after whitening:
 # ! TAGS: []
 
 r'''
-## How many directions does noise use?
-
-**Make a prediction first:** 200 samples of 512-dimensional isotropic noise (every feature an independent standard normal) have no structure at all, so every direction is equally loud. What effective rank do you expect? (Careful: there are only 200 samples.)
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-noise = t.tensor(np.random.default_rng(0).normal(size=(200, 512)))
-print(f"effective rank of 200 samples of 512-d noise: {effective_rank(noise):.1f}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">effective rank of 200 samples of 512-d noise: 163.5</pre>
-
-</details>
-
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-Not 512, and not even 199. Centring 200 samples leaves at most 199 directions with any variance at all, and even among those the sample's variances are uneven: a finite sample of noise always has a
-few directions louder than the rest. The result of about 164 is far below the 512 of the "true" noise. **Effective rank is limited by the number of samples as
-well as the structure of the data.** When you compare effective ranks, compare them at the same number of samples.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Now a control that should fail. Take data with real structure: 64 features driven by 5 hidden factors, plus a little noise. Then shuffle each feature's values independently, so the features keep their
-individual distributions but stop moving together. The correlations vanish, so the spectrum should go flat.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-structured = utils.correlated_features()
-shuffled = np.stack([np.random.default_rng(i).permutation(structured[:, i]) for i in range(structured.shape[1])], axis=1)
-
-spectra = {}
-for name, data in (("structured", structured), ("each feature shuffled", shuffled)):
-    data = t.tensor(data)
-    spectra[name] = t.linalg.svdvals(data - data.mean(0)).numpy() ** 2
-    print(f"{name:22s} effective rank {effective_rank(data):.1f} of 64")
-utils.plot_scree(spectra, "Shuffling each feature flattens the spectrum")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/scree.png" width="600">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">structured             effective rank 5.3 of 64
-each feature shuffled  effective rank 53.1 of 64</pre>
-
-</details>
-
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-The structured data has about five loud directions and a floor of noise, and an effective rank of about 5. After shuffling each feature separately, every direction is about as loud as every other, and
-the effective rank jumps to about 53 out of 64. It doesn't reach 64 because a finite sample is never perfectly isotropic, as you saw above. The drop from 53 to 5 is the structure: features moving
-together.
-</details>
+**The trap:** whitening turns up quiet directions, and those may be pure noise. If you have fewer rows than features, as in the word table, some directions have no variance at all and you'd divide by zero. [11.2] shows how to choose which ones to keep. Whitening also helps in [11.4] and [19.3].
 '''
 
 # ! CELL TYPE: markdown
@@ -1001,11 +1470,9 @@ together.
 r'''
 ## CKA: a similarity between representations, and its trap
 
-Centred kernel alignment (CKA) compares two representations of the *same* $n$ examples, say two layers or two models. Linear CKA compares the matrices of dot products between examples after centring each feature. It reaches 1 when these matrices are proportional and 0 when they are orthogonal as flattened vectors.
+Suppose two models, or two layers, look at the same $n$ examples. Do they see them in the same way? You can't compare their features one by one, because feature 5 of one has nothing to do with feature 5 of the other. **Linear CKA** (centred kernel alignment) compares something both have: the $n \times n$ table of dot products between examples, after centring each feature. It's the cosine similarity of those two tables, so it's 1 if they are proportional to each other.
 
-When the number of features $d$ greatly exceeds $n$, unrelated noise matrices can score high. For the independent Gaussian features below, a useful approximation is $d/(d+n)$.
-
-**Memory tip.** The last iteration forms a $16{,}384 \times 16{,}384$ float64 matrix. That's 2 GiB for one product alone. On a small machine, leave 16384 out of the loop and compare with the last row in the dropdown.
+**Make a prediction first:** we give it two tables of random numbers that have nothing to do with each other, for 1,024 examples. What will CKA say with 16 features, and with 16,384?
 '''
 
 # ! CELL TYPE: code
@@ -1013,9 +1480,10 @@ When the number of features $d$ greatly exceeds $n$, unrelated noise matrices ca
 # ! TAGS: [main]
 
 def linear_cka(X: np.ndarray, Y: np.ndarray) -> float:
-    """Linear CKA between two (n, d) feature matrices for the same n examples."""
+    """Linear CKA between two feature matrices, (n, d1) and (n, d2), for the same n examples."""
     X, Y = X - X.mean(0), Y - Y.mean(0)
-    return float(np.linalg.norm(X.T @ Y) ** 2 / (np.linalg.norm(X.T @ X) * np.linalg.norm(Y.T @ Y)))
+    K, L = X @ X.T, Y @ Y.T  # dot products between examples
+    return float(np.vdot(K, L) / (np.linalg.norm(K) * np.linalg.norm(L)))
 
 
 n = 1024
@@ -1032,15 +1500,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">features d   CKA of two unrelated noise matrices  d / (d + n)
-        16                                 0.016        0.015
-       256                                 0.201        0.200
-      4096                                 0.801        0.800
-     16384                                 0.941        0.941</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CKA</pre>
 
 </details>
 
-With 1,024 examples and 16,384 features, two unrelated noise matrices score 0.94. A high CKA only means something next to a control with the same $n$ and $d$. Go deeper: the PRH chapter (19.1) builds on exactly this check.
+With more features than examples, two unrelated tables of noise look almost identical to CKA. For this kind of noise the score is close to $d/(d+n)$. The reason: with very many features each example is about equally long and nearly at right angles to all others, so both dot-product tables are close to the same thing, a diagonal.
+
+A high CKA means something only next to a control with the same $n$ and $d$. [19.1] starts from this check.
 '''
 
 # ! CELL TYPE: markdown
@@ -1050,11 +1516,12 @@ With 1,024 examples and 16,384 features, two unrelated noise matrices score 0.94
 r'''
 ## Summary of 2️⃣
 
-- The covariance matrix says how features move together. PCA rotates to its eigendirections, the directions of greatest spread. Centre the data before taking its SVD or a large offset can dominate.
-- PCA ranks directions by variance, not by relevance. A dataset can keep 95% of its variance in a direction that carries none of the label, and put the label in the quietest direction of all.
-- Effective rank is the exponential of the entropy of the normalised variances: how many directions the spread really uses. It depends on the number of samples (200 samples of 512-d noise give about
-  164, not 512), and it collapses when features move together. Shuffling each feature independently is the control that flattens it.
-- Whitening equalises all directions. CKA compares two representations, and with more features than examples it scores unrelated noise as similar.
+- The covariance matrix says how features move together. PCA rotates to the directions of greatest spread. Effective rank says how many directions the spread uses, and it can't be larger than the number of samples minus one.
+- **The trap:** PCA finds what is *loud*. In our table of words, 99.86% of the variance was "this token has place number 0". A probe on that direction was no better than guessing. What you wanted to see was in directions with almost no variance.
+- To find out what a component is about, look at the examples at its ends, write down rival explanations, and run the experiment on which they disagree. Matched pairs, the same items with one thing changed, are the cleanest.
+- A control only tests what it breaks. Shuffling each column breaks "columns move together" and leaves "one column is huge" as it was.
+- Cosine similarity and CKA need a baseline too: what do unrelated vectors get?
+- **Where you'll use it:** PCA of activations in [9.2], [11.1] and [12.7], effective rank in [14.1] and [15.2], whitening in [11.2] and [11.4], CKA in [19.1].
 '''
 
 # ! CELL TYPE: markdown
@@ -1072,20 +1539,22 @@ r'''
 r'''
 ## Can you skip this part?
 
-**1.** In a t-SNE plot of activations, cluster X is drawn three times wider than cluster Y. What does that tell you about how spread out they are in activation space?
+Answer both questions before you open the dropdowns. If you get both right, go on to Part 4️⃣.
+
+**1.** What does the *perplexity* of a t-SNE map set?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
-Check the spread in the original space. t-SNE uses a different neighbourhood scale at each point, so ratios of widths in the plot can mislead you.
+How many neighbours each point pays attention to. For every point, t-SNE picks a width so that its neighbour probabilities have the same entropy as `perplexity` equally likely neighbours.
 </details>
 
-**2.** You run t-SNE on 300 activation vectors with perplexity 2, and you see dozens of small clumps. Is that evidence of dozens of groups?
+**2.** For 1,001 points, a map keeps 40% of each point's 10 nearest neighbours. How much would you expect if the points had been placed on the map at random?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
-A useful check is to map Gaussian noise at the same settings. If it looks just as clumpy, the picture alone is weak evidence. We'll try that control below.
+1%. Each of the 10 original neighbours has a chance of $10/1000$ to be among the 10 nearest on a random map.
 </details>
 '''
 
@@ -1096,9 +1565,11 @@ A useful check is to map Gaussian noise at the same settings. If it looks just a
 r'''
 ## Three clusters
 
-Here are 300 points in three clusters of 100. A and C have standard deviation 1.0, B just 0.1. The distance between the centres of B and C is four times that between A and B.
+PCA can only rotate and drop directions. t-SNE and UMAP draw a different kind of map: they move points around in 2D until close neighbours are close. What do you lose for that freedom?
 
-**Make a prediction first:** after t-SNE, which ratios will still be much larger than one, the A/B radius ratio, the B–C to A–B gap ratio, both or neither?
+Here are 300 points in three clusters of 100. A and C have a standard deviation of 1.0, B only 0.1. The distance between B and C is four times the distance between A and B.
+
+**Make a prediction first:** which of these will you still see on a t-SNE map: that A is much wider than B, that C is much further away, both or neither?
 '''
 
 # ! CELL TYPE: code
@@ -1109,8 +1580,12 @@ X3, y3 = utils.three_clusters()
 Z30 = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X3)
 size_data, gap_data = utils.cluster_stats(X3, y3)
 size_30, gap_30 = utils.cluster_stats(Z30, y3)
-print(f"in the data:        radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
+print(f"in the data:           radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
 print(f"t-SNE (perplexity 30): radius A/B = {size_30:.2f}, gap(B, C) / gap(A, B) = {gap_30:.2f}")
+for seed in (1, 2, 3):
+    X_new, y_new = utils.three_clusters(seed=seed)
+    size, gap = utils.cluster_stats(TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X_new), y_new)
+    print(f"  t-SNE of three new clusters drawn the same way: radius A/B = {size:.2f}, gap(B, C) / gap(A, B) = {gap:.2f}")
 utils.plot_three_clusters(X3, Z30, y3, perp=30)
 
 # ! CELL TYPE: markdown
@@ -1129,17 +1604,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">in the data:        radius A/B = 9.34, gap(B, C) / gap(A, B) = 3.96
-t-SNE (perplexity 30): radius A/B = 0.99, gap(B, C) / gap(A, B) = 1.00</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIZES</pre>
 
 </details>
 
-Could you recover either ratio from this plot?
+Could you recover either ratio from this map?
 
 <details>
 <summary>Answer</summary>
 
-Both ratios end up near one. The radius ratio falls from 9.34 to 0.99 and the gap ratio from 3.96 to 1.00. To see why, look at how t-SNE decides which pairs to bring close together.
+Not the size. A is more than nine times as wide as B in the data, and the map draws them equally wide, for each of the four datasets. The gap ratio is less steady: it varies from map to map and doesn't come close to 4 in any of them. Let's see how t-SNE decides where to put a point.
 </details>
 '''
 
@@ -1150,24 +1624,23 @@ Both ratios end up near one. The radius ratio falls from 9.34 to 0.99 and the ga
 r'''
 ## t-SNE in three steps
 
-**Step 1: each point picks its neighbours, at its own scale.** For every point $i$, t-SNE turns distances into probabilities that answer one question: if $i$ picked a neighbour at random, how likely
-is it to pick $j$? Near points get high probability, and far points get almost none. It's a softmax over negative squared distances, with a temperature set separately for each point:
+**Step 1: each point picks its neighbours.** If point $i$ picked a neighbour at random, how likely is it to pick $j$? Near points should be likely and far points unlikely. t-SNE uses a softmax over negative squared distances, with a width $\sigma_i$ for each point:
 
 $$
 p_{j|i} = \frac{\exp\left(-\|x_i - x_j\|^2 / 2\sigma_i^2\right)}{\sum_{k \neq i} \exp\left(-\|x_i - x_k\|^2 / 2\sigma_i^2\right)}.
 $$
 
-The width $\sigma_i$ is chosen so that point $i$ has about `perplexity` effective neighbours. (Perplexity is the effective-rank trick from Part 2️⃣, applied to one row: the exponential of its
-entropy.) A dense cluster needs a narrow Gaussian, a sparse one a wide Gaussian. In our example the median $\sigma$ is about 0.05 in B and 0.5 in A and C. All three groups have about 30 effective neighbours per point, despite the tenfold difference in spread.
+The width is chosen so that point $i$ has about `perplexity` neighbours that matter. (The **perplexity** of a row of probabilities is the exponential of its entropy: 30 equally likely neighbours have perplexity 30.) A point in a dense cluster gets a small width, a point in a sparse one a large width.
 
-**Step 2: ask the same question in 2D, with heavier tails.** The 2D map defines neighbour probabilities $q_{ij}$ in much the same way, but with a Student-t kernel $(1 + \|y_i - y_j\|^2)^{-1}$ in place
-of the Gaussian. The heavy tails let moderately distant pairs move further apart without driving their probabilities all the way down. This can open gaps between groups. Check the original distances before drawing conclusions from their widths.
+**Step 2: ask the same question on the map.** Now each pair of points on the map gets a probability $q_{ij}$. Instead of a Gaussian, t-SNE uses a curve with a heavier tail, so that pairs that aren't neighbours can move far apart at little cost:
 
-**Step 3. Move the 2D points to reduce the discrepancy.** t-SNE minimises $D_{KL}(P \,\|\, Q)$, the direction from [Part 1️⃣](#1-entropy-cross-entropy-and-kl-divergence). A pair that's close in the data but far apart on the map ($p$ large, $q$ small) can cost a lot.
+$$
+q_{ij} = \frac{(1 + \|y_i - y_j\|^2)^{-1}}{\sum_{k \neq l} (1 + \|y_k - y_l\|^2)^{-1}}.
+$$
 
-A false neighbour with small $p$ has little direct weight, but assigning it a large $q$ takes probability away from other pairs. Even a good fit can change which neighbours make the top ten.
+This time the sum runs over all pairs at once. To match it, the probabilities from step 1 are turned into one number for each pair: $p_{ij} = (p_{j|i} + p_{i|j}) / 2n$.
 
-In fact t-SNE symmetrises the probabilities, $p_{ij} = (p_{j|i} + p_{i|j}) / 2n$, so each pair gets one number. That doesn't change anything above.
+**Step 3: move the points until the two agree.** The loss is $D_{KL}(P \,\|\, Q)$, the KL divergence of Part 1️⃣, summed over all pairs. The data comes first. So a pair of close neighbours that the map puts far apart is expensive, and a pair of strangers that the map puts side by side costs much less.
 '''
 
 # ! CELL TYPE: markdown
@@ -1239,7 +1712,7 @@ Check that row $i$ divides by its own $\sigma_i$, not by one shared number. `sig
 # ! TAGS: []
 
 r'''
-We've written `sigmas_for_perplexity` for you. It runs a binary search for each point's $\sigma_i$, using the function you just wrote, until the row's perplexity (the exponential of its entropy) hits the target. Run it on the three clusters and look at the widths:
+`utils.sigmas_for_perplexity` finds the width of each point by a binary search that calls the function you just wrote:
 '''
 
 # ! CELL TYPE: code
@@ -1258,10 +1731,69 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">cluster A (spread 1.0): median sigma = 0.523
-cluster B (spread 0.1): median sigma = 0.051
-cluster C (spread 1.0, far away): median sigma = 0.502</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGMAS</pre>
 
+</details>
+
+A's widths are about ten times B's, just like the clusters themselves.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `tsne_loss`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement steps 2 and 3. `P` is an $n \times n$ matrix with one probability for each pair. It has zeros on the diagonal and adds up to 1. `Y` holds the points on the map. Compute $q_{ij}$ for all pairs $i \neq j$ and return $D_{KL}(P \,\|\, Q)$ as one number. Use your `kl_divergence` from Part 1️⃣.
+
+We'll follow the gradient of this loss to move the points, so it has to be differentiable. Leave the diagonal out *before* you take a logarithm. A term $0 \log 0$ is harmless as a number, but its gradient is `nan`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def tsne_loss(P: Float[Tensor, "n n"], Y: Float[Tensor, "n 2"]) -> Float[Tensor, ""]:
+    """KL(P || Q) over all pairs i != j, where Q comes from the Student-t curve 1 / (1 + squared distance) on the map."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    pairs = ~t.eye(len(Y), dtype=t.bool)
+    sq_dists = (Y[:, None] - Y[None]).pow(2).sum(-1)
+    similarity = 1 / (1 + sq_dists[pairs])
+    return kl_divergence(P[pairs], similarity / similarity.sum())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_tsne_loss(tsne_loss)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint 1</summary>
+
+`pairs = ~t.eye(n, dtype=t.bool)` is a mask of everything off the diagonal. `P[pairs]` and `sq_dists[pairs]` are then flat vectors in the same order, and `kl_divergence` sums over them.
+</details>
+
+<details>
+<summary>Hint 2</summary>
+
+`(Y[:, None] - Y[None]).pow(2).sum(-1)` gives you all squared distances. Divide by the sum over *all* pairs, not by the sum of each row.
 </details>
 '''
 
@@ -1270,9 +1802,79 @@ cluster C (spread 1.0, far away): median sigma = 0.502</pre>
 # ! TAGS: []
 
 r'''
-## What a t-SNE plot can and can't tell you
+## Why does the size disappear?
 
-**Make a prediction first:** 300 points drawn from a 50-dimensional standard Gaussian contain no clusters at all. What will t-SNE draw at perplexity 2, 30 and 100?
+You now have all of t-SNE except for a loop that follows the gradient, and `utils.fit_map` is that loop. So you can do more than use the method: you can take it apart.
+
+The usual explanation of the lost sizes is step 1. Each point gets **its own width**, a tight cluster gets small widths, and that rescales every cluster to the same size. If that's the whole story, there is an easy test. Give all points **one width**, the median of all the widths, and B's small distances stay small.
+
+**Make a prediction first:** with one width for all points, how much wider than B will the map draw A? In the data it's 9.3 times. Then make B much tighter still, so that A is 31 or 93 times as wide. What will the map do?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+spreads = [0.3, 0.1, 0.03, 0.01]  # the standard deviation of cluster B; A keeps 1.0
+sizes = {"data": [], "own": [], "shared": []}
+maps = {}
+for spread in spreads:
+    X_b, y_b = utils.three_clusters(spread_b=spread)
+    X_b = t.tensor(X_b)
+    own = utils.sigmas_for_perplexity(X_b, 30.0, conditional_neighbour_probs)
+    shared = t.full_like(own, own.median())
+    sizes["data"].append(utils.cluster_stats(X_b.numpy(), y_b)[0])
+    for name, widths in (("own", own), ("shared", shared)):
+        P_cond = conditional_neighbour_probs(X_b, widths)
+        Z = utils.fit_map(utils.joint_probs(P_cond), X_b, tsne_loss)
+        maps[(name, spread)] = Z
+        sizes[name].append(utils.cluster_stats(Z, y_b)[0])
+    neighbours = [utils.perplexity(P_cond)[t.tensor(y_b == k)].median().item() for k in range(3)]
+    print(f"A is {sizes['data'][-1]:5.1f}x as wide as B; on the map {sizes['own'][-1]:.2f}x with own widths, {sizes['shared'][-1]:.2f}x with one width"
+          f"   (neighbours per point with one width: A {neighbours[0]:.0f}, B {neighbours[1]:.0f}, C {neighbours[2]:.0f})")
+utils.plot_size_test(maps[("own", 0.1)], maps[("shared", 0.1)], y3, sizes["data"], sizes["own"], sizes["shared"])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/tsne_size_test.png" width="980">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIZE_TEST</pre>
+
+</details>
+
+Was the usual explanation right?
+
+<details>
+<summary>Answer</summary>
+
+Only a small part of it. With one width for all points, A is drawn about 1.4 times as wide as B when it's really 9.3 times as wide. And when B gets another ten times tighter, the map hardly changes at all.
+
+Look at the number of neighbours. With one width, a point in B has all 99 other points of its cluster as neighbours, and all of them count about equally. Their distances are tiny compared with the width, so the softmax gives each of them about $1/99$. Make B ten times tighter and it still gives them $1/99$. The probabilities say *who* is a neighbour. *How near* a neighbour is gets lost as soon as it's well inside the width. No loss function can put back what $P$ doesn't contain.
+
+So you can't rescue sizes by changing the widths. If the size of a cluster matters to you, measure it in the original space.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What does t-SNE draw when there's nothing to find?
+
+**Make a prediction first:** 300 points from a 50-dimensional Gaussian have no clusters at all. What will t-SNE draw at perplexity 2, 30 and 100?
 '''
 
 # ! CELL TYPE: code
@@ -1302,16 +1904,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-At perplexity 2, the weight around each point concentrates on very few neighbours. Here we see dozens of apparent clusters in pure noise. At 30 and
-100, the same data comes out as one roughly even disc. Any cluster in a t-SNE plot needs a control at the same settings before you believe it: noise, shuffled labels or a different seed. 11.1 runs
-exactly these controls.
+At perplexity 2 each point listens to very few neighbours, and pure noise falls into dozens of small clumps. At 30 and 100 the same data is one round cloud.
+
+So clumps on a map are not evidence of groups until you've seen what noise looks like at the same setting. [11.1] takes this further, next to maps of a language model's vectors.
 </details>
 
-| What to investigate | What the plot alone can't establish |
+| A map can suggest | You need the original data for |
 |---|---|
-| Nearby pairs to check in the original space | Exact neighbours or original cluster sizes |
-| Whether groups still separate across seeds and compared with noise | Distances between clusters |
-| | Density, or where a new point would go. scikit-learn's t-SNE has no `transform`, so placing new points means refitting everything. That's why 11.1 calls its t-SNE comparison transductive. |
+| which points to look at together | whether they really are nearest neighbours |
+| that there may be groups | whether the groups stay with another seed, and whether noise gives them too |
+| | how wide a cluster is, how far apart two are, how dense a region is |
 '''
 
 # ! CELL TYPE: markdown
@@ -1319,114 +1921,11 @@ exactly these controls.
 # ! TAGS: []
 
 r'''
-## UMAP: fuzzy memberships
+## UMAP in two paragraphs
 
-UMAP asks the same question with a different tool. Instead of probabilities that sum to one in each row, it gives every point a **fuzzy membership** in each of its $k$ nearest neighbours' neighbourhoods, a strength between 0 and 1.
+UMAP is the other map you'll meet. It starts from the $k$ nearest neighbours of each point and gives every one of them a *membership* between 0 and 1. The nearest gets exactly 1. The others fall off with distance, at a rate chosen for each point so that its memberships add up to $\log_2 k$. Then the points move until pairs with a high membership are close and pairs with a low one are apart.
 
-- Each point's **nearest neighbour gets membership exactly 1**: nobody is left unconnected.
-- Further neighbours fall off as $\exp(-(d - \rho_i) / \sigma_i)$, where $\rho_i$ is the distance to the nearest neighbour. Like t-SNE, each point has its own scale $\sigma_i$, chosen so that its $k$ memberships add up to $\log_2 k$. That's where cluster size disappears again.
-- Two points can each claim the other. The two claims $a$ and $b$ are combined as $a + b - ab$, a "fuzzy or".
-
-The map is then moved until its own memberships match these, with a cross-entropy over edges: pull together pairs that have high membership, push apart pairs that don't. The fall-off is per point, and
-the memberships are **not** divided by a total over the whole graph. A tempting shortcut, "make them probabilities by dividing by the grand total", would shrink every membership to about $1/(nk)$ and
-the nearest neighbour would no longer be a certain member.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `fuzzy_memberships`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵⚪⚪⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Implement `fuzzy_memberships(X, k)`, returning the symmetric $n \times n$ matrix of memberships, with a zero diagonal. For each point, find its $k$ nearest neighbours (not itself) and their distances
-$d$, take $\rho$ as the smallest of them, and get $\sigma$ from `utils.umap_sigmas(knn_dists, rhos, target)` with `target = log2(k)`. The membership of neighbour $j$ is
-$\exp(-\max(d_{ij} - \rho_i, 0) / \sigma_i)$, and every other pair starts at 0. Then combine the two directions with $a + b - ab$.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def fuzzy_memberships(X: Float[Tensor, "n d"], k: int) -> Float[Tensor, "n n"]:
-    """UMAP's symmetric fuzzy membership matrix from each point's k nearest neighbours."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    n = len(X)
-    dists = t.cdist(X, X)
-    dists.fill_diagonal_(math.inf)  # a point is not its own neighbour
-    knn_dists, knn_idx = dists.topk(k, largest=False)
-    rhos = knn_dists[:, 0]
-    sigmas = utils.umap_sigmas(knn_dists, rhos, math.log2(k))
-    strengths = t.exp(-(knn_dists - rhos[:, None]).clamp(min=0) / sigmas[:, None])
-    directed = t.zeros(n, n, dtype=X.dtype)
-    directed.scatter_(1, knn_idx, strengths)
-    return directed + directed.T - directed * directed.T
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_fuzzy_memberships(fuzzy_memberships)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint 1</summary>
-
-`dists.topk(k, largest=False)` returns the `k` smallest distances in each row and their indices. Set the diagonal of `dists` to infinity first, so that no point picks itself.
-</details>
-
-<details>
-<summary>Hint 2</summary>
-
-`directed.scatter_(1, knn_idx, strengths)` writes row $i$'s strengths into the columns of its neighbours. The "fuzzy or" is `directed + directed.T - directed * directed.T`.
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-W = fuzzy_memberships(t.tensor(X3), 15)
-nearest_neighbour_strength = t.stack([W[i][W[i] > 0].max() for i in range(len(W))])
-print(f"memberships: {(W > 0).sum().item() // 2} edges among {len(W)} points")
-print(f"smallest, over all points, of the strongest membership: {nearest_neighbour_strength.min():.2f}")
-for k, name in enumerate(utils.CLUSTER_NAMES):
-    print(f"cluster {name}: median total membership per point = {W[t.tensor(y3 == k)].sum(-1).median():.2f}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">memberships: 2853 edges among 300 points
-smallest, over all points, of the strongest membership: 1.00
-cluster A (spread 1.0): median total membership per point = 6.00
-cluster B (spread 0.1): median total membership per point = 6.03
-cluster C (spread 1.0, far away): median total membership per point = 6.13</pre>
-
-</details>
-
-Every point is certain of its nearest neighbour, and a tight cluster (B) and a loose one (A) hand each of their points about the same amount of membership. As with t-SNE, the per-point scale removes
-the size difference before the map is drawn, so the same table applies: you can read off who is next to whom, not how big a cluster is. UMAP pictures often look cleaner than t-SNE's. That is not
-evidence that UMAP found more structure.
+Again each point is measured against its own neighbours, so be as careful with sizes and gaps as you are with t-SNE. UMAP's maps often look tidier. That isn't evidence that it found more. You can build the memberships in the Bonus.
 '''
 
 # ! CELL TYPE: markdown
@@ -1436,9 +1935,11 @@ evidence that UMAP found more structure.
 r'''
 ## Do two maps keep the same neighbours?
 
-For each point, what fraction of its $k$ nearest neighbours in one representation are also among its $k$ nearest in the other? Average those fractions to get the **mutual $k$-NN overlap**.
+There is something you *can* measure about a map. For each point, take its $k$ nearest neighbours in the data and its $k$ nearest on the map. What share of the first list is in the second? Averaged over all points, that's the **$k$-nearest-neighbour overlap**. It works for any two pictures of the same items: two layers, two models, or a layer and its map. [12.7] and [19.1] use it.
 
-Under a uniform shuffle, each original neighbour has probability $k/(n-1)$ of landing in the new list. That's the expected overlap. Any one shuffle can give a different value. The same check works between two layers, two models or a layer and its 2D map. See 12.7 and the PRH chapter (19.1).
+Two numbers frame it. A perfect map scores 1. A map with its points shuffled scores about $k/(n-1)$ by chance.
+
+**Make a prediction first:** three clusters in two dimensions, drawn on a map with two dimensions. Will the ten nearest neighbours survive completely?
 '''
 
 # ! CELL TYPE: code
@@ -1451,7 +1952,7 @@ Z15 = TSNE(n_components=2, perplexity=15, init="pca", random_state=0).fit_transf
 unrelated_map = Z30[np.random.default_rng(1).permutation(len(Z30))]  # same layout, points shuffled
 
 print(f"chance level k / (n - 1) = {K / (len(X3) - 1):.3f}")
-for name, Z in (("t-SNE, perplexity 5", Z5), ("t-SNE, perplexity 15", Z15), ("t-SNE, perplexity 30", Z30), ("shuffled map (control)", unrelated_map)):
+for name, Z in (("the data itself", X3), ("t-SNE, perplexity 5", Z5), ("t-SNE, perplexity 15", Z15), ("t-SNE, perplexity 30", Z30), ("shuffled map (control)", unrelated_map)):
     print(f"{name:24s} keeps {utils.knn_overlap(X3, Z, K):.2f} of each point's {K} nearest neighbours")
 
 # ! CELL TYPE: markdown
@@ -1462,79 +1963,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">chance level k / (n - 1) = 0.033
-t-SNE, perplexity 5      keeps 0.75 of each point's 10 nearest neighbours
-t-SNE, perplexity 15     keeps 0.83 of each point's 10 nearest neighbours
-t-SNE, perplexity 30     keeps 0.87 of each point's 10 nearest neighbours
-shuffled map (control)   keeps 0.04 of each point's 10 nearest neighbours</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OVERLAP</pre>
 
 </details>
 
-The maps keep 75% to 87% of the original ten neighbours on average, with the largest overlap at perplexity 30. The shuffled map keeps 4%, close to the 3.3% we'd expect by chance.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The section's figure
-
-Three of this section's results, each next to a control that should fail: the two lenses in both KL directions;
-GPT-2 against gzip on English and on random text; and the size t-SNE draws for cluster A next to cluster B, for clusters of different spread and for a control where both have the same spread.
-The first two panels come from Part 1. If you skipped it, the cell recomputes them with reference code (this loads GPT-2 Small).
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-if "lens_kl" not in globals() or "compression" not in globals():  # Part 1 was skipped: recompute its two results
-    lens_kl, compression = utils.part1_results(device)
-
-X_equal, y_equal = utils.three_clusters(spread_b=1.0)  # the control: B is as spread out as A
-Z_equal = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X_equal)
-size_equal_data, _ = utils.cluster_stats(X_equal, y_equal)
-size_equal_30, _ = utils.cluster_stats(Z_equal, y_equal)
-print(f"A/B radius ratio, spreads 1.0 and 0.1: data {size_data:.2f}, t-SNE {size_30:.2f}")
-print(f"A/B radius ratio, spreads 1.0 and 1.0: data {size_equal_data:.2f}, t-SNE {size_equal_30:.2f}")
-utils.plot_signature(
-    lens_kl,
-    compression,
-    {"A and B differ in spread": (size_data, size_30), "control: equal spreads": (size_equal_data, size_equal_30)},
-)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/foundations_signature.png" width="900">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">A/B radius ratio, spreads 1.0 and 0.1: data 9.34, t-SNE 0.99
-A/B radius ratio, spreads 1.0 and 1.0: data 0.93, t-SNE 0.98</pre>
-
-</details>
-
-<details>
-<summary>Help - how should I read this figure?</summary>
-
-Left: lens B wins when you average under the lens (0.12 against 1.43) and loses when you average under the model (1.54 against 1.04), and the reverse for lens A. No lens is "closest" until you say which direction.
-
-**Middle.** On English, GPT-2's ideal cost is 1.06 bits per byte against gzip's 4.41. On random hexadecimal text the costs are 4.11 and 4.65. Both benefit from the restricted alphabet, whose entropy is four bits per digit.
-
-Right: in the data cluster A is 9.34 times wider than cluster B, and t-SNE at perplexity 30 draws them at 0.99. The control gives B the same spread as A. The data's ratio is then 0.93 and the map's 0.98.
-The map's ratio sits near 1 whether or not the true sizes differ, so you can't read a size off a t-SNE picture.
-</details>
+The data has only two dimensions, so the plane itself would have been a perfect map with an overlap of 1.00. t-SNE keeps between 75% and 87%. That's far above chance (3%), and it also means that one or two of ten neighbours on the map are wrong, in the easiest case there is.
 '''
 
 # ! CELL TYPE: markdown
@@ -1544,7 +1977,7 @@ The map's ratio sits near 1 whether or not the true sizes differ, so you can't r
 r'''
 ## Try it yourself - change the perplexity
 
-Change the perplexities in the loop below and rerun. Which settings leave the radius ratio near 1, and does any setting let some of the real size difference show through? Compare the median widths $\sigma$ that `sigmas_for_perplexity` picks for each cluster.
+Which perplexities leave the radius ratio near 1? Does any setting let some of the real difference through? Compare the widths $\sigma$ too.
 '''
 
 # ! CELL TYPE: code
@@ -1574,19 +2007,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">perplexity   5: radius A/B = 1.00, median sigma per cluster [0.181, 0.018, 0.185]
-perplexity  10: radius A/B = 1.12, median sigma per cluster [0.273, 0.026, 0.264]
-perplexity  50: radius A/B = 1.00, median sigma per cluster [0.748, 0.073, 0.733]</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PERPLEXITY</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-At perplexities 5, 10 and 50 the radius ratio stays between 1.00 and 1.12, against 9.34 in the data. Perplexity 10 lets a little of the difference through, and nothing like the real ratio.
-
-The widths show why. Each cluster's median $\sigma$ grows with the perplexity (A's goes from 0.18 to 0.75), but A's $\sigma$ stays about ten times B's at all three settings, which is exactly the ratio of their spreads.
-The per-point scale keeps pace with each cluster's own scale, so every point still sees about the same number of neighbours however spread out its cluster is. The map shown is for perplexity 50.
+At perplexity 5, 10 and 50 the ratio stays between 1.00 and 1.12, against 9.34 in the data. The widths grow with the perplexity, but A's stay about ten times B's, which is the ratio of the clusters themselves. The map shown is for perplexity 50.
 </details>
 '''
 
@@ -1597,10 +2025,11 @@ The per-point scale keeps pace with each cluster's own scale, so every point sti
 r'''
 ## Summary of 3️⃣
 
-- t-SNE turns distances into neighbour probabilities with one scale per point, then moves the 2D points to reduce $D_{KL}(P \| Q)$, using a heavy-tailed kernel in the map.
-- UMAP gives each point fuzzy memberships in its nearest neighbours: the nearest has strength 1, the others fall off at a per-point scale, and nothing is normalised over the whole graph.
-- Both methods favour nearby pairs. Check how many neighbours survive and compare with the expected overlap under shuffling, $k/(n-1)$. Measure sizes, gaps and density in the original space.
-- Low perplexity can turn noise into apparent clusters. Compare with a noise control at the same settings.
+- t-SNE turns distances into probabilities of being a neighbour, asks the same of the points on the map, and moves them to lower $D_{KL}(P \| Q)$.
+- **The trap:** sizes, gaps and clumps on the map look like facts about the data. Our map drew a cluster that is nine times wider at the same width, and turned noise into dozens of clumps at perplexity 2.
+- The usual reason given for the lost sizes is that each point has its own width. We took that away and the map still didn't notice whether B was 9 or 93 times tighter than A. The probabilities keep who is near, not how near.
+- What you can measure is how many neighbours a map keeps. Compare it with 1 and with $k/(n-1)$.
+- **Where you'll use it:** t-SNE and its noise control in [11.1], overlap of neighbours in [12.7] and [19.1].
 '''
 
 # ! CELL TYPE: markdown
@@ -1618,22 +2047,22 @@ r'''
 r'''
 ## Can you skip this part?
 
-Answer both questions before you open the dropdowns. If you get both right, skip to Part 5️⃣.
+Answer both questions before you open the dropdowns. If you get both right, go on to Part 5️⃣.
 
-**1.** A probe on 768 features is trained on 500 examples and gets 100% on them. On the same probe, shuffled labels also give 100% on the training examples. What does that say about the real-label 100%?
+**1.** A probe with 768 weights gets 100% on its 500 training examples. Name a run you'd want to see before you believe that it found something.
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
-The shuffled fit shows that even labels unrelated to the features can give perfect training accuracy here. Compare the two probes on held-out examples before judging the real one.
+The same probe on examples it hasn't seen, next to the same probe trained on shuffled labels and scored the same way. With more weights than examples, a linear probe can usually fit any labels at all, so the 100% says nothing.
 </details>
 
 **2.** In ridge regression, why is the intercept left out of the penalty?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
-Penalising the intercept pulls predictions towards zero and can even change the fitted weights when you shift all labels by the same amount. With an unpenalised intercept, shifting every label by 100 just adds 100 to the intercept.
+Penalising it would pull all predictions towards zero, and the weights would change if you added 100 to every target. With a free intercept, adding 100 to every target adds 100 to the intercept and changes nothing else.
 </details>
 '''
 
@@ -1642,10 +2071,13 @@ Penalising the intercept pulls predictions towards zero and can even change the 
 # ! TAGS: []
 
 r'''
-## A probe that memorises
+## A probe on coin flips
 
-A **probe** is a small model fitted to a network's activations to see what they contain: "can a linear readout of this layer tell the two classes apart?" Here is the failure to watch for. We'll give a
-logistic-regression probe 512 features and 200 training examples, and labels that are a coin flip, so that there is nothing to find. Then we'll test it on 200 fresh examples.
+A **probe** is a small model that you train on the activations of a network to find out what they contain: "can a linear readout of this layer tell the two classes apart?" You used one in Part 2️⃣ (if you did that part).
+
+Let's give one an impossible job. Each example has 512 random features, and its label is a coin flip, so there's nothing to find. We train on 200 examples and test on 200 new ones.
+
+**Make a prediction first:** what accuracy will the probe have on the examples it was trained on, and on the new ones?
 '''
 
 # ! CELL TYPE: code
@@ -1664,13 +2096,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: train accuracy 1.00, held-out accuracy 0.47
-seed 1: train accuracy 1.00, held-out accuracy 0.53
-seed 2: train accuracy 1.00, held-out accuracy 0.45</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COINS</pre>
 
 </details>
 
-On every seed the probe gets every training example right, and sits at chance on new ones. Its training accuracy told us nothing about the labels, only that 512 features are enough room to write down 200 coin flips. The rest of this part says why, and what a penalty does about it.
+The probe gets every training example right and is no better than guessing on new ones. So 100% on the training set can mean "I had enough weights to write down 200 coin flips". The rest of this part is about why that happens and what helps.
 '''
 
 # ! CELL TYPE: markdown
@@ -1715,8 +2145,8 @@ Look at the residual: $(-0.5, 1, -0.5)$. It is perpendicular to both columns the
 **Think of the three $y$ values as one vector in three dimensions.** The columns $(1, 1, 1)$ and $(0, 1, 2)$ span a flat sheet inside that space, which is everything a line can express.
 Least squares is the **projection of $y$ onto that sheet**: the fitted values are the point on the sheet nearest to $y$, and what's left over points straight out of it.
 
-Now the probe's trick. A sheet spanned by $d$ columns inside a space of $n$ examples fills the whole space once $d \geq n$ (for generic features).
-Then $y$ is already on the sheet, the projection is $y$ itself, and the residual is zero for *any* labels, coin flips included. That's memorisation, and it is geometry, not a bug in the probe.
+Now back to the coin flips. A sheet spanned by $d$ columns inside a space of $n$ examples fills the whole space once $d \geq n$ (for generic features).
+Then $y$ is already on the sheet, the projection is $y$ itself, and the residual is zero for *any* labels, coin flips included. That's how the probe above could fit coin flips: it had 512 columns for 200 examples.
 '''
 
 # ! CELL TYPE: markdown
@@ -1771,7 +2201,7 @@ def ridge_fit(X: Float[Tensor, "n d"], y: Float[Tensor, " n"], lam: float) -> tu
     # SOLUTION
     x_mean, y_mean = X.mean(0), y.mean()
     X_c = X - x_mean
-    w = t.linalg.solve(X_c.T @ X_c + lam * t.eye(X.shape[1]), X_c.T @ (y - y_mean))
+    w = t.linalg.solve(X_c.T @ X_c + lam * t.eye(X.shape[1], dtype=X.dtype, device=X.device), X_c.T @ (y - y_mean))
     return w, y_mean - x_mean @ w
     # END SOLUTION
 
@@ -1804,101 +2234,63 @@ A common version appends a column of ones to $X$ and adds $\lambda I$ to the who
 # ! TAGS: []
 
 r'''
-For classification probes we'll use scikit-learn's `LogisticRegression`, as in the cell above: a different loss, the same idea. Here we use your `ridge_fit` on labels of $-1$ and $+1$ and predict the sign of $Xw + b$. It makes the effect of $\lambda$ easy to read.
+## More words to learn from
 
-## What does the penalty do?
+Now a probe on a real model. We go back to the 263 words of Part 2️⃣, each behind a newline, halfway through GPT-2 Small. The question for the probe: is this word an animal or a food, or is it a job or a feeling? For classification we use your `ridge_fit` on labels of $+1$ and $-1$, and take the sign of $Xw + b$ as the answer.
 
-Take 100 training examples with 150 features, ten of which carry the label. We fit ridge probes on real and shuffled labels. Both training sets have exactly 50 labels of each sign, so $\bar y=0$. Each prediction counts as correct if the *sign* of $Xw+b$ matches the label, however small the score.
+To keep it small, the probe gets 60 of the 768 numbers, picked at random. We train it on 10 words, then on 20, and so on up to 200. We always test on all the other words, and repeat everything 40 times with other words and other numbers. There are three versions:
 
-**Make a prediction first:** as $\lambda$ grows from 0.01 to a million, what happens to the training accuracy and to the held-out accuracy, on real labels and on shuffled labels? Does the penalty stop the shuffled-label probe from memorising?
+- **no penalty** ($\lambda = 10^{-6}$, just enough to make the solution unique)
+- **a penalty** of $\lambda = 10$
+- **shuffled labels**, no penalty, as the control.
+
+**Make a prediction first:** sketch the accuracy on new words from 10 training words to 200, with and without the penalty. Does it rise all the way? Does it flatten? Does anything else happen?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def probe_accuracies(n_train: int, d: int, lam: float, shuffle: bool, seed: int = 0) -> tuple[float, float, float]:
-    """(weight norm, train accuracy, test accuracy) of a ridge probe on labels in {-1, +1}."""
-    X_tr, y_tr, X_te, y_te = (t.tensor(a) for a in utils.probe_split(n_train, d, shuffle, seed))
-    w, b = ridge_fit(X_tr, y_tr, lam)
-    return w.norm().item(), ((X_tr @ w + b).sign() == y_tr).double().mean().item(), ((X_te @ w + b).sign() == y_te).double().mean().item()
+words, kinds = utils.word_list()
+X_words = utils.word_vectors(gpt2, tokenizer, words, front="\n")
+X_words = (X_words - X_words.mean(0)) / X_words.std(0)  # one scale for all 768 numbers; no labels used
+y_words = t.tensor(np.where(kinds < 2, 1.0, -1.0))  # animal or food against job or feeling
 
 
-print(f"{'lambda':>8}  {'weight norm':>11}  {'real: train':>11} {'test':>5}  {'shuffled: train':>15} {'test':>5}")
-for lam in (0.01, 1, 100, 1e3, 1e4, 1e6):
-    norm, real_train, real_test = probe_accuracies(100, 150, lam, shuffle=False)
-    _, shuf_train, shuf_test = probe_accuracies(100, 150, lam, shuffle=True)
-    print(f"{lam:>8g}  {norm:>11.4f}  {real_train:>11.2f} {real_test:>5.2f}  {shuf_train:>15.2f} {shuf_test:>5.2f}")
+def probe_curve(ns: list[int], d: int, lam: float, shuffle: bool = False, repeats: int = 40, first_seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Accuracy on unseen words and length of the weight vector, both of shape (repeats, len(ns))."""
+    accuracy, norms = np.zeros((repeats, len(ns))), np.zeros((repeats, len(ns)))
+    for r in range(repeats):
+        rng = np.random.default_rng(first_seed + r)
+        order = t.tensor(rng.permutation(len(X_words)))
+        columns = t.tensor(rng.choice(X_words.shape[1], size=d, replace=False))
+        y = y_words[t.tensor(rng.permutation(len(y_words)))] if shuffle else y_words
+        for j, n in enumerate(ns):
+            train, test = order[:n], order[n:]
+            w, b = ridge_fit(X_words[train][:, columns], y[train], lam)
+            accuracy[r, j] = ((X_words[test][:, columns] @ w + b).sign() == y[test]).double().mean()
+            norms[r, j] = w.norm()
+    return accuracy, norms
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
 
-r'''
-<details>
-<summary>Expected output</summary>
+ns = [10, 20, 30, 40, 50, 60, 70, 80, 100, 120, 160, 200]
+free, free_norms = probe_curve(ns, d=60, lam=1e-6)
+penalised, _ = probe_curve(ns, d=60, lam=10.0)
+control, _ = probe_curve(ns, d=60, lam=1e-6, shuffle=True)
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">  lambda  weight norm  real: train  test  shuffled: train  test
-    0.01       0.9442         1.00  0.64             1.00  0.50
-       1       0.9218         1.00  0.63             1.00  0.50
-     100       0.4492         1.00  0.65             0.99  0.53
-    1000       0.1167         1.00  0.65             0.94  0.53
-   10000       0.0145         0.98  0.65             0.92  0.53
-   1e+06       0.0001         0.97  0.64             0.91  0.53</pre>
-
-</details>
-
-Which column measures a magnitude, and which depend only on signs?
-
-<details>
-<summary>Answer</summary>
-
-Look at the weight-norm column first. It falls by four orders of magnitude, from 0.94 to 0.0001, so the penalty does exactly what it says to the weights. The accuracies barely notice.
-
-On real labels the training accuracy goes from 1.00 to 0.97 and held-out accuracy stays between 0.63 and 0.65. On shuffled labels the training accuracy goes from 1.00 to 0.91, while held-out accuracy stays near chance (0.50 to 0.53). Even at the largest penalty the probe still gets 91 of 100 shuffled training labels right.
-
-For sufficiently large $\lambda$, $w$ is approximately $X_c^\top y_c / \lambda$. Our balanced labels make the score $\bar y + (x-\bar x)\cdot w$ equal to its small second term. Scaling that term down needn't change its sign. The feature span stays fixed even as the fitted scores change.
-</details>
-
-**Try it on paper.** Change one training label from $-1$ to $+1$. As the penalty grows, what sign must every training score eventually have, and how many labels will that get right?
-
-<details>
-<summary>Answer</summary>
-
-The new mean is $2/100=0.02$. For a sufficiently large penalty the second term is smaller than 0.02 in magnitude on every training example. Every prediction is positive, so 51 of the 100 signs are correct. A high training score at a large penalty can depend on exact balance.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## What changes with more examples?
-
-In the last table the probe still fit most of the shuffled labels. Let's fix the penalty at 10 and the feature count at 150, then increase the number of examples. Watch the training curve for shuffled labels and compare both probes on held-out data.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-ns = [25, 50, 100, 400, 800, 1600]
-results = {name: [] for name in ("real labels, train", "real labels, test", "shuffled labels, train", "shuffled labels, test (the control)")}
-for n in ns:
-    _, real_train, real_test = probe_accuracies(n, 150, 10.0, shuffle=False)
-    _, shuf_train, shuf_test = probe_accuracies(n, 150, 10.0, shuffle=True)
-    for key, value in zip(results, (real_train, real_test, shuf_train, shuf_test)):
-        results[key].append(value)
-    print(f"{n:>5} training examples: real labels train {real_train:.2f} test {real_test:.2f}   shuffled labels train {shuf_train:.2f} test {shuf_test:.2f}")
-utils.plot_probe_vs_examples(ns, results, d=150)
+print(f"{'training words':32}" + "".join(f"{n:>6}" for n in ns))
+for name, values in (("no penalty", free), ("penalty 10", penalised), ("shuffled labels, no penalty", control)):
+    print(f"{name:32}" + "".join(f"{v:>6.2f}" for v in values.mean(0)))
+print(f"{'median length of the weights':32}" + "".join(f"{v:>6.2f}" for v in np.median(free_norms, axis=0)))
+print(f"standard error of the accuracies: at most {max(a.std(0, ddof=1).max() for a in (free, penalised, control)) / np.sqrt(len(free)):.3f}")
+utils.plot_probe_vs_examples(ns, {"no penalty": free, "penalty 10": penalised, "shuffled labels, no penalty": control}, np.median(free_norms, axis=0), d=60)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/probe_vs_examples.png" width="700">
+<img src="media/probe_vs_examples.png" width="860">
 '''
 
 # ! CELL TYPE: markdown
@@ -1909,27 +2301,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   25 training examples: real labels train 1.00 test 0.58   shuffled labels train 1.00 test 0.50
-   50 training examples: real labels train 1.00 test 0.64   shuffled labels train 1.00 test 0.48
-  100 training examples: real labels train 1.00 test 0.64   shuffled labels train 1.00 test 0.51
-  400 training examples: real labels train 0.94 test 0.80   shuffled labels train 0.76 test 0.51
-  800 training examples: real labels train 0.94 test 0.84   shuffled labels train 0.67 test 0.52
- 1600 training examples: real labels train 0.92 test 0.87   shuffled labels train 0.62 test 0.48</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CURVE</pre>
 
 </details>
+
+At which number of words is the probe without a penalty at its worst, and what's special about that number?
 
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>Answer</summary>
 
-Follow the red solid line, the training accuracy on shuffled labels. It is 1.00 at 25, 50 and 100 examples, then falls to 0.76, 0.67 and 0.62 as the examples outgrow the 150 features.
-The red dashed line, the same probe on new examples, stays at chance (0.48 to 0.52) throughout. That dashed line is the control: it says what a held-out number is worth when the probe has found nothing.
+At 60, the number of weights. With 20 words the probe is right about @@F20@@ of the time. Give it 60 words and it falls to about @@F60@@. It takes more than 100 words to win back what it lost, and at 200 it reaches @@F200@@.
 
-On real labels, training accuracy falls from 1.00 to 0.92 while held-out accuracy rises from 0.58 to 0.87. The probe generalises better, even though it can still fit some noise.
-A real result is the gap between the teal lines closing, with the control sitting at 0.5. At 100 examples, the real probe's held-out 0.64 is 13 points above its control (0.51), and that gap is the evidence, not the 1.00 on the training set.
-Going from 100 to 1,600 examples took the held-out accuracy from 0.64 to 0.87. A ridge penalty did nothing comparable.
+- **Fewer words than weights:** many weight vectors fit the training words perfectly. The solution with the smallest weights is picked, and that one is quite sensible.
+- **As many words as weights:** the weights are only just enough to fit every word. There is hardly any choice left, so the probe must take whatever fits, even if it needs huge weights to do it. The right-hand panel shows that: the weights are longest at 60.
+- **More words than weights:** a perfect fit is no longer possible. The probe has to compromise, and its mistakes average out.
+
+A penalty of 10 forbids the huge weights, and the dip is gone. The shuffled control stays at 0.50 all along, so the dip isn't a quirk of how we score.
+
+GPT-2 Small has 768 numbers for each token. If you train a probe on all of them, expect the bad spot near 768 examples, which is a very ordinary size for a dataset. This is called **double descent**.
 </details>
-
-On a real model, [1.3.1] Linear Probes fits probes of exactly this kind to a transformer's activations. Run the same control there: fit the probe on shuffled labels, with the same features and the same number of examples, and report the real probe's held-out accuracy next to it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1939,10 +2329,11 @@ On a real model, [1.3.1] Linear Probes fits probes of exactly this kind to a tra
 r'''
 ## Summary of 4️⃣
 
-- Least squares projects the labels onto what the features and intercept can express. If those columns span the space of training examples, any labels will fit.
-- Ridge adds a price on weight length, $\lambda \|w\|^2$, with the intercept left out. In closed form, centre the data, solve $(X_c^\top X_c + \lambda I) w = X_c^\top y_c$ and set $b = \bar y - \bar x \cdot w$.
-- Ridge shrinks weights. With 100 balanced labels and 150 features, even a penalty of a million left 91% of shuffled training labels with the right sign. Adding examples brought that score down in the second experiment.
-- A probe's training accuracy is not evidence. Report its held-out accuracy beside the held-out accuracy of the same probe on shuffled labels.
+- Least squares projects the labels onto what the features can express. With at least as many features as examples it can express any labels, coin flips included.
+- Ridge adds a price for long weights, $\lambda \|w\|^2$, and leaves the intercept free. Centre the data, solve $(X_c^\top X_c + \lambda I) w = X_c^\top y_c$ and set $b = \bar y - \bar x \cdot w$.
+- **The trap:** accuracy on the training examples says nothing when there are many weights. And without a penalty, *more* examples can make a probe worse: ours was at its worst when it had as many words as weights.
+- Report accuracy on unseen examples, next to the same probe on shuffled labels, and use a penalty.
+- **Where you'll use it:** [0.6] and [1.3.1] train probes on real models. [0.6] also adds a harder control, a made-up task that a probe can only solve by memorising words. Ridge returns in [11.6] and [12.5].
 '''
 
 # ! CELL TYPE: markdown
@@ -1960,12 +2351,12 @@ r'''
 r'''
 ## Can you skip this part?
 
-Answer both questions before you open the dropdowns. If you get both right, skip to the quiz.
+Answer both questions before you open the dropdowns. If you get both right, go on to the quiz.
 
 **1.** You report a probe's accuracy from one run: 0.74. Rerun it with another random split and you get 0.79. Which number is the probe's accuracy?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
 Both are scores on individual splits. To estimate the mean over random splits of this dataset, average many runs. To describe the variability of one run, also report the spread of the individual scores.
 </details>
@@ -1973,7 +2364,7 @@ Both are scores on individual splits. To estimate the mean over random splits of
 **2.** A permutation test shuffles the labels 99 times, and none of the shuffles gives a statistic as large as the one you observed. What p-value do you report: 0, or something else?
 
 <details>
-<summary>Answer</summary>
+<summary>Answer (open it only if you plan to skip)</summary>
 
 Report $1/100 = 0.01$. Include the observed arrangement in the count. It ties itself, so even when all 99 shuffled statistics are smaller, one of the 100 arrangements is at least as extreme. This is the smallest p-value the procedure can report.
 </details>
@@ -1984,19 +2375,20 @@ Report $1/100 = 0.01$. Include the observed arrangement in the count. It ties it
 # ! TAGS: []
 
 r'''
-## Five seeds, five answers
+## Five splits, five answers
 
-A small probe task: 160 examples, 20 features, one binary label that leans on one direction. We train the same logistic-regression probe on 60 examples and test it on the other 100, five times, changing only which 60 examples
-we train on.
+You have 160 examples with 20 features and a label. You train a probe on 60 of them, picked at random, and test it on the other 100. Then you do it again with another random split.
+
+For this part we invented the data ourselves: the features are Gaussian, and the label leans on one direction. So we can do something you never can with real data: let 400 people do this same small study, each with 160 examples of their own, and compare their answers with the truth. `utils.probe_studies` does all the training. First look at one person's results.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-X_probe, y_probe = utils.probe_task()
-five = [utils.probe_accuracy_for_split(X_probe, y_probe, seed) for seed in range(5)]
-print("held-out accuracy of five splits:", ", ".join(f"{a:.2f}" for a in five))
+studies, first_test, truth = utils.probe_studies(n_studies=400, n_splits=40)  # don't print `truth` yet
+mine = studies[0]  # one study: the test accuracy of 40 splits of the same 160 examples
+print("test accuracy of my first five splits:", ", ".join(f"{a:.2f}" for a in mine[:5]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2006,11 +2398,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">held-out accuracy of five splits: 0.71, 0.69, 0.74, 0.80, 0.73</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FIVE</pre>
 
 </details>
 
-How much could the *mean* change if we drew another batch of splits of these same examples? Keep that question separate from the spread of individual scores and from what might happen on a fresh dataset.
+Which of these do you put in the paper? Their mean is a good start. But how far could the mean be off?
 '''
 
 # ! CELL TYPE: markdown
@@ -2120,86 +2512,66 @@ You are resampling without replacement, for example with `rng.permutation`. Ever
 # ! TAGS: []
 
 r'''
-Now use forty splits of the same 160 examples. The values we'll resample are the forty accuracy scores. The statistic is their mean. Which sources of variation does that leave out?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-forty = np.array([utils.probe_accuracy_for_split(X_probe, y_probe, seed) for seed in range(40)])
-boot_rng = np.random.default_rng(0)
-low, high = bootstrap_ci(forty, lambda a: a.mean(-1), n_boot=5000, alpha=0.05, rng=boot_rng)
-print(f"mean held-out accuracy over 40 splits: {forty.mean():.3f}, 95% bootstrap interval ({low:.3f}, {high:.3f})")
-print(f"the five splits from before: min {min(five):.2f}, max {max(five):.2f}; single splits over all 40: min {forty.min():.2f}, max {forty.max():.2f}")
-utils.plot_bootstrap_means(forty, forty[np.random.default_rng(1).integers(0, 40, size=(5000, 40))].mean(1), (low, high))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/bootstrap_means.png" width="600">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean held-out accuracy over 40 splits: 0.722, 95% bootstrap interval (0.708, 0.736)
-the five splits from before: min 0.69, max 0.80; single splits over all 40: min 0.62, max 0.81</pre>
-
-</details>
-
-Is the interval meant to contain the score of your next split?
-
-<details>
-<summary>Answer</summary>
-
-The 95% bootstrap interval (0.708, 0.736) estimates uncertainty in the mean over random splits of *these 160 examples*. Our estimate of that mean, 0.722, uses 40 splits.
-
-Individual scores vary much more. They ranged from 0.62 to 0.81 here. A new split can easily fall outside the interval for the mean. To study variation across datasets we'd need to vary the examples themselves and repeat the fitting and evaluation.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## Does the interval do what it says?
 
-A nominal 95% interval aims to cover the true value in about 95% of repeated samples. Let's check this for the mean of independent Gaussian draws, where we know the truth. This experiment won't tell us the coverage of the interval for probe accuracy.
-The same loop is the control for your resampling: a version that resamples without replacement should fail it.
+A 95% interval promises this: if you repeated the whole study many times, about 95% of the intervals would contain the true value. That's a promise about a procedure, so you can test it by repeating. All you need is a case where you know the truth.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - count how often the interval is right
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+Implement `coverage(samples, truth, rng)`. Each row of `samples` is one study's data. Compute a 95% bootstrap interval for the mean of each row, with your `bootstrap_ci` and 1,000 resamples. Return all the intervals, as an array of shape `(n_studies, 2)`, and the share of them that contain `truth`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def coverage(samples: Float[np.ndarray, "n_studies n"], truth: float, rng: np.random.Generator) -> tuple[Float[np.ndarray, "n_studies 2"], float]:
+    """The 95% bootstrap interval for the mean of each row, and the share of the intervals that contain `truth`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    intervals = np.array([bootstrap_ci(row, lambda a: a.mean(-1), 1000, 0.05, rng) for row in samples])
+    return intervals, float(np.mean((intervals[:, 0] <= truth) & (truth <= intervals[:, 1])))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_coverage(coverage)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+We start with the easiest case: independent draws from a normal distribution whose true mean is 0.
+
+**Make a prediction first:** what share of the intervals will contain 0 when each study has 50 values? And when each has only 5?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def bootstrap_coverage(n: int, n_sims: int, seed: int, with_replacement: bool = True, n_boot: int = 500) -> float:
-    """Share of `n_sims` Normal samples of size `n` (true mean 0) whose 95% bootstrap interval contains 0."""
-    rng = np.random.default_rng(seed)
-    hits = 0
-    for _ in range(n_sims):
-        sample = rng.normal(size=n)
-        if with_replacement:
-            lo, hi = bootstrap_ci(sample, lambda a: a.mean(-1), n_boot, 0.05, rng)
-        else:  # the control that should fail: every resample is the same values in a different order
-            lo, hi = np.quantile(np.stack([rng.permutation(sample) for _ in range(50)]).mean(-1), [0.025, 0.975])
-        hits += lo <= 0.0 <= hi
-    return hits / n_sims
-
-
-n_sims = 1000
-with_replacement = bootstrap_coverage(50, n_sims, seed=0)
-without_replacement = bootstrap_coverage(50, n_sims, seed=0, with_replacement=False)
-print(f"n = 50, {n_sims} simulations: the interval contains the true mean {with_replacement:.1%} of the time")
-print(f"resampling without replacement (control): {without_replacement:.1%}")
+for n in (50, 5):
+    normal_studies = np.random.default_rng(0).normal(size=(1000, n))
+    _, share = coverage(normal_studies, 0.0, np.random.default_rng(1))
+    print(f"{n:>2} values in each study: {share:.1%} of 1,000 intervals contain the true mean")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2209,18 +2581,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">n = 50, 1000 simulations: the interval contains the true mean 94.0% of the time
-resampling without replacement (control): 0.0%</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COVERAGE</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The bootstrap interval contained the true mean in 94.0% of the 1,000 simulated samples. That's close to the nominal 95%. How much of a difference could simulation noise account for?
-
-The control, where each resample is the same 50 values in a different order, never contains it (0.0%). Its interval collapses to a single point at the sample mean, and that point is almost never exactly the true mean.
-This is the check behind the test in the exercise, and it's the check to repeat whenever you write a new interval procedure.
+With 50 values the interval nearly keeps its promise. With 5 it doesn't: it's too narrow and misses the truth about three times as often as it should. Five values rarely show you the full spread of what they came from, and the resamples can only repeat those five.
 </details>
 '''
 
@@ -2231,15 +2599,99 @@ This is the check behind the test in the exercise, and it's the check to repeat 
 r'''
 ## Monte Carlo standard errors
 
-Coverage here is an estimate from a simulation. If you count successes in $N$ independent trials, each with success probability $p$, the observed proportion has standard error
+The 1,000 studies are a sample too, so the share you just measured is itself uncertain. If each of $N$ independent trials succeeds with probability $p$, the observed share has a standard error of
 
 $$
 \text{SE} = \sqrt{\frac{p(1-p)}{N}}.
 $$
 
-At $p\approx 0.94$ and $N=1000$, the standard error is about 0.0075. For the *difference* between two independent runs of that size it's about $\sqrt{2}\times0.0075=0.0106$. A gap from 93.5% to 95% is about 1.4 such standard errors, quite plausible from simulation noise alone.
+At $p \approx 0.94$ and $N = 1000$ that's 0.0075, so a second run could easily give 93% or 95%. To halve it you need four times as many trials.
+'''
 
-To halve the standard error, run four times as many simulations.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Forty splits of the same data
+
+Back to the probe. More splits should give a better answer, so now use all forty of your splits and put an interval around their mean.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+low, high = bootstrap_ci(mine, lambda a: a.mean(-1), n_boot=5000, alpha=0.05, rng=np.random.default_rng(0))
+print(f"mean accuracy over my 40 splits: {mine.mean():.3f}, 95% bootstrap interval ({low:.3f}, {high:.3f})")
+print(f"single splits range from {mine.min():.2f} to {mine.max():.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FORTY</pre>
+
+</details>
+
+That looks precise. **Make a prediction first:** the other 399 people did the same with 160 examples of their own. How many of the 400 intervals contain the true accuracy of such a probe on new examples?
+
+- about 95%, as in the normal case with 50 values
+- fewer. If so, would you do better with only 5 splits, or worse?
+
+Write down a third way to use the same data: take *one* split, and resample its 100 test examples (each one right or wrong) instead of the splits. Better or worse than forty splits?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rows = {
+    "5 splits": studies[:, :5],
+    "40 splits": studies,
+    "100 test examples of one split": first_test,  # 1.0 where the first split's probe was right, 0.0 where it was wrong
+}
+results = {name: coverage(values, truth, np.random.default_rng(2)) for name, values in rows.items()}
+print(f"true accuracy: {truth:.3f}")
+for name, (intervals, share) in results.items():
+    print(f"resampling {name:32s} the interval contains the truth in {share:.0%} of 400 studies; mean width {np.diff(intervals).mean():.3f}")
+utils.plot_hit_rates({name: r[0] for name, r in results.items()}, truth, {name: r[1] for name, r in results.items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/hit_rates.png" width="980">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HITS</pre>
+
+</details>
+
+Why do forty splits do worse than five?
+
+<details>
+<summary>Answer</summary>
+
+All forty splits use the *same 160 examples*. If your 160 happen to be a bit easy, every split is a bit easy. More splits tell you more and more exactly what the accuracy is **on these 160 examples**, and nothing about the next 160. So the interval gets narrower around a value that isn't the truth, and it misses more often.
+
+Resampling the test examples asks the right question: what if I had met other examples? The interval is almost seven times as wide, and it's right in 89% of the studies. (It isn't 95% because it still leaves out one thing, the 60 training examples that could have been different too.)
+
+**Resample the thing that would be new if you did the study again.** That's usually prompts, images or people. It's rarely random seeds.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2361,10 +2813,11 @@ Check the $+1$ and count ties. A shuffle can reproduce the observed absolute gap
 # ! TAGS: []
 
 r'''
-## A control that should fail: independent data
+## Does the p-value do what it says?
 
-Does the test do what a p-value should? Under no effect the p-values should be spread evenly between 0 and 1, so only 5% of them fall below 0.05. Under a real effect they should pile up near 0.
-We run the test on 300 experiments of each kind, with 15 values per group, and the planted effect is a shift of one standard deviation.
+Again we test a promise. If there's no effect, p-values should be spread evenly between 0 and 1, so about 5% of them are at or below 0.05. If there is an effect, they should pile up near 0. We run your test on 300 experiments of each kind, with 15 values in each group. The effect we plant is a shift of one standard deviation.
+
+**Make a prediction first:** how often will the test notice the planted effect?
 '''
 
 # ! CELL TYPE: code
@@ -2395,70 +2848,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no effect: 4.7% of p-values at or below 0.05; smallest p-value 0.010
-planted effect (one standard deviation): 73.3% at or below 0.05</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PVALUES</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With no effect, 4.7% of the p-values come out at or below 0.05 and the histogram is flat.
-For a valid test the chance of a false alarm under the null is at most the threshold. Here 4.7% in 300 runs is within one standard error of 5%. Our p-values lie on a grid, so some thresholds fall between possible results.
-The smallest p-value is 0.010, and with 199 shuffles and the $+1$ correction the smallest possible one is $1/200 = 0.005$.
+With no effect, 4.7% of the p-values are at or below 0.05, as promised. With 199 shuffles the smallest p-value you can get is $1/200 = 0.005$.
 
-With a planted shift of one standard deviation and 15 values per group, 73.3% of the p-values are at or below 0.05, and the histogram piles up near 0. About one time in four this test misses an effect of that size.
-That isn't a bug: it is the test's power at this sample size, and a p-value above 0.05 doesn't show there is no effect.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Hold the data fixed. Let $p$ be the exact fraction of splits at least as extreme as ours. In $N$ independent shuffles the count $B$ of such splits has mean $Np$ and variance $Np(1-p)$. Our Monte Carlo p-value is $(1+B)/(N+1)$.
-
-Its standard deviation is $\sqrt{Np(1-p)}/(N+1)$, close to $\sqrt{p(1-p)/N}$ for large $N$. We'll compare that approximation with the spread across 20 repeats for each choice of $N$. The last column uses a separate 9,999-shuffle estimate in place of the unknown $p$.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-data_rng = np.random.default_rng(3)
-x_mc, y_mc = data_rng.normal(0.7, 1.0, size=20), data_rng.normal(size=20)
-reference = permutation_p_value(x_mc, y_mc, mean_gap, 9999, np.random.default_rng(99))
-print(f"one comparison, p estimated with 9,999 shuffles: {reference:.4f}")
-print(f"{'shuffles':>9}  {'mean of 20 estimates':>20}  {'spread (std)':>12}  {'sqrt(p(1-p)/N)':>14}")
-for n_perm in (99, 999, 9999):
-    repeats = [permutation_p_value(x_mc, y_mc, mean_gap, n_perm, np.random.default_rng(seed)) for seed in range(20)]
-    print(f"{n_perm:>9}  {np.mean(repeats):>20.4f}  {np.std(repeats, ddof=1):>12.4f}  {np.sqrt(reference * (1 - reference) / n_perm):>14.4f}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">one comparison, p estimated with 9,999 shuffles: 0.1789
- shuffles  mean of 20 estimates  spread (std)  sqrt(p(1-p)/N)
-       99                0.1895        0.0355          0.0385
-      999                0.1736        0.0122          0.0121
-     9999                0.1784        0.0037          0.0038</pre>
-
-</details>
-
-The observed standard deviations fall from 0.0355 to 0.0122 and then 0.0037, close to the last column. Does averaging many repeats of the 99-shuffle calculation recover the exact $p$?
-
-<details>
-<summary>Answer</summary>
-
-Averaging repeats approaches $(1+Np)/(N+1)=p+(1-p)/(N+1)$. The extra count protects against reporting zero, but nudges the average upward. For example, if $p=0.18$, the mean with 99 shuffles is 0.1882. Increasing the number of shuffles reduces both this bias and the spread.
-
-If a decision hinges on which side of 0.05 you land, plan enough shuffles to make the Monte Carlo error small compared with the difference you care about.
+With the planted effect the test says yes in 73% of the experiments. In about one of four it misses an effect that is really there. So "p was above 0.05" doesn't mean "there's no effect". It can also mean "I had 15 values in each group".
 </details>
 '''
 
@@ -2497,8 +2896,7 @@ Bonferroni threshold 0.05 / 20 = 0.0025: 0 significant</pre>
 
 </details>
 
-That is one experiment.
-To see the pattern, repeat the whole thing 2,000 times (with a fast two-sample t-test in place of the permutation test, which gives p-values that agree closely for Normal data) and count the discoveries each time, with and without the **Bonferroni correction**: call a result significant only if its p-value is below $\alpha / m$, the level divided by the number of tests.
+That's one experiment. Now repeat it 2,000 times and count the discoveries each time. (We use a t-test here because it's much faster. For normal data it gives nearly the same p-values.) We also try the **Bonferroni correction**: call a result significant only if its p-value is below $\alpha / m$, the level divided by the number of tests.
 '''
 
 # ! CELL TYPE: code
@@ -2531,20 +2929,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">uncorrected, p &lt; 0.05        mean discoveries 1.00; at least one in 64.4% of experiments
-Bonferroni, p &lt; 0.05 / 20    mean discoveries 0.05; at least one in 5.1% of experiments
-1 - 0.95^20 = 0.642</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DISCOVERIES</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-In the single experiment, 1 of the 20 null metrics came out "significant" (the smallest p-value was 0.012), and none survived the Bonferroni threshold.
+Twenty tests with a 5% risk each give one false discovery on average. If the tests are independent, the chance of *none* is $0.95^{20} = 0.36$, so about 64% of the experiments have something to report, and it's never real.
 
-Over 2,000 experiments the uncorrected rule produces one discovery on average ($20 \times 0.05$). With **independent** tests, the chance of none is $0.95^{20}$, so we expect at least one in 64.2% of experiments. We saw 64.4%. If all 20 tests copied one result, we'd still expect one discovery on average, but only 5% of experiments would have any.
-With Bonferroni we saw 0.05 discoveries on average and at least one in 5.1% of experiments. Even if the tests are dependent, the chance of any false alarm is bounded by the sum of the 20 individual risks, at most $20 \times 0.0025 = 0.05$. The stricter cutoff can also cost us real discoveries.
-When you scan many layers, heads, features or prompts, count how many you tried and say so.
+Bonferroni brings that back to about 5%. It works for dependent tests too, because the chance that any of them fails is at most the sum of the 20 small risks. The price is that you'll also miss more real effects.
+
+When you scan layers, heads, features or prompts, count how many you looked at and say so.
 </details>
 '''
 
@@ -2555,10 +2951,30 @@ When you scan many layers, heads, features or prompts, count how many you tried 
 r'''
 ## Summary of 5️⃣
 
-- Resample the units that vary in your question. Our bootstrap over split scores estimates uncertainty in the mean over random splits of a fixed dataset. We checked coverage in a separate experiment on Gaussian means.
-- A permutation test shuffles labels exchangeable under the null. Count ties. For full enumeration use the exact tail fraction. For $N$ independent random shuffles and $B$ hits, report $(1+B)/(N+1)$.
-- Anything you estimate by simulation has a Monte Carlo standard error, $\sqrt{p(1-p)/N}$ for a proportion. Four times the simulations halve it.
-- Twenty independent tests with a 5% false alarm rate give at least one false alarm about two thirds of the time. Bonferroni divides the threshold by the number of tests. With valid p-values this keeps the chance of any false alarm at or below your chosen level even when the tests share data, though it can cost power.
+- The bootstrap pretends that your sample is the population and repeats the study. An interval is a promise about a procedure, and you can check the promise by simulation. At 5 values it was broken.
+- **The trap:** resampling the wrong thing. Forty splits of the same examples gave narrow intervals that contained the truth in only a third of the studies. Resample what would be new the next time.
+- A permutation test shuffles the labels and asks how often chance does as well. Count ties and count the observed arrangement: $(1+B)/(N+1)$ for $B$ hits in $N$ shuffles.
+- Twenty tests of nothing give at least one "discovery" about two times out of three. Say how many tests you ran.
+- **Where you'll use it:** nearly everywhere. [6.1] and [9.1] build permutation nulls, [10.1] and [14.2] use your bootstrap, and [13.1] resamples whole prompts for the reason you've just seen.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What you can now claim, and what backs it
+
+| Claim | The run behind it | The control |
+|---|---|---|
+| The ranking of two guessers depends on the direction of the KL | two guessers scored both ways (Part 1️⃣) | the same guessers, the same model |
+| GPT-2's giant direction in our words is about the place number 0 | the same words alone and behind a newline; false place numbers (Part 2️⃣) | each word is compared with itself |
+| Variance doesn't tell you what a direction knows | a probe on the first $k$ components | random directions, shuffled labels |
+| A t-SNE map doesn't show how wide a cluster is | B made 3 to 93 times tighter than A (Part 3️⃣) | one width for all points |
+| More examples can make a probe without a penalty worse | 10 to 200 words for 60 weights (Part 4️⃣) | a penalty, shuffled labels |
+| Resampling splits gives intervals that are too narrow | 400 studies with a known truth (Part 5️⃣) | resampling test examples |
+
+All of this comes from one small model, 263 words and toy data. What carries over to your own work is the way to check, more than the numbers.
 '''
 
 # ! CELL TYPE: markdown
@@ -2574,7 +2990,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've run every tool in this section on a small case: a forecaster, a noise matrix, three clusters, a probe on shuffled labels, a bootstrap interval. We changed one thing in five of those runs and haven't shown you the results. Before you see them, predict them.
+You've run each tool in this section at least once. We changed one thing in six of those runs and haven't shown you the results. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a tool, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this section, because it shows you which part of your picture of a tool is off.
@@ -2607,19 +3023,38 @@ It's the most useful thing that can happen in this section, because it shows you
 r'''
 ## Q1. A forecaster who is almost sure &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** In Part 1, a town is sunny 90% of days ($P = (0.9, 0.1)$) and a forecaster who always says 50/50 ($Q$) gave $D_{KL}(P \| Q) = 0.368$ and $D_{KL}(Q \| P) = 0.511$, computed with your `kl_divergence`.
+**From the lesson.** In Part 1, a town is sunny on 90% of days ($P = (0.9, 0.1)$) and a forecaster always says 50/50 ($Q$). You found $D_{KL}(P \| Q) = 0.368$ and $D_{KL}(Q \| P) = 0.511$.
 
-**This question changes.** The town stays as it is. The forecaster is now almost sure of sun.
+**This question changes.** The forecaster is now almost sure of sun.
 
 ```diff
   P = t.tensor([0.9, 0.1])    # how often it is sunny, rainy
 - Q = t.tensor([0.5, 0.5])    # the forecaster who always says 50/50
-+ Q = t.tensor([0.99, 0.01])  # a forecaster who is almost sure it will be sunny
++ Q = t.tensor([0.99, 0.01])  # a forecaster who is almost sure of sun
 ```
 
 Which is larger now, the **forward** KL, $D_{KL}(P \| Q)$, or the **reverse** KL, $D_{KL}(Q \| P)$?
 
-## Q2. A larger perplexity &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+## Q2. One word without its newline &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 2, the table of 263 words had an effective rank of 1.0 when each word stood alone, and 105.7 when each had a newline in front.
+
+**This question changes.** All words get a newline except one: *cat* stands alone.
+
+```diff
+- table = utils.word_vectors(gpt2, tokenizer, words, front="\n")
++ fronts = ["" if word == "cat" else "\n" for word in words]
++ table = utils.word_vectors(gpt2, tokenizer, words, front=fronts)
+  print(f"{effective_rank(table):.1f}")
+```
+
+The effective rank is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1.5 | 1.5 to 5 | 5 to 20 | 20 to 60 | 60 or above |
+
+## Q3. A larger perplexity &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** In Part 3, t-SNE at perplexity 30 drew cluster A (spread 1.0) and cluster B (spread 0.1) with a radius ratio of 0.99, against 9.34 in the data. Each cluster has 100 points.
 
@@ -2635,11 +3070,11 @@ The radius ratio `size` is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 1.2 | 1.2 to 2 | 2 to 4 | 4 to 8 | 8 or above |
+| below 1.1 | 1.1 to 1.4 | 1.4 to 2 | 2 to 4 | 4 or above |
 
-## Q3. Fewer samples &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+## Q4. Fewer samples &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 2, 200 samples of 512-dimensional isotropic noise had an effective rank of 163.5.
+**From the lesson.** In Part 2, 200 samples of 512-dimensional noise had an effective rank of 163.5.
 
 **This question changes.** Only the number of samples.
 
@@ -2655,39 +3090,40 @@ The effective rank is in:
 |---|---|---|---|---|
 | below 40 | 40 to 70 | 70 to 85 | 85 to 95 | 95 or above |
 
-## Q4. As many features as examples &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+## Q5. A probe that sees less &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 4, a logistic-regression probe on 512 features and 200 coin-flip labels got every training example right, and 0.5 on new ones.
+**From the lesson.** In Part 4, a probe without a penalty saw 60 of GPT-2's 768 numbers. Trained on 60 words, it got @@F60@@ on new words (mean of 40 repeats).
 
-**This question changes.** The number of features drops to the number of training examples.
+**This question changes.** The probe sees only 20 of the 768 numbers. It's still trained on 60 words, without a penalty.
 
 ```diff
-- train_acc, test_acc = utils.shuffled_label_probe(n_train=200, d=512, seed=seed)
-+ train_acc, test_acc = utils.shuffled_label_probe(n_train=200, d=200, seed=seed)
+- accuracy, _ = probe_curve([60], d=60, lam=1e-6)
++ accuracy, _ = probe_curve([60], d=20, lam=1e-6)
 ```
 
-The **training** accuracy (mean over five seeds) is in:
+The mean accuracy on new words is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.60 | 0.60 to 0.80 | 0.80 to 0.95 | 0.95 to 0.99 | 0.99 or above |
+| below 0.50 | 0.50 to 0.60 | 0.60 to 0.66 | 0.66 to 0.72 | 0.72 or above |
 
-## Q5. A bootstrap interval from five values &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+## Q6. Ten times as many splits &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In Part 5, your 95% bootstrap interval for the mean of 50 Normal values contained the true mean in about 94% of 1,000 simulations (you ran `bootstrap_coverage(50, 1000, seed=0)`).
+**From the lesson.** In Part 5, 400 people put a 95% bootstrap interval around the mean accuracy of 40 splits of their own 160 examples. The interval contained the truth in @@H40@@ of the studies. With 5 splits it was @@H5@@.
 
-**This question changes.** Only the sample size.
+**This question changes.** Everybody uses 400 splits.
 
 ```diff
-- with_replacement = bootstrap_coverage(50, n_sims, seed=0)
-+ with_replacement = bootstrap_coverage(5, n_sims, seed=0)    # n_sims = 1000
+- studies, first_test, truth = utils.probe_studies(n_studies=400, n_splits=40)
++ studies, first_test, truth = utils.probe_studies(n_studies=400, n_splits=400)
+  intervals, share = coverage(studies, truth, np.random.default_rng(2))
 ```
 
-The share of the 1,000 intervals that contain the true mean is in:
+The share of the 400 intervals that contain the truth is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.70 | 0.70 to 0.80 | 0.80 to 0.90 | 0.90 to 0.94 | 0.94 or above |
+| below 15% | 15% to 28% | 28% to 40% | 40% to 60% | 60% or above |
 
 ## Your answers
 
@@ -2706,6 +3142,7 @@ my_answers = {
     "Q3": "",
     "Q4": "",
     "Q5": "",
+    "Q6": "",
 }
 my_reasons = {  # one sentence each: which result from this section are you relying on?
     "Q1": "",
@@ -2713,6 +3150,7 @@ my_reasons = {  # one sentence each: which result from this section are you rely
     "Q3": "",
     "Q4": "",
     "Q5": "",
+    "Q6": "",
 }
 
 # ! CELL TYPE: markdown
@@ -2733,10 +3171,11 @@ from quiz import Interval, Quiz, Word
 quiz = Quiz(
     {
         "Q1": Word("forward", points=2, choices=("forward", "reverse")),
-        "Q2": Interval("b", points=4),
-        "Q3": Interval("d", points=4),
-        "Q4": Interval("e", points=5),
-        "Q5": Interval("c", points=5),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
+        "Q6": Interval("a", points=4),
     }
 )
 quiz.score(my_answers)
@@ -2748,148 +3187,98 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-Q1's reveal runs your own `kl_divergence` from Part 1, so it is live and instant:
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-P_quiz, Q_quiz = t.tensor([0.9, 0.1]), t.tensor([0.99, 0.01])
-print(f"forward KL(P || Q) = {kl_divergence(P_quiz, Q_quiz):.3f}   reverse KL(Q || P) = {kl_divergence(Q_quiz, P_quiz):.3f}")
-for name, (p_, q_) in {"sun": (0.9, 0.99), "rain": (0.1, 0.01)}.items():
-    print(f"  {name}: forward term {p_ * math.log(p_ / q_):+.3f}   reverse term {q_ * math.log(q_ / p_):+.3f}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 <details>
 <summary>Reveal - Q1: a forecaster who is almost sure</summary>
 
-The forward KL is $D_{KL}(P \| Q) = 0.144$ and the reverse KL is $D_{KL}(Q \| P) = 0.071$. **Answer: forward.** The per-outcome terms are in the output above.
+The forward KL is 0.144 and the reverse KL is 0.071. **Answer: forward.**
 
-**The mental model.** From Part 1: the first argument decides whose behaviour you average over. The forward KL averages over the world, $P$.
-It rains on 10% of days and this forecaster called that a 1% event, so the rainy days cost $0.1 \log(0.1 / 0.01) = 0.230$ nats, and the sunny days only give back $-0.086$.
-The reverse KL averages over the forecaster's own beliefs, $Q$, and this forecaster almost never expects rain, so the rain term is small ($-0.023$) and the sunny days contribute $+0.094$.
-A forecaster who is too sure about the common outcome is punished by the average over the world and spared by the average over its own beliefs. It is lens B from Part 1 again.
+**The mental model.** The first argument decides whose behaviour you average over. The forward KL averages over the real weather. It rains on 10% of days, and the forecaster called that a 1% event: rain costs $0.1 \log(0.1 / 0.01) = 0.230$ nats and sun gives back 0.086. The reverse KL averages over the forecaster's own beliefs. This forecaster hardly ever expects rain, so the rain term is small ($-0.023$) and sun costs 0.094. It's guesser B from Part 1 again.
 
-**If you chose reverse.** You may have carried over the 50/50 forecaster, whose reverse KL (0.511) was larger than its forward KL (0.368). That forecaster put half its mass on rain, which is rare in the world. This forecaster has the opposite fault, and the ranking flips.
+**If you chose reverse,** you may have carried over the 50/50 forecaster. That one expected far too much rain, this one far too little, and the ranking flips.
 </details>
 
 <details>
-<summary>Reveal - Q2: a larger perplexity</summary>
+<summary>Reveal - Q2: one word without its newline</summary>
+
+The effective rank is @@Q2@@ with *cat* alone. With any other one-token word instead of *cat* it's between @@Q2LO@@ and @@Q2HI@@. **Answer: b.**
+
+**The mental model.** Variance is made of squares. The lone word's vector is more than thirty times as long as the others, so its square is about a thousand times as large, and it outweighs 262 normal words together. One wrong row in 263 is enough to give component 1 more than 90% of the variance.
+
+**If you chose e or d,** you gave each row the same say, as if one word could only change 1/263 of the picture. **If you chose a,** you had the right idea and went a little too far: with 39 giants the rank was 1.0, and with a single one the normal words still leave a trace.
+</details>
+
+<details>
+<summary>Reveal - Q3: a larger perplexity</summary>
 
 | setting | radius ratio A/B, three data seeds |
 | --- | --- |
-| perplexity 30 (the lesson) | 0.99, 0.95, 0.97 |
-| perplexity 100 | 1.68, 1.69, 1.68 |
-
-At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.72 (seed 0). **Answer: b.**
-
-**The mental model.** From Part 3: each point's $\sigma$ is set so that it has about `perplexity` effective neighbours, and that rescaling is what erases cluster size. It works as long as a point can find that many neighbours inside its own cluster.
-Each cluster has only 100 points, so at perplexity 100 a point in B would need nearly all of its cluster as equal neighbours, and can't, and its $\sigma$ jumps from about 0.05 to about 2, close to A's.
-The per-point rescaling stops matching each cluster's own scale, and part of the real size difference leaks into the map. It is still nowhere near a ruler: 1.68 against 9.34 in the data.
-
-**If you chose a.** You applied the rule from the Try it cell (the ratio is about 1 at every perplexity you tried) outside the range you tried it in, which went up to 50.
-**If you chose c or d**, you expected A to look at least twice as large as B. Even at perplexity 100 the two radii are closer than that. **If you chose e**, you expected the map to preserve something close to the original ratio of 9.34.
-</details>
-
-<details>
-<summary>Reveal - Q3: fewer samples</summary>
-
-| samples | effective rank, five seeds |
-| --- | --- |
-| 200 (the lesson) | 163.5, 163.9, 163.7, 163.3, 163.7 |
-| 100 | 89.8, 89.9, 89.8, 89.6, 89.5 |
-
-**Answer: d.**
-
-**The mental model.** From Part 2: effective rank is limited by the number of samples as well as the structure. Centring leaves at most $n - 1 = 99$ directions, so the answer can't be above 99. How close does it get?
-With 512 features and only 100 samples, the samples are nearly orthogonal vectors in a huge space, so the 99 nonzero variances come out nearly equal and the effective rank is close to its ceiling: 90 of 99.
-With 200 samples the variances are less even (163.6 of a ceiling of 199). The *fraction* of the ceiling used rises as the samples fall.
-
-**If you chose c.** You scaled the 200-sample result down in proportion ($0.82 \times 100 \approx 82$), which has the right idea and a ratio that isn't constant. **If you chose a or b**, you let the effective rank fall faster than the sample count.
-**If you chose e**, you forgot the ceiling of $n - 1$.
-</details>
-
-<details>
-<summary>Reveal - Q4: as many features as examples</summary>
-
-| features | training accuracy on coin-flip labels, five seeds |
-| --- | --- |
-| 512 (the lesson) | 1.000 on every seed |
-| 200 | 1.000 on every seed |
-
-Held-out accuracy is at chance in both settings. **Answer: e.** The Try it cell below shows where memorising starts to fail: 150 features still give 1.00, and 100 features give 0.88.
-
-**The mental model.** From Part 4: a probe memorises when its features can express every labelling of the examples.
-With as many features as examples the feature matrix is square and (for generic data) invertible, so a linear model fits *any* labels exactly, and a logistic regression can separate them. You didn't need 512 features for the result in the hook.
-Roughly speaking, random labels on $n$ points can be separated by a hyperplane when the number of features is more than about half the number of points, so the probe runs out of room for memorising only when it has well under half as many features as examples.
-
-**If you chose c or d.** You expected a probe with exactly as many features as examples to be "nearly full" and leave a few mistakes. The sheet of Part 4 doesn't leave a few mistakes: at $d = n$ it already fills the whole space.
-</details>
-
-<details>
-<summary>Reveal - Q5: a bootstrap interval from five values</summary>
-
-| sample size | coverage of the 95% interval, three seeds of 1,000 simulations |
-| --- | --- |
-| 50 (the lesson) | 0.940, 0.933, 0.934 |
-| 5 | 0.838, 0.842, 0.834 |
+| perplexity 30 (the lesson) | @@Q3A@@ |
+| perplexity 100 | @@Q3B@@ |
 
 **Answer: c.**
 
-**The mental model.** From Part 5: a 95% interval is a promise about a procedure, checked by simulation, and the lesson only checked it at one sample size.
-A bootstrap resample can only reuse the five values you have, and it measures their spread with divisor $n$ rather than $n - 1$, which is too small by a factor of $\sqrt{4/5} = 0.89$.
-It also treats that spread as exactly known, when five values pin down a standard deviation very poorly. The exact interval for Normal data at five values uses the $t$ distribution (a multiplier of 2.78 where the bootstrap's behaves like 1.96).
-An interval with the bootstrap's width has coverage of about $P(|t_4| < 1.96 \times 0.89) = 85\%$, close to what we measured.
+**The mental model.** Each point's width is set so that it has about `perplexity` neighbours. Each cluster has 100 points, so at perplexity 100 a point in B can't find enough neighbours at home. Its width has to grow until it reaches other clusters: B's median width jumps from 0.05 to about @@S100B@@, nearly the same as A's (@@S100A@@). That's close to the "one width for all points" experiment, and the result is close too: a little of the size shows, and nothing like 9.34.
 
-**If you chose d or e**, you trusted the 95% label. It describes the procedure's promise at large samples. At five values the sample is too small for the resampling to stand in for fresh draws, and the interval is too narrow.
-You can check any interval's coverage with the same loop, at the sample size you actually have.
+**If you chose a or b,** you used the pattern from perplexity 5 to 50 outside the range in which you saw it. **If you chose d or e,** you expected that equal widths would bring the size back. Part 3 showed that they don't.
+</details>
+
+<details>
+<summary>Reveal - Q4: fewer samples</summary>
+
+| samples | effective rank, five seeds |
+| --- | --- |
+| 200 (the lesson) | @@Q4A@@ |
+| 100 | @@Q4B@@ |
+
+**Answer: d.**
+
+**The mental model.** The effective rank can't be above $n - 1 = 99$. How close does it get? With 512 features and only 100 samples, the samples are nearly at right angles to each other, so the 99 directions are almost equally loud. With 200 samples they are less even: 164 of 199, or 82%, against 90 of 99, or 91%.
+
+**If you chose c,** you scaled the old result down in proportion ($0.82 \times 100 = 82$). That's a sensible guess, but the share isn't constant. **If you chose e,** you expected the 99 directions to be almost exactly equal, which takes many more features than 512. **If you chose a or b,** you let the rank fall faster than the samples.
+</details>
+
+<details>
+<summary>Reveal - Q5: a probe that sees less</summary>
+
+| numbers the probe sees | accuracy after 60 training words, three sets of 40 repeats |
+| --- | --- |
+| 60 (the lesson) | @@Q5A@@ |
+| 20 | @@Q5B@@ |
+
+**Answer: e.** A probe that sees a third of the numbers is much better.
+
+**The mental model.** The bad spot isn't at "60 words". It's where the number of words equals the number of weights. With 20 weights it moves to 20 words, and at 60 words this probe has three words for each weight and is well past it.
+
+**If you chose a or b,** you reasoned that less information means a worse probe. That would be right for a probe with a penalty, or with plenty of words. **If you chose c,** you expected no change. **If you chose d,** you had the direction and underestimated how much the bad spot costs.
+</details>
+
+<details>
+<summary>Reveal - Q6: ten times as many splits</summary>
+
+| splits for each study | the interval contains the truth, three seeds of 400 studies |
+| --- | --- |
+| 40 (the lesson) | @@Q6A@@ |
+| 400 | @@Q6B@@ |
+
+**Answer: a.**
+
+**The mental model.** More splits make the interval narrower: ten times as many splits, about a third of the width. But it narrows around the accuracy *on these 160 examples*, and that value is as far from the truth as before. So the more work you do, the more often you're confidently wrong.
+
+**If you chose c,** you expected that the splits don't matter once there are enough. **If you chose d or e,** you expected more work to give better coverage. It would, if each split brought new examples.
 </details>
 
 ## What this quiz tested
 
-- **The first argument of a KL decides whose behaviour you average over** (Q1). A forecaster who calls a 10% event a 1% event is punished by the average over the world, and spared by the average over its own beliefs.
-- **Perplexity is a neighbour count, and a cluster is a fixed number of points** (Q2). Its per-point scale rescales away the size difference only while a point can find its neighbours inside its own cluster.
-- **Effective rank is limited by the number of samples** (Q3). Halve the samples and you roughly halve what the spread can use.
-- **A probe's training accuracy measures room, not pattern** (Q4). Once the features can express every labelling of the examples, any labels fit.
-- **An interval is a procedure with a track record, and the record depends on the sample size** (Q5). Check an interval's coverage by simulation when the sample is small.
-
-## Try it yourself - reproduce one result
-
-Pick the question you got most wrong and reproduce it. Q4 is the cheapest, and you can look for the crossover: how many features does the probe need before it can fit 200 coin flips?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-for d in (50, 100, 150, 200):
-    train_acc, test_acc = utils.shuffled_label_probe(n_train=200, d=d, seed=0)
-    print(f"{d:>3} features, 200 examples of coin-flip labels: train accuracy {train_acc:.2f}, held-out accuracy {test_acc:.2f}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> 50 features, 200 examples of coin-flip labels: train accuracy 0.71, held-out accuracy 0.48
-100 features, 200 examples of coin-flip labels: train accuracy 0.88, held-out accuracy 0.47
-150 features, 200 examples of coin-flip labels: train accuracy 1.00, held-out accuracy 0.49
-200 features, 200 examples of coin-flip labels: train accuracy 1.00, held-out accuracy 0.45</pre>
-
-</details>
+- **The first argument of a KL decides whose behaviour you average over** (Q1).
+- **A few very long rows can own the whole spectrum** (Q2). Look at the lengths of your vectors before you run PCA.
+- **t-SNE's widths count neighbours, and a cluster has only so many points** (Q3).
+- **Effective rank is limited by the number of samples** (Q4).
+- **What matters for a probe is the number of examples for each weight** (Q5).
+- **Repeating a measurement on the same data doesn't replace new data** (Q6).
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns the quiz's settings next to the ones you ran, about half a minute in total. You don't need to run it.
-It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+Every number in the reveals comes from the next cell. It runs the quiz's settings next to the ones from the lesson and checks that the key above still holds. You don't have to run it. If you do, it needs the cells of Parts 1️⃣ to 5️⃣ and takes @@QUIZTIME@@.
 '''
 
 # ! CELL TYPE: code
@@ -2901,57 +3290,74 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q2": [1.2, 2.0, 4.0, 8.0], "Q3": [40, 70, 85, 95], "Q4": [0.60, 0.80, 0.95, 0.99], "Q5": [0.70, 0.80, 0.90, 0.94]}
+EDGES = {"Q2": [1.5, 5, 20, 60], "Q3": [1.1, 1.4, 2.0, 4.0], "Q4": [40, 70, 85, 95], "Q5": [0.50, 0.60, 0.66, 0.72], "Q6": [0.15, 0.28, 0.40, 0.60]}
 
-# Q2: radius ratio of cluster A to cluster B, perplexity 30 (as in the lesson) and 100, over three data seeds
-q2_runs = {30: [], 100: []}
+# Q1: both directions of the KL for the forecaster who is almost sure
+P_quiz, Q_quiz = t.tensor([0.9, 0.1]), t.tensor([0.99, 0.01])
+forward, reverse = kl_divergence(P_quiz, Q_quiz).item(), kl_divergence(Q_quiz, P_quiz).item()
+print(f"Q1: forward KL {forward:.3f}, reverse KL {reverse:.3f}")
+# Q2: one word alone, all others behind a newline. First cat, then every other one-token word in turn
+behind = utils.word_vectors(gpt2, tokenizer, words, front="\n")
+alone = utils.word_vectors(gpt2, tokenizer, words)
+q2_one = []
+for i in np.flatnonzero(utils.count_tokens(tokenizer, words) == 1):
+    table = behind.clone()
+    table[i] = alone[i]
+    q2_one.append(effective_rank(table).item())
+q2_runs = {"none": [effective_rank(behind).item()], "one": q2_one}
+print(f"Q2: effective rank with cat alone {q2_one[0]:.2f}; over all {len(q2_one)} one-token words {min(q2_one):.2f} to {max(q2_one):.2f}")
+# Q3: radius ratio of cluster A to cluster B over three data seeds
+q3_runs = {30: [], 100: []}
 for seed in range(3):
     X_q, y_q = utils.three_clusters(seed=seed)
-    for perp in q2_runs:
-        Z_q = TSNE(n_components=2, perplexity=perp, init="pca", random_state=seed).fit_transform(X_q)
-        q2_runs[perp].append(utils.cluster_stats(Z_q, y_q)[0])
+    for perp in q3_runs:
+        Z_q = TSNE(n_components=2, perplexity=perp, init="pca", random_state=0).fit_transform(X_q)
+        q3_runs[perp].append(utils.cluster_stats(Z_q, y_q)[0])
 X_q0, y_q0 = utils.three_clusters(seed=0)
 sigmas_100 = utils.sigmas_for_perplexity(t.tensor(X_q0), 100.0, conditional_neighbour_probs)
-print("median sigma per cluster at perplexity 100:", [round(sigmas_100[t.tensor(y_q0 == k)].median().item(), 2) for k in range(3)])
-# Q3: effective rank of 200 and of 100 samples of 512-d noise, over five seeds
-q3_runs = {n: [float(effective_rank(t.tensor(np.random.default_rng(seed).normal(size=(n, 512))))) for seed in range(5)] for n in (200, 100)}
-# Q4: training accuracy of the shuffled-label probe with 512 and with 200 features, over five seeds
-q4_runs = {d: [utils.shuffled_label_probe(200, d, seed)[0] for seed in range(5)] for d in (512, 200)}
-# Q5: coverage of the 95% bootstrap interval at n = 50 and n = 5, over three seeds of 1,000 simulations
-q5_runs = {n: [bootstrap_coverage(n, 1000, seed) for seed in range(3)] for n in (50, 5)}
+print("Q3: median width in clusters A, B, C at perplexity 100:", [round(sigmas_100[t.tensor(y_q0 == k)].median().item(), 2) for k in range(3)])
+# Q4: effective rank of noise over five seeds
+q4_runs = {n: [effective_rank(t.tensor(np.random.default_rng(seed).normal(size=(n, 512)))).item() for seed in range(5)] for n in (200, 100)}
+# Q5: probe on 60 or 20 numbers, 60 training words, three sets of 40 repeats
+q5_runs = {d: [probe_curve([60], d=d, lam=1e-6, first_seed=1000 * s)[0].mean() for s in range(3)] for d in (60, 20)}
+# Q6: share of studies whose interval contains the truth, three sets of 400 studies
+q6_runs = {40: [], 400: []}
+for seed in range(3):
+    studies_q, _, truth_q = utils.probe_studies(n_studies=400, n_splits=400, seed=seed)
+    for n_splits in q6_runs:
+        q6_runs[n_splits].append(coverage(studies_q[:, :n_splits], truth_q, np.random.default_rng(2))[1])
 
-for name, runs, fmt in (("Q2: radius ratio A/B", q2_runs, "{:.2f}"), ("Q3: effective rank", q3_runs, "{:.1f}"), ("Q4: train accuracy", q4_runs, "{:.3f}"), ("Q5: coverage", q5_runs, "{:.3f}")):
+for name, runs, fmt in (("Q3: radius ratio A/B", q3_runs, "{:.2f}"), ("Q4: effective rank", q4_runs, "{:.1f}"), ("Q5: accuracy", q5_runs, "{:.3f}"), ("Q6: share of intervals", q6_runs, "{:.3f}")):
     for setting, values in runs.items():
         print(f"{name}, setting {setting:>3}: " + ", ".join(fmt.format(v) for v in values) + f"   (mean {fmt.format(float(np.mean(values)))})")
 
-# one figure of all the quiz's runs: the setting you ran (grey) next to the quiz's setting (teal), one dot per seed
-fig, axes = plt.subplots(1, 4, figsize=(13, 3.4))
+fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
 panels = [
-    (axes[0], q2_runs, "Q2: t-SNE perplexity", "radius of A / radius of B", 1.0, "equal sizes"),
-    (axes[1], q3_runs, "Q3: samples of 512-d noise", "effective rank", None, ""),
-    (axes[2], q4_runs, "Q4: features (200 examples)", "train accuracy, shuffled labels", 0.5, "chance"),
-    (axes[3], q5_runs, "Q5: sample size", "coverage of a 95% interval", 0.95, "the promise"),
+    (q2_runs, "Q2: words without a newline", "effective rank"),
+    (q3_runs, "Q3: t-SNE perplexity", "radius of A / radius of B"),
+    (q4_runs, "Q4: samples of 512-d noise", "effective rank"),
+    (q5_runs, "Q5: numbers the probe sees", "accuracy on new words"),
+    (q6_runs, "Q6: splits in each study", "intervals with the truth"),
 ]
-for ax, runs, xlabel, ylabel, reference, note in panels:
+for ax, (runs, xlabel, ylabel) in zip(axes, panels):
     for k, (setting, values) in enumerate(runs.items()):
-        ax.scatter([k] * len(values), values, color="#64748B" if k == 0 else "#147D7E", s=22, zorder=3)
-        ax.hlines(np.mean(values), k - 0.25, k + 0.25, color="#64748B" if k == 0 else "#147D7E")
+        colour = "#64748B" if k == 0 else "#147D7E"
+        ax.scatter([k] * len(values), values, color=colour, s=22, zorder=3)
+        ax.hlines(np.mean(values), k - 0.25, k + 0.25, color=colour)
     ax.set_xticks(range(len(runs)), [str(s) for s in runs])
     ax.set_xlim(-0.6, len(runs) - 0.4)
+    ax.set_ylim(0, None)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
-    if reference is not None:
-        ax.axhline(reference, color="grey", ls=":", lw=1)
-        ax.text(len(runs) - 0.45, reference, note, ha="right", va="bottom", fontsize=7, color="grey")
-fig.suptitle("The quiz's runs: grey is the setting you ran, teal the one we changed it to (dots are seeds, bars are means)", fontsize=10)
+fig.suptitle("Grey: the setting from the lesson. Teal: the quiz's setting. One dot for each seed (Q2: for each word), a bar at the mean", fontsize=10)
 fig.tight_layout()
 plt.show()
 
 # the written key must still be what these runs produce
-assert quiz.questions["Q1"].key == ("forward" if kl_divergence(P_quiz, Q_quiz) > kl_divergence(Q_quiz, P_quiz) else "reverse"), "Q1 key has drifted"
-for question, runs in (("Q2", q2_runs[100]), ("Q3", q3_runs[100]), ("Q4", q4_runs[200]), ("Q5", q5_runs[5])):
-    letters = {letter(value, EDGES[question]) for value in runs}
-    assert letters == {quiz.questions[question].key}, f"{question} key has drifted: the seeds land in {sorted(letters)}"
+assert quiz.questions["Q1"].key == ("forward" if forward > reverse else "reverse"), "Q1 key has drifted"
+for question, values in (("Q2", q2_runs["one"]), ("Q3", q3_runs[100]), ("Q4", q4_runs[100]), ("Q5", q5_runs[20]), ("Q6", q6_runs[400])):
+    letters = {letter(value, EDGES[question]) for value in values}
+    assert letters == {quiz.questions[question].key}, f"{question} key has drifted: the runs land in {sorted(letters)}"
 print("The written key matches these runs.")
 
 # ! CELL TYPE: markdown
@@ -2959,7 +3365,7 @@ print("The written key matches these runs.")
 # ! TAGS: [html]
 
 r'''
-<img src="media/quiz_runs.png" width="900">
+<img src="media/quiz_runs.png" width="980">
 '''
 
 # ! CELL TYPE: markdown
@@ -2970,26 +3376,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">median sigma per cluster at perplexity 100: [2.41, 2.07, 8.72]
-Q2: radius ratio A/B, setting  30: 0.99, 0.95, 0.97   (mean 0.97)
-Q2: radius ratio A/B, setting 100: 1.68, 1.69, 1.68   (mean 1.68)
-Q3: effective rank, setting 200: 163.5, 163.9, 163.7, 163.3, 163.7   (mean 163.6)
-Q3: effective rank, setting 100: 89.8, 89.9, 89.8, 89.6, 89.5   (mean 89.7)
-Q4: train accuracy, setting 512: 1.000, 1.000, 1.000, 1.000, 1.000   (mean 1.000)
-Q4: train accuracy, setting 200: 1.000, 1.000, 1.000, 1.000, 1.000   (mean 1.000)
-Q5: coverage, setting  50: 0.940, 0.933, 0.934   (mean 0.936)
-Q5: coverage, setting   5: 0.838, 0.842, 0.834   (mean 0.838)
-The written key matches these runs.</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 
 </details>
 
-<details>
-<summary>Help - how should I read this figure?</summary>
-
-Each panel shows the setting you ran in the lesson (grey) and the one we changed it to (teal), with one dot per seed and a bar at the mean. Q2: the radius ratio moves from about 1.0 to 1.68, still far below the data's 9.34.
-Q3: the effective rank drops from 163.6 to 89.7, so halving the samples cut the effective rank by 45%. Q4: both settings are at 1.000, a long way above the 0.5 that held-out accuracy gives.
-Q5: coverage falls from 0.936 at 50 values to 0.838 at five, well short of the 0.95 the interval promises. The seeds barely differ in any panel, and none of the written intervals' edges is within the seed spread of a result.
-</details>
+One word in 263 changes the effective rank from about 106 to below 2 (Q2), and ten times the work brings the intervals further away from their promise (Q6). In every panel the dots of one setting lie close together compared with the distance to the edges of the right interval.
 '''
 
 # ! CELL TYPE: markdown
@@ -3005,19 +3396,129 @@ r'''
 # ! TAGS: []
 
 r'''
+## UMAP: build the memberships
+
+This exercise is optional; nothing else in the course needs it. UMAP starts from distances to the $k$ nearest neighbours of each point.
+
+- The **nearest neighbour gets a membership of exactly 1**.
+- The others fall off as $\exp(-(d - \rho_i) / \sigma_i)$, where $\rho_i$ is the distance to the nearest neighbour. $\sigma_i$ is chosen for each point so that its $k$ memberships add up to $\log_2 k$.
+- If $i$ gives $j$ a membership $a$ and $j$ gives $i$ a membership $b$, the pair gets $a + b - ab$: the chance that at least one of two independent events happens.
+
+There's no division by a total over the whole graph, as there is in t-SNE.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `fuzzy_memberships`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Implement `fuzzy_memberships(X, k)`, returning the symmetric $n \times n$ matrix of memberships, with a zero diagonal. For each point, find its $k$ nearest neighbours (not itself) and their distances
+$d$, take $\rho$ as the smallest of them, and get $\sigma$ from `utils.umap_sigmas(knn_dists, rhos, target)` with `target = log2(k)`. The membership of neighbour $j$ is
+$\exp(-\max(d_{ij} - \rho_i, 0) / \sigma_i)$, and every other pair starts at 0. Then combine the two directions with $a + b - ab$.
+
+Assume that all distances are different and that $3 \leq k < n$.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def fuzzy_memberships(X: Float[Tensor, "n d"], k: int) -> Float[Tensor, "n n"]:
+    """UMAP's symmetric fuzzy membership matrix from each point's k nearest neighbours."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    n = len(X)
+    dists = t.cdist(X, X)
+    dists.fill_diagonal_(math.inf)  # a point is not its own neighbour
+    knn_dists, knn_idx = dists.topk(k, largest=False)
+    rhos = knn_dists[:, 0]
+    sigmas = utils.umap_sigmas(knn_dists, rhos, math.log2(k))
+    strengths = t.exp(-(knn_dists - rhos[:, None]).clamp(min=0) / sigmas[:, None])
+    directed = t.zeros(n, n, dtype=X.dtype)
+    directed.scatter_(1, knn_idx, strengths)
+    return directed + directed.T - directed * directed.T
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_fuzzy_memberships(fuzzy_memberships)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint 1</summary>
+
+`dists.topk(k, largest=False)` returns the `k` smallest distances in each row and their indices. Set the diagonal of `dists` to infinity first, so that no point picks itself.
+</details>
+
+<details>
+<summary>Hint 2</summary>
+
+`directed.scatter_(1, knn_idx, strengths)` writes row $i$'s strengths into the columns of its neighbours. The "fuzzy or" is `directed + directed.T - directed * directed.T`.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+W = fuzzy_memberships(t.tensor(X3), 15)
+nearest_neighbour_strength = t.stack([W[i][W[i] > 0].max() for i in range(len(W))])
+print(f"memberships: {(W > 0).sum().item() // 2} edges among {len(W)} points")
+print(f"smallest, over all points, of the strongest membership: {nearest_neighbour_strength.min():.2f}")
+for k, name in enumerate(utils.CLUSTER_NAMES):
+    print(f"cluster {name}: median total membership per point = {W[t.tensor(y3 == k)].sum(-1).median():.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_UMAP</pre>
+
+</details>
+
+A tight cluster and a loose one give their points the same total membership, and the nearest neighbour has 1.00 everywhere because the formula says so. That describes the graph UMAP starts from. To know how wide it *draws* the clusters you'd have to build the layout too, and after Part 3️⃣ you know better than to guess.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## What this section doesn't show
 
-- Every toy is small and hand-made. The probes read Gaussian features, the clusters sit in two dimensions, and the noise is exactly Normal. Real activations are heavy-tailed, correlated and far from isotropic, so use the numbers here for intuition, and rerun the controls on your own data.
+- The word vectors come from one layer of one small model. That the first position is special is known for many models, but where the giant appears and how large it is differs.
+- Our words are lower-case English nouns and adjectives that we picked by hand. The feelings are adjectives and the other kinds are nouns, so part of what the probe finds for that kind may be grammar.
+- The clusters in Part 3 and the studies in Part 5 are toys with normal noise.
 - GPT-2 Small's bits per byte come from one paragraph of English and one of hexadecimal text. They show the direction of the effect (a model compresses structure and not noise), not a benchmark.
 - Part 2's CKA block only shows its trap on independent noise. It doesn't tell you how to choose between CKA and the other ways of comparing representations.
-- UMAP is built here in one step, the membership matrix. We didn't build the optimisation that moves the 2D points, so nothing in this section says what a UMAP picture will look like on a given dataset.
 - The probes in Part 4 are linear, and the control is shuffled labels. Hewitt and Liang's control tasks (below) ask a harder question: how much of the probe's accuracy is the probe itself and how much is the representation.
 - The permutation test here compares two groups with a difference of means. A test for a probe, a feature or a circuit needs a statistic that fits it, and a null that shuffles the right thing.
 - Bonferroni controls the chance of any false discovery and is conservative. Procedures that control the share of false discoveries among your discoveries lose less power.
 
 ## Two questions to try
 
-- **Reverse KL for a map.** t-SNE minimises $D_{KL}(P \| Q)$. What would a map optimised for $D_{KL}(Q \| P)$ be careful about, and what would it be relaxed about? Predict first, then change the loss in a small re-implementation of your own and look at the three clusters of Part 3.
+- **Reverse KL for a map.** t-SNE minimises $D_{KL}(P \| Q)$. What would a map optimised for $D_{KL}(Q \| P)$ be careful about, and what would it be relaxed about? Predict first, then swap the two arguments in your `tsne_loss`, run `utils.fit_map` on the three clusters of Part 3 and look at the map.
 - **Several metrics, some real.** Plant a real effect in 5 of the 20 metrics of Part 5 and compare three ways to decide: no correction, Bonferroni, and the Benjamini-Hochberg procedure. For each, count the real effects it finds and the false ones it lets in, over many repeats.
 
 ## Further reading
@@ -3026,6 +3527,8 @@ r'''
 - Delétang et al. (2024), [*Language Modeling Is Compression*](https://arxiv.org/abs/2309.10668). The idea behind Part 1's hook, taken further: language models used as general-purpose compressors, on text, images and audio.
 - Valmeekam et al. (2023), [*LLMZip: Lossless Text Compression using Large Language Models*](https://arxiv.org/abs/2306.04050). Compresses English text with a language model's next-token ranks, and reports 0.709 bits per character (the authors' figure, not rerun here).
 - Shao et al. (2024), [*Language Generation with Strictly Proper Scoring Rules*](https://proceedings.mlr.press/v235/shao24c.html). The log loss that Part 1 interprets as a code length is one strictly proper scoring rule among others, and this paper trains language models with the others.
+- Sun et al. (2024), [*Massive Activations in Large Language Models*](https://arxiv.org/abs/2402.17762). The giants of Part 2, found and studied in many models.
+- Nakkiran et al. (2019), [*Deep Double Descent*](https://arxiv.org/abs/1912.02292). Part 4's dip, for networks of different sizes and for different amounts of data.
 - [How to Use t-SNE Effectively](https://distill.pub/2016/misread-tsne/) (Wattenberg, Viégas and Johnson, Distill 2016) has interactive versions of everything in Part 3️⃣, and more traps besides.
 - van der Maaten and Hinton (2008), [*Visualizing Data using t-SNE*](https://www.jmlr.org/papers/v9/vandermaaten08a.html). The original paper. Its section on the "crowding problem" explains why the map uses a Student-t kernel.
 - McInnes, Healy and Melville (2018), [*UMAP*](https://arxiv.org/abs/1802.03426). Where the fuzzy memberships of Part 3 come from.

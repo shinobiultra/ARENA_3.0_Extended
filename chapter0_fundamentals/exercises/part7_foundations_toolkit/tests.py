@@ -106,6 +106,59 @@ def test_effective_rank(effective_rank: Callable):
     print("All tests in `test_effective_rank` passed!")
 
 
+def test_matched_pairs(matched_pairs: Callable):
+    words = ["cat", "hedgehog", "bread", "otter", "happy"]
+    n_tokens = np.array([1, 3, 1, 2, 1])
+
+    def vectors_of(words, front):
+        """A stand-in for GPT-2: the row says which word it got and whether a newline stood in front."""
+        assert front in ("", "\n"), f"the text in front should be '' or a newline, got {front!r}"
+        return t.tensor([[float(len(word)), float(ord(word[0])), float(front == "\n")] for word in words])
+
+    out = matched_pairs(words, n_tokens, vectors_of)
+    assert out.shape == (6, 3), f"3 of the 5 words are one token, each used twice, so 6 rows; got shape {tuple(out.shape)}"
+    expected = [[3.0, ord("c")], [5.0, ord("b")], [5.0, ord("h")]]
+    assert out[:3, 2].tolist() == [0.0] * 3, "the top half should be the words alone"
+    assert out[3:, 2].tolist() == [1.0] * 3, "the bottom half should be the words behind a newline"
+    for half, name in ((out[:3], "top"), (out[3:], "bottom")):
+        assert half[:, :2].tolist() == expected, f"the {name} half should hold cat, bread and happy, the one-token words, in that order"
+    print("All tests in `test_matched_pairs` passed!")
+
+
+def test_probe_by_directions(probe_by_directions: Callable):
+    keys = {"top components", "random directions", "shuffled labels"}
+    rng = np.random.default_rng(0)
+    n, d = 400, 40
+    labels = rng.integers(0, 2, size=n)
+    signal = t.tensor(rng.normal(size=(n, d)))
+    signal[:, 0] += t.tensor(5.0 * (2 * labels - 1))  # the loudest direction carries the label ...
+    rotation = t.linalg.qr(t.tensor(rng.normal(size=(d, d))))[0]
+    signal = signal @ rotation + 3.0  # ... and no single column does
+    runs = [probe_by_directions(signal, labels, [1, d // 2, d], seed) for seed in range(4)]
+    for run in runs:
+        assert set(run) == keys, f"the dictionary should have the keys {sorted(keys)}, got {sorted(run)}"
+        assert all(len(values) == 3 for values in run.values()), "each list needs one accuracy for each k in ks"
+    top, random, shuffled = (np.array([run[key] for run in runs]).mean(0) for key in ("top components", "random directions", "shuffled labels"))
+    assert (top > 0.97).all(), f"component 1 carries the label here, so every k should give about 1.0; got {top.round(2)}"
+    assert random[0] < 0.9, f"one random direction shouldn't find the label nearly as well as component 1; got {random[0]:.2f} on average"
+    assert random[1] > 0.85 and random[2] > 0.95, f"{d // 2} and {d} random directions out of {d} should catch most of the label; got {random[1:].round(2)}"
+    assert (abs(shuffled - 0.5) < 0.1).all(), f"with shuffled labels a probe should be right about half the time; got {shuffled.round(2)}"
+
+    # The label is in the loudest direction of the training rows. The test rows have a far louder one that the training
+    # rows don't have at all: PCA on all rows picks that one instead.
+    from part7_foundations_toolkit.utils import half_split
+
+    for seed in range(2):
+        X = t.tensor(rng.normal(size=(n, 6)))
+        X[:, 0] += t.tensor(5.0 * (2 * labels - 1))
+        train, test = half_split(n, seed)
+        X[train, 5] = 0.0
+        X[test, 5] = t.tensor(rng.normal(size=len(test)) * 100)
+        got = probe_by_directions(X, labels, [1], seed)["top components"][0]
+        assert got > 0.97, f"the test rows influenced the directions: fit PCA on the training rows only (accuracy {got:.2f}, expected about 1.0)"
+    print("All tests in `test_probe_by_directions` passed!")
+
+
 def test_conditional_neighbour_probs(conditional_neighbour_probs: Callable):
     fn = conditional_neighbour_probs
     X = t.tensor([[0.0], [1.0], [10.0]])
@@ -130,6 +183,32 @@ def test_conditional_neighbour_probs(conditional_neighbour_probs: Callable):
             f"row {i} is wrong: each point needs its own width sigmas[{i}] = {float(sigmas[i]):.3f}"
         )
     print("All tests in `test_conditional_neighbour_probs` passed!")
+
+
+def test_tsne_loss(tsne_loss: Callable):
+    gen = t.Generator().manual_seed(0)
+    n = 9
+    P = t.rand(n, n, generator=gen, dtype=t.float64)
+    P[P < 0.3] = 0.0  # pairs that are no neighbours at all
+    P = P + P.T
+    P.fill_diagonal_(0.0)
+    P = P / P.sum()
+    Y = t.randn(n, 2, generator=gen, dtype=t.float64).requires_grad_(True)
+    # Brute force, one pair at a time.
+    similarity = {(i, j): 1 / (1 + ((Y[i] - Y[j]) ** 2).sum().item()) for i in range(n) for j in range(n) if i != j}
+    total = sum(similarity.values())
+    expected = sum(P[i, j].item() * math.log(P[i, j].item() / (value / total)) for (i, j), value in similarity.items() if P[i, j] > 0)
+    loss = tsne_loss(P, Y)
+    assert loss.ndim == 0, f"the loss should be one number, got shape {tuple(loss.shape)}"
+    assert abs(loss.item() - expected) < 1e-9, f"expected {expected:.4f}, got {loss.item():.4f}. Is Q divided by the sum over all pairs, without the diagonal?"
+    (grad,) = t.autograd.grad(loss, Y)
+    assert t.isfinite(grad).all(), "the gradient is nan or infinite: take the diagonal out before the logarithm"
+    # The gradient from the t-SNE paper: 4 * sum_j (p_ij - q_ij) (y_i - y_j) / (1 + |y_i - y_j|^2).
+    y = Y.detach()
+    for i in range(n):
+        by_hand = sum(4 * (P[i, j] - similarity[i, j] / total) * (y[i] - y[j]) * similarity[i, j] for j in range(n) if j != i)
+        t.testing.assert_close(grad[i], by_hand, msg=lambda m: f"the loss is right but its gradient isn't: {m}")
+    print("All tests in `test_tsne_loss` passed!")
 
 
 def test_fuzzy_memberships(fuzzy_memberships: Callable):
@@ -267,6 +346,26 @@ def test_bootstrap_ci(bootstrap_ci: Callable):
         f"in {n_sims} simulations. Check alpha / 2 on each side, and that you resample with replacement."
     )
     print("All tests in `test_bootstrap_ci` passed!")
+
+
+def test_coverage(coverage: Callable):
+    constant = np.repeat([[2.0], [5.0], [2.0], [2.0]], 6, axis=1)
+    intervals, share = coverage(constant, 2.0, np.random.default_rng(0))
+    assert np.shape(intervals) == (4, 2), f"4 studies should give intervals of shape (4, 2), got {np.shape(intervals)}"
+    np.testing.assert_allclose(intervals, constant[:, :2], err_msg="a study whose values are all equal has an interval of width 0 at that value")
+    assert abs(share - 0.75) < 1e-9, f"3 of these 4 intervals contain 2.0, so the share is 0.75; got {share}"
+    samples = np.random.default_rng(1).normal(loc=1.0, size=(300, 40))
+    intervals, share = coverage(samples, 1.0, np.random.default_rng(2))
+    intervals = np.asarray(intervals)
+    means = samples.mean(1)
+    assert ((intervals[:, 0] < means) & (means < intervals[:, 1])).all(), "row i of the intervals should belong to row i of the samples"
+    width = np.diff(intervals).mean() / (2 * 1.96 * samples.std(1).mean() / np.sqrt(40))
+    assert 0.93 < width < 1.07, f"the intervals are {width:.2f} times as wide as 95% intervals for the mean should be"
+    exact = np.mean((intervals[:, 0] <= 1.0) & (intervals[:, 1] >= 1.0))
+    assert abs(share - exact) < 1e-9, f"{exact:.3f} of your intervals contain the truth, but you returned {share}"
+    _, far_off = coverage(samples, 9.0, np.random.default_rng(2))
+    assert far_off == 0, f"no interval comes near 9.0, so the share should be 0, got {far_off}"
+    print("All tests in `test_coverage` passed!")
 
 
 def test_permutation_p_value(permutation_p_value: Callable):
