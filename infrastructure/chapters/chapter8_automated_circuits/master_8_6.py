@@ -829,7 +829,8 @@ Which rivals does this figure rule out, and what does the orange line add?
 <summary>Answer</summary>
 
 Ten of the 24,576 features bring back 0.36 of the gap. The whole word brings back 0.61, so they account for more than half
-of what it carries. The best single feature gives 0.06: there is no one "plural switch".
+of what it carries. The best single feature gives 0.06, so no single SAE feature is the "plural switch". More isn't always
+better: 20 features score slightly below 10 (0.35 against 0.36), so the next ten in the ranking add nothing here.
 
 - **"Any push of this kind would do it."** No. Ten random features from the same 45 bring back 0.05 on average. The grey
   band is wide, up to 0.27, because the best features are in the same urn, and some draws catch a few of them. None of the
@@ -839,7 +840,14 @@ of what it carries. The best single feature gives 0.06: there is no one "plural 
   *different* plural noun, and nothing is lost: 0.36 again. Values from a different *singular* noun give 0.00. So
   "teachers" can lend its plural to "key".
 
-It is also not a complete account. Even all 45 features together stay below the whole word.
+It is also not a complete account. Even all 45 features together (0.47) stay below the whole word.
+
+**There is a simpler story.** We ran a separate check outside this notebook. Take the plural residual minus the singular
+one at this word, average it over the discovery pairs, and add that one vector to every held-out singular sentence. It
+brings back **0.59**, almost as much as the whole word. The same vector one word later gives 0.10, and a random vector of the
+same length gives 0.00. So nearly all of the plural that GPT-2 uses at this word lies along *one direction*. The SAE
+has no single feature for it and spreads it over many. That it takes ten features and more says something about the
+dictionary, not about GPT-2.
 </details>
 
 A mean over 100 sentences can hide a lot. The next cell takes one noun and shows all six prepositions. It never changes
@@ -1006,6 +1014,8 @@ about plural nouns.
 - On the word after the noun, the features bring back **0.57** of the gap and the error node 0.03.
 - Ten features, chosen on other nouns, bring back **0.36**. Ten random ones from the same 45 give 0.05 on average (highest
   draw 0.27), and the same push one word later gives 0.05.
+- In a separate check, one fixed vector, the mean plural-minus-singular difference, brought back **0.59**. The plural here is
+  close to a single direction, and the SAE spreads it over many features.
 - The values can come from another plural noun (0.36), but not from another singular one (0.00). What the ten features
   write is the number, not the noun.
 - Three of the five best features follow "the noun is plural" for "men" and "teeth" as well as for "keys", and stay off for
@@ -1615,7 +1625,7 @@ What happened inside the runs that let the error nodes respond? Why did neither 
 The model is broken in these runs. Before block 5 the residual stream is more than a thousand times too long, and it grows
 by another factor of about 2,000 with every block. At the end it is $10^{22}$ times too long. The final layer norm scales
 every vector back to a normal length, so the logits look ordinary. Look at the single sentences, though: they jump around,
-and some of them are exactly −0.80. That is $b_U[\text{" are"}] - b_U[\text{" is"}]$. Here the numbers got so large that
+and a few of them are exactly −0.80. That is $b_U[\text{" are"}] - b_U[\text{" is"}]$. Here the numbers got so large that
 the layer norm divides by infinity, and only the bias is left.
 
 The cause is in how the error node was computed. It is the stream minus the SAE's reconstruction, worked out again at every
@@ -1623,7 +1633,9 @@ layer from a stream that is already off. Whatever is wrong goes into the error n
 Hold the error nodes fixed and the growth stops (green line). We didn't trace why each block multiplies it by so much.
 
 **Why the score didn't warn you.** A blank model scores 0.46, because −0.80 happens to lie halfway between −4.51 and 3.50.
-"Errors only" scored 0.47. So that number was no evidence for anything: a model that has lost the sentence gets it too.
+So a score near one half doesn't need a working model. That "errors only" came so close to it, with 0.47, is partly chance:
+of its six printed sentences only one is exactly −0.80, and the others run from −4.53 to 1.76. The proof that the run is
+broken is the norm ratio, $4.7 \cdot 10^{22}$ before block 11.
 
 **Why the random graphs didn't warn you.** They used the same error nodes and broke in the same way. A control can only
 show a fault that it doesn't share.
@@ -1691,8 +1703,8 @@ the error nodes was enough for small graphs only. Don't read a trend from those 
 
 - Gradient scores find the same route as your patches, and for 50 single nodes they follow the exact effects
   (correlation 0.96). The best 25 promise more than they deliver: 0.47 on average against 0.36.
-- With recomputed error nodes, "errors only" scored 0.47. A blank model scores 0.46, and the residual stream was $10^{22}$
-  times too long. The number was worthless.
+- With recomputed error nodes, "errors only" scored 0.47. But the residual stream was $10^{22}$ times too long, so the
+  number says nothing about GPT-2. A blank model scores 0.46, so the score alone couldn't warn you.
 - With fixed error nodes the runs are healthy up to 1,000 features. Errors only: **0.22**. With the top 1,000 features:
   **0.57**. With 1,000 random ones: 0.23.
 - Before you believe a faithfulness score, work out what a blank model gets, and check that the residual stream has a normal
@@ -2171,9 +2183,9 @@ Before the quiz, cover the right column and say which experiment you would cite,
 | Claim | What supports it | What it doesn't show |
 |---|---|---|
 | The plural stops on the word after the noun | One patch before block 5 brings back 0.58 there, and 0.04 one word later | Which heads move it, or that everything passes through that word |
-| Ten features there carry a good part of it | 0.36 on unseen nouns, against 0.05 for random tens and for another word | That they are all: the whole word gives 0.61 |
+| Ten features there carry a good part of it | 0.36 on unseen nouns, against 0.05 for random tens and for another word | That the plural needs ten features. The whole word gives 0.61, and one fixed vector 0.59 (separate check) |
 | They say "plural", not "keys" | Values from another plural noun work as well (0.36), from another singular noun they don't (0.00) | That each of the ten means "plural": 19817 doesn't |
-| Error nodes carry about a fifth of the gap | 0.22 with fixed error nodes, in a healthy run | The first 0.47, which a blank model gets too |
+| Error nodes carry about a fifth of the gap | 0.22 with fixed error nodes, in a healthy run | Anything about the first 0.47: that run was broken |
 | Gender features can be removed from the probe | Worst group 0.584 → 0.688, random features 0.582 | That reading beats ranking, or that gender is gone from the activations |
 '''
 
@@ -2584,7 +2596,8 @@ does the word after "keys" still carry a plural in the second one?
 
 Marks et al. run Pythia-70M with their own dictionaries for attention outputs, MLP outputs and the residual stream,
 and also score the edges between nodes. Loading those dictionaries is a multi-gigabyte download. As an open exercise,
-swap this lesson's SAEs for theirs. Print the norm ratios while you do it.
+swap this lesson's SAEs for theirs. How does the paper's own code treat the error nodes of a graph? We haven't checked. If
+you recompute them at every layer, does the residual stream keep a normal length there?
 
 ## What this lesson doesn't show
 
