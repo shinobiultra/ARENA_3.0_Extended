@@ -2971,7 +2971,7 @@ r'''
 + pairs = utils.make_pairs(entry, layer, shift=6)
 ```
 
-**What share of prompts gives the requested answer with the paper's plane plus mean?**
+**On what share of prompts does the paper's plane plus mean give the requested month the highest logit among the twelve month names?** Break ties in calendar order, as in Part 4.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -3070,7 +3070,7 @@ The new distance agreement is **-0.50**, for both of the orders we tried (every 
 The three groups of seven distances keep their sizes but change places, and the correlation of the chord lengths 0.87, 1.56, 1.95 with the same lengths in the order 1.56, 1.95, 0.87 is -0.5.
 The seven points are the same and a classifier still tells them apart, which is the Part 1 point: identity isn't order.
 
-If you chose a, you expected the opposite order to be perfectly anti-correlated; the reordering is not a reversal. If you chose c, you expected a scrambled order to look uncorrelated, but this order is systematically wrong, not random. If you chose d or e, you expected the circle to survive.
+If you chose a, try reversing the calendar around the ring. Every pairwise distance stays the same, so even a complete reversal would score +1. If you chose c, you expected the distances to be uncorrelated. The new order systematically puts neighbours far apart. If you chose d or e, you expected the circle to survive.
 </details>
 
 <details>
@@ -3081,10 +3081,10 @@ In the saved run, trustworthiness at perplexity 2 was **0.740, 0.746, 0.754, 0.7
 **Answer: d.**
 
 **The mental model.** Part 5's pictures of noise were not near the random picture's 0.50: t-SNE keeps some neighbours even when the data has no structure, so every setting we ran fell between 0.67 and 0.80.
-A smaller perplexity doesn't leave that range: at 2 the picture is built from very small neighbourhoods and scores nearly the same as at 5. The five scores shown here span 0.017 and all fall in the same interval. Exact scores can change with the numerical libraries even when the seeds match. When you rerun it, compare the interval first, then the spread.
+The median at 2 is close to the Part 5 score at 5. The noise draws also changed, so rerun both settings on each of the same five draws before attributing a difference to perplexity. The five scores shown here span 0.017 and all fall in the same interval. Exact scores can change with the numerical libraries even when the seeds match. When you rerun it, compare the interval first, then the spread.
 
 If you chose a, b or c, you expected a picture of noise to be near the random picture's 0.50 (or the PCA picture's 0.61), but t-SNE's objective makes it better than that.
-If you chose e, you expected a very local picture to keep nearly every neighbour; the structured clusters in Part 5 reached 0.93 at best.
+If you chose e, you expected fewer or less severe intrusions into the five nearest neighbours. Trustworthiness penalizes a new neighbour according to its original rank. Replacing the fifth neighbour with the sixth costs much less than replacing it with the hundredth, even though both swaps change one neighbour.
 </details>
 
 <details>
@@ -3282,9 +3282,61 @@ And a nonlinear picture of noise can look as good as a picture of a calendar.
 
 - **New tasks, models or languages.** We tested new prompt wordings of two arithmetic tasks on one model. Every calendar class appears in training; the leave-one-class-out column is the stricter test of an unseen identity, and it is lower.
 - **That the circle is the mechanism.** We edit one token at a fixed layer (16 for weekdays, 10 for months). Other positions, other features and multi-layer interactions can matter, and a full donor does better.
-- **Why mean ablation helps.** Resetting the complement helps when we insert the new coordinates. Mean-only resets the entire state. Try leaving the original coordinates in place and resetting just the complement to see how much the two edits interact.
+- **When does resetting the complement help?** At a shift of two, keeping the same centered target and resetting the complement raised successes from 33 to 66 of 147 weekday prompts and from 27 to 217 of 432 month prompts. At six months the pure edit beat the paper's edit, which also changes the coordinate convention. To isolate the reset, keep the target fixed.
 - **How good the paper's own mechanism claim is.** We reproduce its edit on new wordings, not its whole argument.
 - **That any one picture is right.** The nonlinear views are scored against noise and shuffled labels over 120 fits, not proven faithful to the activations.
+
+## What changed when the average barely moved?
+
+Try this after Q5. The paper's edit succeeded on 225 of 432 prompts at two months and 224 at six. What's the smallest number of prompts that could have changed success status? What's the largest? Make a prediction before looking at the overlap.
+
+<details><summary>Check the bounds and the paired outcomes</summary>
+
+If `b` prompts succeeded at both shifts, the number of switches is `225 + 224 − 2b`. The overlap can be as small as `225 + 224 − 432 = 17` or as large as 224. That leaves **1 to 415** switches.
+
+An exploratory replay on these same final prompts at layer input 10 found **134** successes at both shifts. That gives 91 successes only at two, 90 only at six and 117 at neither. **181** prompts changed success status. The requested month itself changes between shifts. This table tells us whether the model hit each target, not which wrong word it produced.
+
+For an optional GPU replay after the quiz, keep the same training probe and the same final row order. This reruns two edits. Return one Boolean per prompt before averaging.
+
+```python
+def month_hits(shift):
+    entry = data["month"]
+    layer = utils.LAYERS["month"]
+    probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], 12)
+    pairs = utils.make_pairs(entry, layer, shift)
+    edits = utils.make_edits(learner, probe, pairs.donor_start, 12)
+    run = utils.model_runner(model, tokenizer, learner, entry.rows["final"], entry.choice_ids, layer)
+    edited = edits["author_raw_mean_ablated"](pairs.receivers, pairs.donors)
+    calendar_logits, top_ids = run(edited)
+    return calendar_logits.argmax(-1) == pairs.desired
+
+hit_two, hit_six = month_hits(2), month_hits(6)
+print("Both", int((hit_two & hit_six).sum()), "Switched", int((hit_two != hit_six).sum()))
+```
+
+One row in the six-month replay asked for May. April and May tied for the highest logit. Calendar order picked April. The full vocabulary picked May because its token ID (2246) precedes April's (3999). Which answer would you record under each metric?
+
+</details>
+
+Now isolate the effect of resetting the complement. On one copy of each receiver keep its fitted coordinates. On another set the shifted target. For each copy, either keep the complement or replace it with its training mean. In which shift would you expect the reset to help more?
+
+<details><summary>Compare the four conditions</summary>
+
+Use the probe fitted on training prompts. The receiver's original fitted coordinates are `(r - probe.mean) @ probe.basis @ probe.weights + probe.bias`. Pass those to `mean_ablate_coordinates` for the reset-only condition. Using `mean_only` from Part 4 would erase the coordinates too.
+
+| Requested shift | Original | Reset only | Shift only | Shift and reset |
+|---|---:|---:|---:|---:|
+| Two months | 8 | 15 | 27 | 217 |
+| Six months | 0 | 0 | 309 | 221 |
+
+Each entry counts the requested month winning among twelve names on the same 432 prompts.
+With the target set, resetting the complement gained 190 successes at two months and lost 88 at six.
+Subtract the reset effect with the original coordinates and you get `(217 − 27) − (15 − 8) = 183` and `(221 − 309) − (0 − 0) = −88`.
+Divide each by 432 to get the interaction in success rates, about +42.4 and −20.4 percentage points.
+
+The last column uses the centered target. Q5 used the paper's raw coordinates. This follow-up reuses the prompts that suggested the question. Test your explanation on fresh wordings before generalizing it.
+
+</details>
 
 ## Further investigations
 
