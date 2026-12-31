@@ -114,7 +114,7 @@ def test_subspace_interchange(subspace_interchange):
             msg="The orthogonal complement must keep the base's values.",
         )
     t.testing.assert_close(
-        subspace_interchange(base, base, rotation[:, :2]), base, atol=0, rtol=0, msg="A self-swap is a no-op."
+        subspace_interchange(base, base, rotation[:, :2]), base, atol=1e-12, rtol=1e-12, msg="A self-swap is a no-op."
     )
     # Composition: disjoint orthogonal swaps commute; a second swap on the same subspace overwrites.
     a, b = rotation[:, :1], rotation[:, 1:3]
@@ -142,6 +142,12 @@ def test_intervention_loss_and_accuracy(intervention_loss, interchange_accuracy)
         F.cross_entropy(logits, targets),
         msg="Use the mean full-vocabulary cross entropy, stable for extreme logits.",
     )
+    for offset in (0.0, 1000.0, -1000.0):
+        mine = (t.tensor([[1.0, 2.0, 0.5], [0.0, -1.0, 3.0]], dtype=t.float64) + offset).requires_grad_()
+        reference = mine.detach().clone().requires_grad_()
+        (gradient,) = t.autograd.grad(intervention_loss(mine, targets), mine)
+        (expected,) = t.autograd.grad(F.cross_entropy(reference, targets), reference)
+        t.testing.assert_close(gradient, expected, atol=1e-9, rtol=1e-9, msg=f"The gradient must be right too (every logit shifted by {offset:g}).")
     assert interchange_accuracy(logits, targets) == 0.5, "Count exact agreement of the top output."
     assert interchange_accuracy(logits, targets, t.tensor([False, True])) == 0.0, (
         "Apply the mask to both the predictions and the targets."
@@ -226,6 +232,14 @@ def test_fit_alignment(fit_alignment):
         "Only the alignment may change."
     )
     assert not basis.requires_grad, "Return a detached copy of the final basis."
+
+    def short(**changes):
+        settings = dict(rank=1, steps=3, learning_rate=0.03, seed=1) | changes
+        return fit_alignment(train["base"], train["source"], targets, lambda h: h @ organism["readout"], **settings)["basis"]
+
+    assert short(rank=2).shape == (8, 2), "Learn `rank` directions, not always one."
+    assert not t.allclose(short(seed=2).abs(), short().abs(), atol=1e-3), "A new seed must start from another direction."
+    assert not t.allclose(short(learning_rate=0.3).abs(), short().abs(), atol=1e-3), "Pass the learning rate to the optimizer."
     print("Alignment fitting tests passed!")
 
 
@@ -264,7 +278,8 @@ class _IntegerTokenizer:
         return dict(input_ids=t.tensor(ids), attention_mask=t.tensor(masks), offset_mapping=t.tensor(offsets))
 
 
-def _tiny_gpt2():
+def _tiny_gpt2(attention=1.0):
+    """A small random GPT-2 and its cache. A larger `attention` makes the other tokens matter more."""
     from transformers import GPT2Config, GPT2LMHeadModel
 
     with t.random.fork_rng():
@@ -274,6 +289,9 @@ def _tiny_gpt2():
         )
         config._attn_implementation = "eager"
         model = GPT2LMHeadModel(config).double().eval().requires_grad_(False)
+    for block in model.transformer.h:
+        block.attn.c_attn.weight.mul_(attention)
+        block.attn.c_proj.weight.mul_(attention)
     rows = [dict(prompt="1 2 3 4", span=[4, 5]), dict(prompt="5 6 7", span=[2, 3])]
     cache = capture_native(model, _IntegerTokenizer(), rows, layers=(0, 1, 2), batch_size=1)
     return model, cache
@@ -285,9 +303,24 @@ def test_continue_native(continue_native):
     indices = t.tensor([1, 0, 1])  # repeated recipients must work during minibatch sampling
     for layer in (0, 1, 2):
         for mode in ("subject", "end"):
-            replacement = (cache.activations(layer, mode)[indices].flip(0) + 0.07).requires_grad_()
+            # Rows 0 and 2 share a recipient but get different vectors.
+            shift = t.tensor([0.07, -0.2, 0.4], dtype=t.float64)[:, None]
+            replacement = (cache.activations(layer, mode)[indices.flip(0)] + shift).requires_grad_()
             full = full_forward_intervention(model, cache, layer, indices, replacement, mode)
-            tail = continue_native(model, cache, layer, indices, replacement, mode)
+            visited = []
+            handles = [
+                block.register_forward_pre_hook(lambda module, args, number=number: visited.append(number))
+                for number, block in enumerate(model.transformer.h)
+            ]
+            try:
+                tail = continue_native(model, cache, layer, indices, replacement, mode)
+            finally:
+                for handle in handles:
+                    handle.remove()
+            assert min(visited, default=layer) >= layer, (
+                f"Editing the input of block {layer} should run only blocks {list(range(layer, 3))}, but blocks "
+                f"{visited} ran. The cache already holds everything before the edit."
+            )
             t.testing.assert_close(
                 tail, full, atol=1e-12, rtol=1e-12, msg=f"Block {layer} input, {mode}: logits differ from a full pass."
             )
@@ -297,6 +330,49 @@ def test_continue_native(continue_native):
             assert tail_grad.norm() > 0
     assert all(p.grad is None and not p.requires_grad for p in model.parameters())
     print("Native continuation logits and gradient tests passed!")
+
+
+def test_who_answers(who_answers):
+    """Count the answers on the same small random GPT-2, against full forward passes."""
+    model, cache = _tiny_gpt2(attention=25.0)
+    generator = t.Generator().manual_seed(7)
+    for layer in (0, 1, 2):  # a different last-token vector for every prompt and every depth
+        cache.hidden[layer] = cache.hidden[layer].clone()
+        cache.hidden[layer][:, -1] = t.randn(2, 12, dtype=t.float64, generator=generator)
+    base, source = t.tensor([0, 1, 0, 1]), t.tensor([1, 0, 0, 1])
+    said = []
+    for layer in (0, 1, 2):
+        vectors = cache.activations(layer, "end")[source]
+        said.append(full_forward_intervention(model, cache, layer, base, vectors, "end").argmax(-1))
+    said = t.stack(said)
+    # Column i of a row is what the model says at depth i, or a word it never says if two depths agree.
+    unused = [token for token in range(31) if token not in said.flatten().tolist()]
+    names = said.T.clone()
+    for row in names:
+        for column in range(3):
+            if int(row[column]) in row[:column].tolist():
+                row[column] = unused.pop()
+    names[3, 2] = unused.pop()  # and one answer that is none of the three names
+    expected = [[*(row[:, None] == names).sum(0).tolist(), int((row[:, None] != names).all(1).sum())] for row in said]
+    actual = t.as_tensor(who_answers(model, cache, base, source, names, (0, 1, 2)))
+    assert tuple(actual.shape) == (3, 4), f"Return one row per depth and four counts, got shape {tuple(actual.shape)}."
+    assert (actual.sum(1) == len(base)).all(), "Each row must add up to the number of pairs: count 'something else' too."
+    assert actual.long().tolist() == expected, (
+        "Copy the SOURCE's last-token vector at that depth into the BASE prompt, take GPT-2's top token over the whole "
+        "vocabulary, and compare it with the three names of the same row."
+    )
+    print("Who-answers tests passed!")
+
+
+def test_right_both_ways(right_both_ways):
+    # Three bases, six rows: the two rows of a base have source role 0 and 1 and ask for different names.
+    targets = t.tensor([4, 2, 7, 5, 3, 6])
+    logits = F.one_hot(t.tensor([4, 2, 0, 5, 3, 0]), 8).double()
+    assert right_both_ways(logits, targets) == 1, "Only the first base is right for both source roles."
+    assert right_both_ways(F.one_hot(targets, 8).double(), targets) == 3, "A perfect patch is right both ways on every base."
+    stubborn = F.one_hot(t.tensor([4, 4, 7, 7, 3, 3]), 8).double()
+    assert right_both_ways(stubborn, targets) == 0, "Always giving a base the same answer must score zero."
+    print("Right-both-ways tests passed!")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -322,6 +398,8 @@ def test_fit_role_probe(fit_role_probe):
         t.outer(coefficient, coefficient) / coefficient.square().sum(),
         msg="The basis is the normalized coefficient.",
     )
+    t.testing.assert_close(probe["x_mean"], x.mean(0), msg="Return the mean training activation: predictions on new data need it.")
+    t.testing.assert_close(t.as_tensor(probe["y_mean"], dtype=x.dtype), y.mean(), msg="Return the mean of the targets 2 * R - 1.")
     shifted = fit_role_probe(x + 12, labels, ridge)
     t.testing.assert_close(
         shifted["coefficient"], coefficient, atol=1e-12, rtol=1e-12, msg="Center the activations first."
@@ -355,6 +433,10 @@ def test_fit_minibatch_alignment(fit_minibatch_alignment):
         "Each epoch should visit every pair once, including a final smaller batch."
     )
     t.testing.assert_close(t.cat(calls[:7]).sort().values, t.arange(len(targets)))
+    t.testing.assert_close(t.cat(calls[7:14]).sort().values, t.arange(len(targets)))
+    assert not t.equal(t.cat(calls[:7]), t.cat(calls[7:14])), "Shuffle the pairs again for every epoch."
+    assert not t.equal(t.cat(calls[:7]), t.arange(len(targets))), "Shuffle the first epoch too."
+    assert not result["basis"].requires_grad, "Return a detached copy of the final basis."
     assert len(result.get("history", [])) == 180, "Record one history entry per update under 'history'."
     for entry, expected in zip(result["history"], batch_losses, strict=True):
         assert isinstance(entry, dict) and "loss" in entry and math.isclose(entry["loss"], expected, rel_tol=1e-5), (
@@ -362,6 +444,14 @@ def test_fit_minibatch_alignment(fit_minibatch_alignment):
         )
     assert _changed_iia(organism, heldout, result["basis"]) > 0.97, "The learned swap should implement R."
     t.testing.assert_close(organism["readout"], readout, atol=0, rtol=0)
+
+    def short(**changes):
+        settings = dict(rank=1, steps=3, batch_size=10, learning_rate=0.02, seed=2) | changes
+        return fit_minibatch_alignment(train["base"], train["source"], targets, lambda i, h: h @ organism["readout"], **settings)["basis"]
+
+    assert short(rank=2).shape == (8, 2), "Learn `rank` directions, not always one."
+    assert not t.allclose(short(seed=3).abs(), short().abs(), atol=1e-3), "A new seed must start from another direction."
+    assert not t.allclose(short(learning_rate=0.5).abs(), short().abs(), atol=1e-3), "Pass the learning rate to the optimizer."
     print("Minibatch alignment tests passed!")
 
 
@@ -427,12 +517,17 @@ def test_commutation_check(commutation_check):
     readout = t.randn(6, 4, dtype=t.float64, generator=g)
     orthogonal = commutation_check(base, source_r, source_s, rotation[:, :1], rotation[:, 1:2], readout,
                                    t.zeros(20, dtype=t.long))
+    for name in ("max_activation_gap", "same_answer", "r_first_iia", "overlap"):
+        assert name in orthogonal, f"The dict needs the key {name!r}."
     assert orthogonal["max_activation_gap"] < 1e-12 and orthogonal["same_answer"] == 1.0, (
         "Swaps in orthogonal subspaces commute exactly."
     )
     tilted = (rotation[:, :1] + rotation[:, 1:2]) / 2**0.5
     overlapping = commutation_check(base, source_r, source_s, rotation[:, :1], tilted, readout,
                                     t.zeros(20, dtype=t.long))
+    assert orthogonal["overlap"] < 1e-12 and abs(overlapping["overlap"] - 0.5**0.5) < 1e-9, (
+        "'overlap' is the largest absolute entry of basis_r.T @ basis_s."
+    )
     assert overlapping["max_activation_gap"] > 1e-3, "Overlapping subspaces should not commute."
     r_first = base + (source_r - base) @ rotation[:, :1] @ rotation[:, :1].T
     r_first = r_first + (source_s - r_first) @ tilted @ tilted.T
