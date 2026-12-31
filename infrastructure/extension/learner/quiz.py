@@ -110,19 +110,26 @@ class Ranking:
 
     @classmethod
     def from_values(cls, values: dict[str, float], eps: float) -> Ranking:
-        """Order runs by value, ascending. Runs closer than or equal to ``eps`` tie."""
+        """Order runs by value, ascending. Reject ties that no single ranking can express."""
         if len(values) < 2:
             raise ValueError("a ranking needs at least two runs")
-        values = {
-            "".join(label.upper().split()): value for label, value in values.items()
-        }  # as answers are read
-        runs = sorted(values.items(), key=lambda item: item[1])
+        normalized = {"".join(label.upper().split()): value for label, value in values.items()}
+        if len(normalized) != len(values) or not all(label.isalnum() for label in normalized):
+            raise ValueError(
+                "run labels must be distinct and alphanumeric after ignoring case and spaces"
+            )
+        runs = sorted(normalized.items(), key=lambda item: item[1])
         text = runs[0][0]
         for (_, previous), (label, value) in pairwise(runs):
             text += (" = " if value - previous <= eps else " < ") + label
         ranking = cls(text)
-        # pairs are tied or ordered by their own values, not by neighbours, so a chain a~b~c can't tie a with c
-        ranking._order = {(x, y): _compare(values[x], values[y], eps) for x, y in _pairs(values)}
+        # A = B = C is only a valid answer if A and C also tie.
+        for (x, y), order in ranking._order.items():
+            if order != _compare(normalized[x], normalized[y], eps):
+                raise ValueError(
+                    f"The order of {x} and {y} conflicts with {text!r} at eps={eps}. "
+                    "Check the run values and choose an eps that gives consistent ties."
+                )
         return ranking
 
     @property

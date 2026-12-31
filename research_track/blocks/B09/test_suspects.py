@@ -203,6 +203,22 @@ def swap_with_one_story(own, twin, positions):
     return w43.swap(own, [block[:1].expand_as(block) for block in twin], positions)
 
 
+def swap_with_average_change(own, twin, positions):
+    pooled = [a + (b - a).mean(dim=0) for a, b in zip(own, twin, strict=True)]
+    return w43.swap(own, pooled, positions)
+
+
+def swap_reusing_block_zero_change(own, twin, positions):
+    change = twin[0] - own[0]
+    return w43.swap(own, [layer + change for layer in own], positions)
+
+
+def swap_that_mutates_own_on_empty_positions(own, twin, positions):
+    if not positions:
+        own[0].zero_()
+    return w43.swap(own, twin, positions)
+
+
 def swap_in_place(own, twin, positions):
     for mine, theirs in zip(own, twin, strict=True):
         mine[:, positions] = theirs[:, positions]
@@ -234,6 +250,9 @@ def swap_everything_else(own, twin, positions):
         ("make_twin", twin_with_float_tokens, "embedding needs token IDs"),
         ("swap", swap_two_blocks_only, "one tensor per block"),
         ("swap", swap_with_one_story, "from the twin in block 0"),
+        ("swap", swap_with_average_change, "from the twin in block 0"),
+        ("swap", swap_reusing_block_zero_change, "from the twin in block 1"),
+        ("swap", swap_that_mutates_own_on_empty_positions, "Copy each tensor"),
         ("swap", swap_in_place, "Copy each tensor"),
         ("swap", swap_that_spoils_the_twin, "changed `twin`"),
         ("swap", swap_first_block_only, "from the twin in block 1"),
