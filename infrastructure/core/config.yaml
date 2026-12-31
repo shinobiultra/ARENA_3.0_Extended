@@ -525,8 +525,8 @@ chapters:
       exercise_dir: part7_foundations_toolkit
       page_file: 07_[0.7]_Foundations_Toolkit.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-00.png
-      streamlit_description: 'Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail.'
-      streamlit_description_short: 'Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail'
+      streamlit_description: 'Learn the measuring tools that the rest of the course keeps using, each on a case where it can fool you: KL divergence, PCA and effective rank on GPT-2''s picture of 263 words, t-SNE and UMAP, probes, and intervals and tests.'
+      streamlit_description_short: 'Learn the measuring tools that the rest of the course keeps using, each on a case where it can fool you: KL divergence, PCA and effective rank on GPT-2''s picture of 263 words, t-SNE and UMAP, probes, and intervals and tests'
   chapter1_transformer_interp:
     title: 'Chapter 1: Transformer Interpretability'
     short_title: Interpretability
@@ -1164,8 +1164,8 @@ chapters:
       exercise_dir: part6_sparse_feature_circuits
       page_file: 06_[8.6]_Sparse_Feature_Circuits_and_SHIFT.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: 'Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect. Then run SHIFT on Bias in Bios: choose the gender features yourself, ablate them, retrain the probe and compare with random and unread-top-k controls.'
-      streamlit_description_short: Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect
+      streamlit_description: Follow number agreement through GPT-2 one token at a time, replace single sparse features, check whether a circuit's faithfulness score can be trusted, and use SHIFT to take a gender shortcut out of a classifier.
+      streamlit_description_short: Follow number agreement through GPT-2 one token at a time, replace single sparse features, check whether a circuit's faithfulness score can be trusted, and use SHIFT to take a gender shortcut out of a classifier
     - id: 7_attribution_graphs
       number: '8.7'
       title: Circuit Tracing with Attribution Graphs
@@ -1295,24 +1295,24 @@ chapters:
       exercise_dir: part1_pca_svd_geometry_controls
       page_file: 01_[11.1]_PCA_SVD_and_Geometry_Controls.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls.
-      streamlit_description_short: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls
+      streamlit_description: Find the circle of weekdays in Mistral 7B, move one point along it, and test whether the model then answers as if you had named another day.
+      streamlit_description_short: Find the circle of weekdays in Mistral 7B, move one point along it, and test whether the model then answers as if you had named another day
     - id: 2_cca_svcca_alignment
       number: '11.2'
       title: CCA, SVCCA and Representation Alignment
       exercise_dir: part2_cca_svcca_alignment
       page_file: 02_[11.2]_CCA_SVCCA_and_Representation_Alignment.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing.
-      streamlit_description_short: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing
+      streamlit_description: Build whitening, CCA, SVCCA, Procrustes and ridge maps, then carry the difference between two names from every GPT-2 layer to layer 10 and compare the maps with the model's own layers.
+      streamlit_description_short: Build whitening, CCA, SVCCA, Procrustes and ridge maps, then carry the difference between two names from every GPT-2 layer to layer 10 and compare the maps with the model's own layers
     - id: 3_causal_abstraction_das
       number: '11.3'
       title: Causal Abstraction and Distributed Alignment Search
       exercise_dir: part3_causal_abstraction_das
       page_file: 03_[11.3]_Causal_Abstraction_and_Distributed_Alignment_Search.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement distributed subspace interventions and role-based counterfactual targets; compare recorded interchange accuracy with donor, shuffled and random-subspace controls.
-      streamlit_description_short: Implement distributed subspace interventions and role-based counterfactual targets; compare recorded interchange accuracy with donor, shuffled and random-subspace controls
+      streamlit_description: Learn a direction by swapping it between sentences, find out where GPT-2 stores who did what, and design a score that a cheat can't win.
+      streamlit_description_short: Learn a direction by swapping it between sentences, find out where GPT-2 stores who did what, and design a score that a cheat can't win
     - id: 4_concept_erasure
       number: '11.4'
       title: Concept Erasure
@@ -1327,8 +1327,8 @@ chapters:
       exercise_dir: part5_contrast_consistent_search
       page_file: 05_[11.5]_Contrast-Consistent_Search.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement contrast-consistent reporters with frozen restart selection and sign calibration, then compare recorded accuracy, opinion changes and random controls.
-      streamlit_description_short: Implement contrast-consistent reporters with frozen restart selection and sign calibration, then compare recorded accuracy, opinion changes and random controls
+      streamlit_description: Fit contrast-consistent search without labels, inspect all of its restarts, and design the word swap that shows what it has really found.
+      streamlit_description_short: Fit contrast-consistent search without labels, inspect all of its restarts, and design the word swap that shows what it has really found
     - id: 6_feature_manifolds
       number: '11.6'
       title: Feature Manifolds - Days, Months, Space and Time
@@ -1400,8 +1400,8 @@ chapters:
       exercise_dir: part7_dense_vision_features
       page_file: 07_[12.7]_Dense_Vision_Features_DINO_and_SAM.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region.
-      streamlit_description_short: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region
+      streamlit_description: 'Compare neighbouring patches of DINOv2 and SAM on real photos: what a background token knows, what it is needed for, and where a segmentation breaks.'
+      streamlit_description_short: 'Compare neighbouring patches of DINOv2 and SAM on real photos: what a background token knows, what it is needed for, and where a segmentation breaks'
     - id: 8_adversarial_images
       number: '12.8'
       title: Adversarial Images
@@ -1514,16 +1514,16 @@ chapters:
       exercise_dir: part5_maze_transformers
       page_file: 05_[14.5]_Maze_Transformers_and_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: 'Train a transformer to solve mazes from an adjacency list and score its paths for legality, goal reach and optimality, then ask whether it knows the walls: probe the maze''s connectivity at the end of the list against a geometry-only baseline, find the attention heads that follow the adjacency, and edit a wall inside the model to see whether the route changes, against random, irrelevant-wall and transplant controls.'
-      streamlit_description_short: 'Train a transformer to solve mazes from an adjacency list and score its paths for legality, goal reach and optimality, then ask whether it knows the walls: probe the maze''s connectivity at the end of the list against a geometry-only baseline, find the attention heads that follow the adjacency, and edit a wall inside the model to see whether the route changes, against random, irrelevant-wall and transplant controls'
+      streamlit_description: Train a transformer to solve mazes, read the walls out of its states, then move single states between twin mazes to see which ones it uses.
+      streamlit_description_short: Train a transformer to solve mazes, read the walls out of its states, then move single states between twin mazes to see which ones it uses
     - id: 6_sudoku_transformers
       number: '14.6'
       title: Sudoku and Constraint World Models
       exercise_dir: part6_sudoku_transformers
       page_file: 06_[14.6]_Sudoku_and_Constraint_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Train a four-layer transformer on 4×4 Sudoku. Compare with a designed peer-attention solver, decode candidate sets, and check whether moving those scores changes the next digit. Try constraint propagation on a 9×9 puzzle.
-      streamlit_description_short: Train a four-layer transformer on 4×4 Sudoku
+      streamlit_description: Train a transformer that solves 4x4 Sudoku in one pass, watch each blank cell get its digit, then change a digit nobody wrote and follow the consequences.
+      streamlit_description_short: Train a transformer that solves 4x4 Sudoku in one pass, watch each blank cell get its digit, then change a digit nobody wrote and follow the consequences
     - id: 7_recurrent_world_models
       number: '14.7'
       title: Recurrent World Models - Dreamer, TD-MPC2 and IRIS
@@ -1628,8 +1628,8 @@ chapters:
       exercise_dir: part5_shapley_interactions
       page_file: 05_[16.5]_Shapley_Interactions.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement exact pair interactions, Shapley-Taylor and Faith-Shap allocations, then compare shared-query estimators across the complete retained studies, with distinct controls, query budgets and prediction exercises.
-      streamlit_description_short: Implement exact pair interactions, Shapley-Taylor and Faith-Shap allocations, then compare shared-query estimators across the complete retained studies, with distinct controls, query budgets and prediction exercises
+      streamlit_description: Find two attention heads of a real induction circuit that seem useless alone, measure what they do together, and test fast estimators on pairs that can't interact.
+      streamlit_description_short: Find two attention heads of a real induction circuit that seem useless alone, measure what they do together, and test fast estimators on pairs that can't interact
     - id: 6_spex_proxyspex
       number: '16.6'
       title: Sparse Interaction Discovery with SPEX and ProxySPEX
@@ -1709,16 +1709,16 @@ chapters:
       exercise_dir: part3_finetuning_diffs_emergence
       page_file: 03_[17.3]_Fine-Tuning_Diffs_and_Capability_Emergence.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png
-      streamlit_description: Diff fixed checkpoints, infer paired sparse codes and causally replace task components while separating smooth margin changes from thresholded accuracy; native fine-tuning and Pythia studies remain pending.
-      streamlit_description_short: Diff fixed checkpoints, infer paired sparse codes and causally replace task components while separating smooth margin changes from thresholded accuracy; native fine-tuning and Pythia studies remain pending
+      streamlit_description: Fine-tune twin copies of a small language model on facts that contradict each other, measure how far every part moved, then transplant single parts and whole blocks to see which change matters.
+      streamlit_description_short: Fine-tune twin copies of a small language model on facts that contradict each other, measure how far every part moved, then transplant single parts and whole blocks to see which change matters
     - id: 4_cross_architecture_dynamics
       number: '17.4'
       title: Training Dynamics Across Architectures
       exercise_dir: part4_cross_architecture_dynamics
       page_file: 04_[17.4]_Training_Dynamics_Across_Architectures.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png
-      streamlit_description: Implement sequence-computation and objective slices, then compare fixed task representations with CKA, effective rank, ridge probes and matched budget axes; native AR/Mamba/masked-diffusion/JEPA training remains pending.
-      streamlit_description_short: Implement sequence-computation and objective slices, then compare fixed task representations with CKA, effective rank, ridge probes and matched budget axes; native AR/Mamba/masked-diffusion/JEPA training remains pending
+      streamlit_description: Train an MLP, a CNN, a GRU and a transformer on the same strings, compare what they learn at equal loss instead of equal steps, and test which of them learned a rule.
+      streamlit_description_short: Train an MLP, a CNN, a GRU and a transformer on the same strings, compare what they learn at equal loss instead of equal steps, and test which of them learned a rule
   chapter18_intrinsic_interpretability:
     title: 'Chapter 18: Intrinsic Interpretability'
     short_title: Intrinsic Interpretability
@@ -1742,8 +1742,8 @@ chapters:
       exercise_dir: part2_sparse_modular_kans
       page_file: 02_[18.2]_Sparse_and_Modular_Training_KANs_and_Sparse_Trees.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-12.png
-      streamlit_description: Fit distance-weighted sparse connections, inspect learned degree-one spline edges and symbolic candidates, and build a greedy sparse-tree baseline on one known regression task; full BIMT/KAN/native validation remains pending.
-      streamlit_description_short: Fit distance-weighted sparse connections, inspect learned degree-one spline edges and symbolic candidates, and build a greedy sparse-tree baseline on one known regression task; full BIMT/KAN/native validation remains pending
+      streamlit_description: Untangle a network by making long wires expensive, learn curves on the connections of a KAN, find out which node multiplies, and compare it with a decision tree.
+      streamlit_description_short: Untangle a network by making long wires expensive, learn curves on the connections of a KAN, find out which node multiplies, and compare it with a decision tree
   chapter19_platonic_representation_hypothesis:
     title: 'Chapter 19: The Platonic Representation Hypothesis'
     short_title: The Platonic Representation Hypothesis
@@ -1775,5 +1775,5 @@ chapters:
       exercise_dir: part3_prh_with_jepas
       page_file: 03_[19.3]_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq. 3 bound against your own measured misalignment, and transfer an edit between observers.
-      streamlit_description_short: Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq
+      streamlit_description: Let many observers learn from their own samples of one world, predict when their representations agree, and find out which kind of disagreement more data can't repair.
+      streamlit_description_short: Let many observers learn from their own samples of one world, predict when their representations agree, and find out which kind of disagreement more data can't repair
