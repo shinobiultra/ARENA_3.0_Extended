@@ -185,7 +185,7 @@ requires-dist = [
 ]
 
 [tool.setuptools]
-packages = ["arena_lib"]
+packages = ["arena_lib", "arena_ext", "arena_ext.mastery"]
 
 [tool.setuptools.package-data]
 arena_lib = ["*.json"]
