@@ -16,6 +16,8 @@ Use these activities as substitutions within the 60 weeks. Keep your answers in 
 
 ## Pick one comparison
 
+- **Can two hidden memories look like one?** Try [shifting the bell in W07](http://127.0.0.1:18505/?week=W07&practice=C17). The other [math investigations](README.md#try-to-break-a-measurement) test feature axes, warning signs and the price of a second opinion.
+
 - **Can loss fall while the model gets worse at the one answer you care about?** Begin with [W01 recall](http://127.0.0.1:18505/?week=W01&practice=return-M01-recall), then compare [a pair of fair bits](http://127.0.0.1:18505/?week=W03&practice=return-M01-change) and [a target embedded in a sequence](http://127.0.0.1:18505/?week=W09&practice=return-M01-transfer). Each of the 26 topics has three worked checks on the dates already in the course.
 - **Can two probes both give small scores while the state is far from the joint solution?** Try [the projection exercise in W14](http://127.0.0.1:18505/?week=W14&practice=comparison-W14-projections). Implement the two edits in NumPy. Change the angle between the probes before checking how many cycles you need.
 - **Do groups of questions behave like independent replications?** Try [one recorded forecast](http://127.0.0.1:18505/?week=W25&practice=panel-ink). Give all three probabilities before checking a result. The 26 recorded cases have known outcomes. Use the separate **Open forecast** menu for questions with no settled outcome.

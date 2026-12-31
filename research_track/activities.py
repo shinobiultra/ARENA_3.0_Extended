@@ -43,6 +43,7 @@ class Activity:
     guide: str = ""
     focus: str = ""
     readings: tuple[str, ...] = ()
+    practice: str = ""
 
     @property
     def names(self) -> str:
@@ -76,6 +77,12 @@ class Activity:
         text = " ".join(fields).casefold()
         aliases = ("".join(re.findall(r"[^\W_]+", name.casefold())) for name, _ in self.sources)
         searchable = " ".join((text, *aliases))
+        if self.practice:
+            # Studio titles start with a course name, e.g. "Purdue ECE 602 · …".
+            name = self.title.partition(" · ")[0].casefold()
+            searchable += (
+                " " + self.practice.casefold() + " " + "".join(re.findall(r"[^\W_]+", name))
+            )
         return all(word in searchable for word in words)
 
 

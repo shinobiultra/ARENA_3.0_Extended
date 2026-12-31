@@ -6,7 +6,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from mastery_hub import practice_math
+from mastery_hub import dice, flashes, opinion, practice_math, pulse
 from mastery_hub.research import IDEAS, link, nav
 from research_track.course import Course
 from research_track.library import (
@@ -20,6 +20,13 @@ from research_track.library import (
     search,
 )
 from research_track.transfer import PAPER_LABS
+
+EXPERIMENTS = {
+    "C17": pulse.render_pulse,
+    "C18": dice.render_dice,
+    "C19": flashes.render_flashes,
+    "C20": opinion.render_opinion,
+}
 
 
 def entry(card: Card, week: str) -> str:
@@ -100,6 +107,8 @@ def details(card: Card, week: str, cards: dict[str, Card]) -> None:
         # A closed expander still sends its contents to the browser. Gate the actual text.
         if st.toggle(heading, key=f"step-{identity}-{i}"):
             st.markdown(explanation)
+    if not card.local and card.key in EXPERIMENTS:
+        EXPERIMENTS[card.key]()
     if card.key == "frontier-gallery":
         from mastery_hub.gallery import render_gallery
 

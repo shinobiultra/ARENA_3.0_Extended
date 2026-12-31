@@ -21,11 +21,22 @@
 
 ## Try a course exercise twice
 
-In **All weeks**, filter by **External course** for 16 routes into the weekly comparisons. In W33, open the seventh Alchemy pilot and fit a two-caption policy. Then open **C02** and predict a second batch of photos. Decide how to distinguish a change in the captioner’s behavior on the same photos from a change in which photos appear. The [MIT intensive](https://eecsis.mit.edu/plugins/IAP2027.html) inspired the forecast format. The example and numbers are ours.
+In **All weeks**, filter by **External course** for 20 routes into the weekly comparisons. In W33, open the seventh Alchemy pilot and fit a two-caption policy. Then open **C02** and predict a second batch of photos. Decide how to distinguish a change in the captioner’s behavior on the same photos from a change in which photos appear. The [MIT intensive](https://eecsis.mit.edu/plugins/IAP2027.html) inspired the forecast format. The example and numbers are ours.
+
+### Try to break a measurement
+
+Each of these four investigations takes about 25 minutes. Start the reader, open one question and commit to a prediction. Change one assumption in the live comparison and write down which conclusion survives.
+
+| Week | Investigation | Return to the lab |
+|---|---|---|
+| W07 | [How many memory traces did you measure?](http://127.0.0.1:18505/?week=W07&practice=C17) Move the bell and change the instrument’s precision. | [Selective memory](ARENA-V/Studio/Sequence/01-Selective.ipynb) |
+| W11 | [Can kurtosis miss a special basis?](http://127.0.0.1:18505/?week=W11&practice=C18) Rotate pairs of coordinates as you read Anthropic on privileged bases. | [Superposition](ARENA-V/Studio/Features/01-Superposition.ipynb) |
+| W44 | [Can every pair of warning signs miss a mistake?](http://127.0.0.1:18505/?week=W44&practice=C19) Test a limit of linear features in a pooling rule inspired by Goodfire. | [Spectrum](ARENA-V/Studio/Signals/01-Spectrum.ipynb) |
+| W52 | [When is a second opinion worth buying?](http://127.0.0.1:18505/?week=W52&practice=C20) Use two saved SmolVLM runs and then change how the outcomes pair up. | [Visibility](ARENA-V/Studio/Visibility/02-Decision.ipynb) |
 
 ## Use the material offline
 
-After installation, run `studio/start` from the repository root. Start a week and choose **Take it further → Choose a practice question**. The library includes 1,218 activities across 60 weeks. An activity can return in several weeks. Its exercise notebook sits beside the materials needed to run it. The [first sitting guide](START-HERE.md) explains how to open it in Jupyter.
+After installation, run `studio/start` from the repository root. Start a week and choose **Take it further → Choose a practice question**. The library includes 1,222 activities across 60 weeks. An activity can return in several weeks. Its exercise notebook sits beside the materials needed to run it. The [first sitting guide](START-HERE.md) explains how to open it in Jupyter.
 
 For a separate offline reading view, open [ARENA-V/STUDY.html](ARENA-V/STUDY.html) or [ARENA-V/READER.html](ARENA-V/READER.html) from your local checkout in a browser. Keep the adjacent folders in place. These pages can store notes in your browser. Export them before clearing site data and keep exports outside the repository. The Streamlit reader has its own temporary scratch space.
 

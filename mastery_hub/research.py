@@ -11,7 +11,7 @@ import streamlit as st
 
 from infrastructure.extension import route as study_route
 from mastery_hub.counterexamples import PUZZLES
-from research_track.activities import MATH_STUDIOS, activities
+from research_track.activities import MATH_STUDIOS, Activity, activities
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
@@ -23,6 +23,7 @@ from research_track.course import (
     practice,
 )
 from research_track.labs.weekly import calculation, investigation, notebook_pack, workbook
+from research_track.library import Card, available_cards
 from research_track.transfer import (
     PAPER_LABS,
     PRACTICUMS,
@@ -313,9 +314,12 @@ def paper_finder(course: Course) -> None:
             nav(link(lab[1], week=w, guide=key.lower()))
 
 
-def find_comparison(course: Course) -> bool:
+def find_comparison(course: Course, studio: list[Card]) -> bool:
     """Keep the original course list until a learner asks for a narrower view."""
     catalog = activities(course)
+    # The weekly ZIP has its own activity index. Only the reader can open a Studio card.
+    for card in studio:
+        catalog.append(Activity(card.title, card.weeks, card.group, (), practice=card.key))
     query = st.text_input(
         "Search by course, week or question",
         placeholder="Try CS 336, W31, correlation or deletion",
@@ -339,6 +343,8 @@ def find_comparison(course: Course) -> bool:
             extra["guide"] = row.guide
         if row.focus:
             extra["focus"] = row.focus
+        if row.practice:
+            extra["practice"] = row.practice
         st.markdown(f"**{row.title}**")
         nav(*(link(f"{week} · {row.kind}", week=week, **extra) for week in row.weeks))
         if row.sources:
@@ -357,7 +363,9 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
     if name == "courses":
         st.title("Try a method in a research week")
-        if find_comparison(course):
+        cards, _ = available_cards(course)
+        studio = [c for c in cards.values() if c.group == "External course"]
+        if find_comparison(course, studio):
             return
         count = len(cases("course_cases"))
         nav(
@@ -374,11 +382,12 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         )
         for target, method in sorted(course.methods.items()):
             nav(link(f"{target} · {method['course']} · {method['title']}", week=target))
-        from research_track.library import available_cards
-
-        cards, _ = available_cards(course)
         if "C02" in cards and "W33" in cards["C02"].weeks:
             nav(link("W33 · MIT 6.S094 · Optional prediction exercise", week="W33", practice="C02"))
+        for key in ("C17", "C18", "C19", "C20"):
+            if (case := cards.get(key)) and not case.local:
+                target = case.weeks[0]
+                nav(link(f"{target} · {case.title}", week=target, practice=key))
 
     def replace(match: re.Match[str]) -> str:
         if match["ticks"] or match["image"]:
